@@ -9,7 +9,7 @@ export const HELP: CommandHelp = {
   path: 'work-item summary',
   summary: 'Print a work item title, status, objective, task table, and request.',
   description: [
-    'Reads work-item.json when it exists and otherwise the request-only work-item-request.md, and writes nothing. It prints "<work-item>: <title>", "Status: <status>" (written for a request-only work item), and "Objective: <objective>" from work-item.json, then a blank line and a table of the task records under the work item\'s stepsPath with each task\'s type, status, and title in task list order, or "Tasks: none", then a blank line and the request, wrapped to 120 characters per line; an empty request prints no request.',
+    'Reads work-item.json when it exists and otherwise the request-only work-item-request.md, and writes nothing. It prints "<work-item>: <title>", "Status: <status>" (withdrawn for a request-only work item whose front matter has status: withdrawn, written for any other request-only work item), and "Objective: <objective>" from work-item.json, then a blank line and a table of the task records under the work item\'s stepsPath with each task\'s type, status, and title in task list order, or "Tasks: none", then a blank line and the request, wrapped to 120 characters per line; an empty request prints no request.',
   ],
   options: [
     { name: 'work-item', type: 'string', placeholder: 'work-item', description: 'Work-item ID.', required: true },

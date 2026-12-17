@@ -97,8 +97,10 @@ The score record is `.docs/work-items/<ID>/work-item-score.json`, validated by
 - **Custom keys.** Any further key whose name matches `^[a-z][A-Za-z0-9]*$` is admitted, with the same score
   shape, for example `securityImpact` or `dataMigration`. A repository adds a custom key by naming it in a
   record; the schema needs no change. A reader that does not know a key ignores it: the dispatch classification
-  reads only `complexity` and `levelOfEffort`, and no custom key changes a stage or a model. How a repository
-  declares its own keys and lets them influence processing is not defined yet.
+  reads only `complexity` and `levelOfEffort`, and no custom key changes a stage. A model-policy/v1 rule
+  (`schemas/model-policy/v1`, SKILL.md section 7, "Model policy") may test a custom score key's level, as
+  `score.scores.<key>.level`, and a planning count; no dispatch consults a policy yet, so no custom key changes
+  a model today.
 - The scorer commits the record alone, on the planning branch, in one commit. The planner keeps it unchanged in
   every planning commit, so the record merges to the primary branch with the plan and the implementer stages read
   it there.

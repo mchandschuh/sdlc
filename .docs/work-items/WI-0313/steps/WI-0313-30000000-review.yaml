@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -111,4 +111,125 @@ task:
         ref: .docs/work-items/WI-0313/steps/WI-0313-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1, branch tip 2e97c442. No high finding. STATE load-run runs a command through the function it now shares with
+      gate-run (runCounted), logs load-start before any wait and load-end with waitMs, runMs and exitCode, and takes its place
+      in the one queue of gate turns; takeGateTurn lets a gate run start when fewer than gateConcurrency gate runs and no
+      load-run of another work item are ahead of it, and a load-run start when no gate run of another work item is ahead, so a
+      waiting load-run is not passed, a run of the load-run's own work item is not held, primary-gates runs (no work item) are
+      held and hold, and a killed run's turn file is removed as before. The two definitions carry the rule next to their
+      gate-run rule. work-item trace: 35 rows, 0 gaps, 0 unresolved references; the full suite passes (1750 tests, 1749
+      passed, 1 skipped, 0 failed, all nine WI-0313 tests passed); typecheck, build, work-item validation and the precommit
+      testCase check pass. One lesser observation is recorded as not pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: >-
+          gate-run's body was moved unchanged into runCounted (shell spawn in the current directory, inherited stdio, signal
+          forwarding to the command's descendants, exit status rule, no output of its own); load-run calls it with kind load.
+          The work item is checked by workItem() and --agent and --command by required() before runCounted is entered, so a
+          refusal logs nothing and starts nothing. load-start is logged before takeGateTurn, load-end after the command with
+          waitMs, runMs and exitCode; the event type is built from the kind, so no gate event is logged for a load-run.
+          TC-PASS-THROUGH-AND-EVENTS compares stdout and stderr byte for byte with what the shell prints for the same command
+          line, and TC-INVALID-INPUT checks the four refusals for one stderr line, no unknown-command message, no command start
+          and an empty event log. WI-0313_REQ_001 and WI-0313_REQ_003 are met.
+        evidenceRefs:
+          - WI-0313-20000000#result/implementation
+        findingRefs:
+          - '#finding/WI-0313-30000000_FIND-001'
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: >-
+          Reasoned over takeGateTurn: a run is ready only when the runs ahead of it (lower ticket, ties by name) allow it, so
+          every wait points to an earlier ticket and no cycle or starvation is possible. A gate run counts only gate runs ahead
+          against the limit and is held by any load-run of another work item ahead, waiting or running; a load-run is held only
+          by gate runs of another work item ahead and takes no part in the limit. A run that names no work item (the
+          primary-gates family, through withGateTurn, unchanged) compares as another work item to every load-run. otherTurns
+          still removes the file of a dead pid, so a SIGKILLed load-run holds nothing. Without a load-run every turn is a gate
+          run, so the filter reduces to the previous count. The turn file keeps a bare ticket as content and a name that matches
+          the earlier GATE_TURN_FILE pattern (TC-TURN-FILE-COMPATIBILITY), so an older script in memory reads it as an
+          ordinary turn. Each of the three branches of the rule has a test that fails if it is broken (waits for a gate run of
+          another work item; holds a gate run of another work item and not one of its own; is not passed by a later gate run
+          although a turn is free; primary-gates in both orders; killed load-run). The amendments of WI-0108_REQ_001 and
+          WI-0228_REQ_001 are declared in WI-0313_REQ_002's amends and are met.
+        evidenceRefs:
+          - WI-0313-20000000#result/implementation
+        findingRefs:
+          - '#finding/WI-0313-30000000_FIND-001'
+      - criterionRef: '#criterion/CRIT-003'
+        status: satisfied
+        summary: >-
+          The implementer's new bullet stands directly after its gate-run bullet in Gates and commits and names STATE load-run
+          with --agent sdlc-implementer, never straight to the command, waits for and holds back other work items' gate runs;
+          the reviewer's step 1 of Trace gate carries the same with --agent sdlc-reviewer. Both gate-run rules are untouched
+          (the diff only adds lines). TC-DEFINITIONS checks the position, every statement, the agent name, and that the
+          gate-run text is still there.
+        evidenceRefs:
+          - WI-0313-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-004'
+        status: satisfied
+        summary: >-
+          git diff --name-only master...HEAD lists the four owned source and definition paths, the two new test files and the
+          WI-0313 task records; no existing test file is changed (both test files are additions), and nothing under
+          .claude/hooks/, vitest.config.ts, config/defaults.json, schemas/sdlc-config/, .sdlc/config.json or the records of
+          WI-0104, WI-0106 and WI-0209. The test strategy gained TC-TURN-FILE-COMPATIBILITY during implementation: justified
+          (a state script of an earlier version reads the same gate-turns directory), in scope (it covers
+          WI-0313_REQ_005_AC_001), listed in COV-005 and the minimum required cases, and it has one implementation entry and
+          one marker. Each of the nine executable cases has exactly one implementation entry and one marker above a test whose
+          title contains its id; TC-SCOPE-AND-GATES is operational with a verification entry, and the gates I ran through STATE
+          gate-run pass. The tests use temporary repositories, a temporary HOME and sdlc home, files for coordination, and no
+          live .docs, network or orchestrator state.
+        evidenceRefs:
+          - WI-0313-20000000#result/implementation
+        findingRefs: []
+    findings:
+      - id: WI-0313-30000000_FIND-001
+        severity: informational
+        status: not-applicable
+        message: >-
+          Lesser, not pursued. Two load-runs of different work items do not wait for each other, because the requirements
+          and the request name gate runs only ("no gate run of another work item is executing"); the implementer records it as
+          a limitation, and they are ordered only through a gate run of another work item queued between them. A change would
+          add a requirement the request does not ask for, and the measurements it concerns are each made under load already.
+        criterionRefs:
+          - '#criterion/CRIT-002'
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-state.mjs
+        evidenceRefs:
+          - WI-0313-20000000#result/implementation
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0313-20000000#result/implementation
+        claim: 'git diff master...HEAD (tip 2e97c442) was read in full: the state script, the library comment, both definitions, both new test files, and the strategy and implementation records. Every changed path is owned or a WI-0313 record.'
+        tier: static
+        source: agent
+      - id: EVID-002
+        kind: validation
+        ref: WI-0313-20000000#result/implementation
+        claim: 'yarn typecheck, yarn build and yarn test (--reporter=json, .claude/.scratch/WI-0313/reviewer-test-results.json) exit 0 through STATE gate-run: 1750 tests, 1749 passed, 1 skipped, 0 failed, and the nine WI-0313 tests passed; STATE validate --work-item WI-0313 exit 0 through STATE gate-run; sdlc hook precommit testCase exit 0; sdlc work-item trace: 35 rows, 0 gaps, 0 unresolved references.'
+        tier: integration
+        source: agent
+      - id: EVID-003
+        kind: validation
+        ref: WI-0313-20000000#result/implementation
+        claim: 'Fail-without-change: the implementer ran the final tests against master''s script and definitions (.claude/.scratch/WI-0313/implementer-fail-without-change-2.txt, 9 failed, 0 passed); I checked by reasoning that each branch of the takeGateTurn rule has a test that fails if it is removed. I ran no mutation.'
+        tier: unit
+        source: agent
+    limitations:
+      - 'sdlc work-item merge-check is not registered in this build (Unknown arguments), so no merge-check result is recorded. The repository has no .docs/repository-guidelines.md, so it declares no escalation area and nothing escalated.'
+      - 'The tests prove ordering with files and timestamps on temporary repositories; a slow host can let a broken rule pass a short watch unnoticed but never fails a correct run. No committed test runs an older and a newer script together; the implementer''s script implementer-mixed-version.sh did and I did not rerun it.'
+      - 'No mutation of the change was run by me; the fail-without-change evidence is the implementer''s recorded run plus my reasoning.'
+    nonClaims:
+      - This decision does not approve a release, deployment, remote publication or production readiness.
+    executionReceipt:
+      executionId: WI-0313-30000000_EXEC-REVIEW-001
+      status: succeeded

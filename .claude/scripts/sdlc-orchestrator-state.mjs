@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Reads and changes the orchestrator's runtime state in a repository's Git common directory.
 // Agents and the dispatcher use this instead of mkdir/rm, so every state change is atomic, logged and
-// written the same way. It never touches a working tree, an index or a ref.
+// written the same way. It never touches a working tree, an index or a ref, except `land-plan`, which merges
+// an accepted planning branch into the primary branch in the main checkout and removes the planning worktree
+// and branch.
 //
 // Usage: node <sdlc>/.claude/scripts/sdlc-orchestrator-state.mjs <command> [--repository <path>] [options]
 //
@@ -24,6 +26,21 @@
 //            process of the command (the shell and all its descendants, found with `ps` when the signal
 //            arrives), not only to the shell: dash does not exec the last command of `sh -c`, so the gate
 //            is a grandchild of gate-run. The command stays in gate-run's process group.
+//   load-run --work-item <ID> --agent <name> --command <command line>
+//            Run a command that loads the host on purpose (test processes started side by side, or test runs
+//            started so that they overlap) as gate-run runs one: once, through the shell, in the current
+//            directory, with its output and exit code passed through unchanged, no output of its own, no retry,
+//            and the same forwarding of SIGINT, SIGTERM and SIGHUP. It takes its place in the queue of the gate
+//            turns, and starts its command only when no gate run of another work item (gate-run,
+//            primary-gates, primary-gates-rerun, primary-gates-verify and its probes) is ahead of it in that
+//            queue; the gate runs of other work items that start waiting after it wait for its command to end,
+//            so it is not passed while it waits. Gate runs of its own work item are not held back by it, and it
+//            takes no part in `gateConcurrency`. A load-run whose process has ended in any way holds nothing
+//            back. It logs a `load-start` event before it waits and a `load-end` event (with waitMs, runMs and
+//            exitCode) when the command ends, each with the run id, work item, agent and command, and no gate
+//            event. A missing --agent or --command, or a --work-item that is not a work-item identifier
+//            (`steward` included), exits 1 before anything starts or is logged. No limit applies to the
+//            processes its command starts.
 //   status                                Print the entry session, claims, locks and per-item state.
 //
 //   claim   --work-item <ID|steward|stability-improver> --stage <stage> --agent <name> [--round <n>]
@@ -84,6 +101,47 @@
 //            as out of proportion to the request, which sends the unchanged plan to plan-integrate.
 //   overlap  --work-item <ID> [--primary <branch>]     ownedPaths overlap with plans merged since the
 //                                                      planning branch was cut (advisory). Exit 3 when any.
+//   land-plan --work-item <ID> --round <n> --commit <sha> [--trailer <text>] [--primary <branch>]
+//            Land the accepted plan of the request-only work item <ID> in one run (WI-0202), as the integrator's
+//            stage `plan-integrate` does. The trailer is the configured `commitTrailer` when that is not empty,
+//            otherwise --trailer; with neither the command exits 1 before it takes or changes anything. It takes
+//            the integrator lock of the merge target, the primary branch (`lock --name integrator --target
+//            <primary>`; owner sdlc-integrator, work item <ID>), holds it until its last step has run and
+//            releases it on every path out (`unlock` with the same target, owner and work item), and refuses
+//            with exit 2 when the integrator lock, or the main-checkout lock, is held by someone else, with
+//            nothing changed. Then the checks, each named,
+//            stopping at the first that fails, with nothing merged or changed:
+//              request-only      <ID> has work-item-request.md and no work-item.json on the primary branch;
+//              strategy-review   the dispatch classification lists <ID> in stage plan-integrate with exactly this
+//                                round and commit (the round record accepts the newest planning commit, or the
+//                                planner declined that round with `planning --status findings-declined`);
+//              planning-worktree the worktree that has <ID>-planning checked out exists and has a clean status;
+//              planning-paths    the planning branch changes nothing outside .docs/work-items/<ID>/;
+//              main-checkout     the main checkout is on the primary branch, with no staged change and no
+//                                modified tracked file;
+//              overlap           the advisory `overlap` check can be made (overlaps never fail it).
+//            Then `git merge --no-ff <ID>-planning` in the main checkout, one -m per paragraph: the subject
+//            `Merge branch '<ID>-planning'`, an `Overlaps:` paragraph when there are overlaps, a
+//            `Declined findings:` paragraph (the round and the planner's reason) when the planner declined the
+//            round, and the trailer. Hooks run; no --no-verify, no fast-forward, no rebase, no push, no tag. A
+//            conflicting merge is aborted and reported as the failed step `merge`; nothing is cleaned up.
+//            After a landed merge every step runs even when an earlier one fails, and the merge is never
+//            reverted: `<sdlc>/bin/cli.js work-item validate --work-item <ID> --json` in the main checkout; when it is valid,
+//            `work-item update-dependents` in the main checkout, and when .docs/work-item-dependents.json changed a commit
+//            of only that file on the primary branch (`<ID>: chore(work-item): record dependents`, with the trailer; a
+//            failed command or commit puts the file back as the merge left it); then `git worktree remove <planning worktree>` and `git branch -d <ID>-planning` (neither forced),
+//            `git worktree prune`, the confirmation that the branch and the worktree are gone, and the clearing
+//            of the planning state (`clear --key planning`). Prints one JSON report on standard output for every
+//            outcome except a usage error: { workItemId, round, commit, primary, trailer, previousTip,
+//            planningTip, mergeCommit (null when none landed), overlaps [{ workItemId, paths }], declined (the
+//            reason, or null), validation (null, or { outcome, exitCode, findings }), dependents (null, or { outcome:
+//            succeeded|failed|skipped, changed, commit, error? }), cleanup [{ step, outcome,
+//            error? }] in step order (worktree-remove, branch-delete, worktree-prune, confirm,
+//            clear-planning-state; empty when no merge landed), refusal (null, or { lock, holder }), failure
+//            (null, or { phase: refusal|check|merge|validation|dependents|cleanup, name, message, findings? }) }. A refusal
+//            or a failure also writes one line to standard error. Exit 0: landed and every step passed;
+//            2: refused; 3: a failed check, a failed merge, or a failed step after the merge; 1: usage or state
+//            error.
 //   handoff  --work-item <ID> --reason <text>          Hand a branch to a fresh implementer; the brief is
 //                                                      read from standard input.
 //   refreshed --work-item <ID> [--primary <branch>]
@@ -345,10 +403,12 @@
 //                                         identifier and the record must exist; otherwise nothing is written.
 //
 // Note: this script also moves request drafts (`request`), which live in the main checkout's working tree,
-// under the Git-ignored .claude/.scratch/; it still never touches the index, a ref, or a tracked file.
+// under the Git-ignored .claude/.scratch/; it still never touches the index, a ref, or a tracked file, except
+// for the merge and the removals of `land-plan`.
 //
 // Exit codes: 0 done; 1 usage or state error; 2 lock, claim, scope request or amendment request is held by someone else;
-// 3 overlap found, scope or amendment request refused, a primary-branch gate failed, or a refresh record does not cover its branch.
+// 3 overlap found, scope or amendment request refused, a primary-branch gate failed, a refresh record does not cover its branch, or a
+// land-plan check, merge or later step failed.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -745,9 +805,30 @@ function runPassingThrough(args, cwd, environment) {
 }
 
 /**
- * The turn files of the other live gate-run processes, each with its ticket number, or null while that
- * process is still choosing one. A file whose process is dead is removed: its name is unique to that dead
- * run, so no live run can lose its file this way.
+ * The name of the turn file of a run: `<pid>-<runId>`, and for a run that names a work item (gate-run, load-run)
+ * `<pid>-<runId>-<kind>-<hex of the work item>`, `<kind>` being 0 for a gate run and 1 for a load-run. Only the
+ * name carries the kind and the work item: the file's content stays the bare ticket and the name keeps the form
+ * GATE_TURN_FILE accepts, so a state script of an earlier version, which a running agent may still hold in
+ * memory, reads these files as the ordinary turns of gate runs.
+ */
+function turnFileName(runId, kind, workItemId) {
+  if (workItemId === null) return `${process.pid}-${runId}`;
+  return `${process.pid}-${runId}-${kind === 'load' ? 1 : 0}-${Buffer.from(workItemId, 'utf8').toString('hex')}`;
+}
+
+const TURN_NAME_SUFFIX = /^[1-9][0-9]*-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:-([01])-((?:[0-9a-f]{2})+))?$/u;
+
+/** The kind (`gate` or `load`) and the work item (null when the name has none) a turn file name carries. */
+function turnOwner(name) {
+  const match = TURN_NAME_SUFFIX.exec(name);
+  return { kind: match?.[1] === '1' ? 'load' : 'gate', workItemId: match?.[2] === undefined ? null : Buffer.from(match[2], 'hex').toString('utf8') };
+}
+
+/**
+ * The turn files of the other live gate-run, load-run and primary-gates processes, each with its ticket
+ * number (null while that process is still choosing one), its kind and its work item (null for a run that
+ * names none). A file whose process is dead is removed: its name is unique to that dead run, so no live
+ * run can lose its file this way.
  */
 function otherTurns(directory, own) {
   const turns = [];
@@ -764,7 +845,7 @@ function otherTurns(directory, own) {
     } catch {
       continue; // removed in the meantime: that run has ended
     }
-    turns.push({ name, number: /^[1-9][0-9]*$/u.test(content) ? Number(content) : null });
+    turns.push({ name, number: /^[1-9][0-9]*$/u.test(content) ? Number(content) : null, ...turnOwner(name) });
   }
   return turns;
 }
@@ -772,22 +853,34 @@ function otherTurns(directory, own) {
 /**
  * Waits until this run holds one of `limit` turns shared by every worktree of the repository (Lamport's
  * bakery, for `limit` holders). The file is created empty (choosing), then given a ticket one above every
- * ticket it can see; a run starts once no other run is choosing and fewer than `limit` live runs hold a
- * lower ticket (ties broken by name). The file keeps its name while it changes from choosing to a ticket,
- * so a concurrent directory listing never misses it. Nothing is ever freed by a cleanup the run itself has
- * to perform: a run whose process has died holds nothing.
+ * ticket it can see; a run starts once no other run is choosing and the runs ahead of it (a lower ticket,
+ * ties broken by name) allow it, the kind and the work item of each run being those of its file name (see
+ * turnFileName):
+ *   - a gate run needs fewer than `limit` gate runs ahead, and no load-run of another work item ahead,
+ *     whether that load-run waits or runs its command;
+ *   - a load-run needs no gate run of another work item ahead, and takes no part in the limit; gate runs of
+ *     its own work item neither hold it back nor are held back by it.
+ * A run that names no work item (primary-gates and its probes) is of no work item, so every load-run holds
+ * it back and is held back by it. Nothing is ever freed by a cleanup the run itself has to perform: a run
+ * whose process has died holds nothing.
  */
 async function takeGateTurn(directory, own, limit) {
+  const { kind, workItemId } = turnOwner(own);
   mkdirSync(directory, { recursive: true });
   const path = join(directory, own);
   closeSync(openSync(path, 'wx'));
   const number = 1 + Math.max(0, ...otherTurns(directory, own).map((turn) => turn.number ?? 0));
   writeFileSync(path, String(number));
+  const ofAnotherWorkItem = (turn) => turn.workItemId === null || turn.workItemId !== workItemId;
   for (;;) {
     const others = otherTurns(directory, own);
     if (!others.some((turn) => turn.number === null)) {
-      const ahead = others.filter((turn) => turn.number < number || (turn.number === number && turn.name < own)).length;
-      if (ahead < limit) return path;
+      const ahead = others.filter((turn) => turn.number < number || (turn.number === number && turn.name < own));
+      const ready =
+        kind === 'load'
+          ? !ahead.some((turn) => turn.kind === 'gate' && ofAnotherWorkItem(turn))
+          : ahead.filter((turn) => turn.kind === 'gate').length < limit && !ahead.some((turn) => turn.kind === 'load' && ofAnotherWorkItem(turn));
+      if (ready) return path;
     }
     await sleep(GATE_TURN_POLL_MS);
   }
@@ -798,6 +891,62 @@ function exitStatus(code, signal) {
   if (code !== null) return code;
   const number = osConstants.signals[signal];
   return Number.isInteger(number) ? 128 + number : 1;
+}
+
+/**
+ * gate-run and load-run: log `<kind>-start`, wait for the turn of the run (see takeGateTurn), run `command`
+ * once through the shell in the current directory with the output of this process, log `<kind>-end` and
+ * return the status of the command (128 plus the signal number when a signal ended it). A signal that
+ * arrives while the command runs is delivered to every process of the command, and to no process outside it;
+ * before that, the run ends without starting it.
+ */
+async function runCounted(root, { kind, workItemId, agent, command, limit }) {
+  const directory = join(stateDirectory(root), 'gate-turns');
+  const runId = randomUUID();
+  const own = turnFileName(runId, kind, workItemId);
+  const run = { runId, workItemId, agent, command };
+  const startedAt = Date.now();
+  logEvent(root, { type: `${kind}-start`, ...run });
+
+  let child;
+  const onSignal = (signal) => {
+    if (child) {
+      const below = descendantsOf(child.pid);
+      // The shell first, so that it starts no further command; then everything it started.
+      child.kill(signal);
+      for (const pid of below) {
+        try {
+          process.kill(pid, signal);
+        } catch {
+          // already gone
+        }
+      }
+      return;
+    }
+    rmSync(join(directory, own), { force: true });
+    process.exit(exitStatus(null, signal));
+  };
+  for (const signal of FORWARDED_SIGNALS) process.on(signal, onSignal);
+  try {
+    const turnPath = await takeGateTurn(directory, own, limit);
+    const commandStart = Date.now();
+    const ended = await new Promise((resolveRun) => {
+      child = spawn(command, { shell: true, stdio: 'inherit', cwd: process.cwd() });
+      child.on('error', (error) => resolveRun({ error }));
+      child.on('exit', (code, signal) => resolveRun({ code, signal }));
+    });
+    const commandEnd = Date.now();
+    rmSync(turnPath, { force: true });
+    if (ended.error) {
+      console.error(`sdlc-orchestrator-state: could not start the command: ${ended.error.message}`);
+    }
+    const exitCode = ended.error ? 127 : exitStatus(ended.code, ended.signal);
+    logEvent(root, { type: `${kind}-end`, ...run, waitMs: commandStart - startedAt, runMs: commandEnd - commandStart, exitCode });
+    return exitCode;
+  } finally {
+    for (const signal of FORWARDED_SIGNALS) process.off(signal, onSignal);
+    rmSync(join(directory, own), { force: true });
+  }
 }
 
 const REQUEST_ACTIONS = { approve: 'accepted', reject: 'rejected' };
@@ -1082,6 +1231,248 @@ async function runVerification(root, options) {
   }
 }
 
+/** Starts the detached verification of the tip of `branch`; null when the branch does not exist. */
+function startPrimaryVerification(root, branch) {
+  const commit = primaryTip(root, branch);
+  if (!commit) return null;
+  const child = spawn(process.execPath, [import.meta.filename, 'primary-gates-verify-run', '--repository', root, '--primary', branch, '--commit', commit], {
+    cwd: root, env: process.env, detached: true, stdio: 'ignore',
+  });
+  child.on('error', () => {});
+  child.unref();
+  logEvent(root, { type: 'primary-gates-verify', phase: 'start', branch, commit, pid: child.pid ?? null });
+  return { commit, pid: child.pid ?? null };
+}
+
+/** `text` on one line: every run of whitespace is one space. */
+function oneLine(text) {
+  return String(text).replace(/\s+/gu, ' ').trim();
+}
+
+/**
+ * Runs `git -C <cwd> <args>` without the caller's Git variables, capturing its output: { status, stdout, stderr }.
+ * Never throws; a Git that cannot run, or is ended by a signal, has status 1 and its error in `stderr`.
+ */
+function runGit(cwd, args) {
+  const run = spawnSync('git', ['-C', cwd, ...args], {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...gateEnvironment(), GIT_MERGE_AUTOEDIT: 'no' }, maxBuffer: 64 * 1024 * 1024,
+  });
+  const failure = run.error ? run.error.message : run.signal ? `terminated by ${run.signal}` : '';
+  return { status: run.status ?? 1, stdout: run.stdout ?? '', stderr: `${run.stderr ?? ''}${failure}` };
+}
+
+/** Git's error text for a failed run, on one line. */
+function gitError(run) {
+  return oneLine(run.stderr.trim() || run.stdout.trim() || `git exited with status ${run.status}`);
+}
+
+/** The paths of the worktrees of `directory`'s repository, and the branches they have checked out. */
+function listedWorktrees(directory) {
+  const run = runGit(directory, ['worktree', 'list', '--porcelain']);
+  if (run.status !== 0) return [];
+  return run.stdout.split('\n\n').map((block) => {
+    const lines = block.split('\n');
+    return { path: lines.find((line) => line.startsWith('worktree '))?.slice('worktree '.length), branch: lines.find((line) => line.startsWith('branch '))?.slice('branch '.length) };
+  }).filter((entry) => entry.path !== undefined);
+}
+
+/**
+ * `land-plan`: land the accepted plan of the request-only work item `id` in one run under the integrator lock.
+ * See the usage comment above for the checks, the merge, the steps after it, the report and the exit statuses.
+ */
+function landPlan(root, options) {
+  const id = workItem(options);
+  const round = integer(options, 'round');
+  const commit = required(options, 'commit');
+  if (!/^[0-9a-f]{7,64}$/iu.test(commit)) throw new UsageError('--commit must be a commit id');
+  const configured = loadConfig(root).commitTrailer;
+  const trailer = (typeof configured === 'string' && configured.trim().length > 0 ? configured : options.trailer ?? '').trim();
+  if (trailer.length === 0) throw new UsageError('no commit trailer: commitTrailer is empty in the configuration and --trailer is not given; nothing was taken or changed');
+  const primary = primaryBranch(root, options);
+  const branch = `${id}-planning`;
+  const report = {
+    workItemId: id, round, commit, primary, trailer, previousTip: null, planningTip: null, mergeCommit: null, overlaps: [], declined: null,
+    validation: null, dependents: null, cleanup: [], refusal: null, failure: null,
+  };
+  // The report and the one line on standard error of an outcome that is not a landing.
+  const finish = (status) => {
+    logEvent(root, { type: 'land-plan', workItemId: id, round, commit, mergeCommit: report.mergeCommit, failure: report.failure ? { phase: report.failure.phase, name: report.failure.name } : null });
+    print(report);
+    if (report.failure) console.error(`sdlc-orchestrator-state: land-plan ${id}: ${report.failure.phase} ${report.failure.name}: ${report.failure.message}`);
+    return status;
+  };
+  const refuse = (lock, holder) => {
+    const by = typeof holder?.owner === 'string' ? holder.owner : 'an unknown owner';
+    report.refusal = { lock, holder };
+    report.failure = { phase: 'refusal', name: `${lock}-lock`, message: `the ${lock} lock is held by ${by}${typeof holder?.workItemId === 'string' ? ` for ${holder.workItemId}` : ''}; nothing was changed` };
+    return finish(2);
+  };
+  const failCheck = (name, message) => {
+    report.failure = { phase: 'check', name, message: `${oneLine(message)}; nothing was merged or changed` };
+    return finish(3);
+  };
+
+  const holder = { owner: 'sdlc-integrator', workItemId: id };
+  const taken = acquireLock(root, 'integrator', holder, primary);
+  logEvent(root, { type: taken.acquired ? 'lock' : 'lock-refused', lock: 'integrator', target: primary, owner: holder.owner, heldBy: taken.acquired ? undefined : taken.owner });
+  if (!taken.acquired) return refuse('integrator', taken.owner);
+  try {
+    const mainLock = lockOwner(root, 'main-checkout');
+    if (mainLock !== null) return refuse('main-checkout', mainLock);
+    const main = mainCheckout(root);
+    if (!main) throw new Error(`cannot find the main checkout of ${root}`);
+    const base = `.docs/work-items/${id}`;
+
+    // The checks before the merge, in this order; the first that fails stops the command.
+    const onPrimary = (path) => runGit(main, ['cat-file', '-e', `refs/heads/${primary}:${base}/${path}`]).status === 0;
+    if (!onPrimary('work-item-request.md') || onPrimary('work-item.json')) {
+      return failCheck('request-only', `${id} is not request-only on ${primary}: it needs ${base}/work-item-request.md and no ${base}/work-item.json there`);
+    }
+    const item = classifyRepository(root, { primary }).items.find((entry) => entry.workItemId === id);
+    const newest = runGit(main, ['rev-parse', '--verify', '--quiet', `${commit}^{commit}`]).stdout.trim();
+    if (item?.stage !== 'plan-integrate') {
+      return failCheck('strategy-review', `the dispatch classification lists ${id} in stage ${item?.stage ?? 'none'}, not plan-integrate${item?.reason ? ` (${item.reason})` : ''}`);
+    }
+    if (item.round !== round) return failCheck('strategy-review', `the dispatch classification lists round ${item.round} of ${id} for plan-integrate, not round ${round}`);
+    if (newest.length === 0) return failCheck('strategy-review', `--commit ${commit} is not a commit of this repository`);
+    if (item.commit !== newest) return failCheck('strategy-review', `the newest planning commit of ${id} is ${item.commit}, not ${commit}`);
+    report.declined = typeof item.declined === 'string' ? item.declined : null;
+
+    const worktree = listedWorktrees(main).find((entry) => entry.branch === `refs/heads/${branch}`)?.path;
+    if (worktree === undefined) return failCheck('planning-worktree', `no worktree has ${branch} checked out`);
+    const dirty = runGit(worktree, ['status', '--porcelain']);
+    if (dirty.status !== 0) return failCheck('planning-worktree', `git status failed in ${worktree}: ${gitError(dirty)}`);
+    if (dirty.stdout.trim().length > 0) return failCheck('planning-worktree', `${worktree} has uncommitted changes: ${oneLine(dirty.stdout.trim().split('\n').slice(0, 3).join(', '))}`);
+    const changed = runGit(main, ['diff', '--name-only', `refs/heads/${primary}...refs/heads/${branch}`, '--']);
+    if (changed.status !== 0) return failCheck('planning-paths', `cannot list the files ${branch} changes: ${gitError(changed)}`);
+    const outside = changed.stdout.split('\n').filter((path) => path.length > 0 && !path.startsWith(`${base}/`));
+    if (outside.length > 0) return failCheck('planning-paths', `${branch} changes ${outside.slice(0, 5).join(', ')}${outside.length > 5 ? ` and ${outside.length - 5} more` : ''} outside ${base}/`);
+    const head = runGit(main, ['symbolic-ref', '--short', '--quiet', 'HEAD']).stdout.trim();
+    if (head !== primary) return failCheck('main-checkout', `the main checkout ${main} is on ${head || 'a detached HEAD'}, not on ${primary}`);
+    const tracked = runGit(main, ['status', '--porcelain', '--untracked-files=no']);
+    if (tracked.status !== 0) return failCheck('main-checkout', `git status failed in ${main}: ${gitError(tracked)}`);
+    if (tracked.stdout.trim().length > 0) return failCheck('main-checkout', `the main checkout ${main} has staged or modified tracked files: ${oneLine(tracked.stdout.trim().split('\n').slice(0, 3).join(', '))}`);
+    const overlap = planningOverlap(root, primary, id);
+    if (overlap.error) return failCheck('overlap', `the overlap check cannot be made: ${overlap.error}`);
+    report.overlaps = overlap.overlaps;
+    report.previousTip = runGit(main, ['rev-parse', `refs/heads/${primary}`]).stdout.trim() || null;
+    report.planningTip = runGit(main, ['rev-parse', `refs/heads/${branch}`]).stdout.trim() || null;
+
+    // The merge: one -m per paragraph; always --no-ff, with the repository's hooks.
+    const paragraphs = [`Merge branch '${branch}'`];
+    if (report.overlaps.length > 0) paragraphs.push(['Overlaps:', ...report.overlaps.map((entry) => `${entry.workItemId}: ${entry.paths.join(', ')}`)].join('\n'));
+    if (report.declined !== null) paragraphs.push(`Declined findings: the planner declined the required findings of strategy review round ${round} as out of proportion to the request: ${report.declined}`);
+    paragraphs.push(trailer);
+    const merged = runGit(main, ['merge', '--no-ff', '--no-edit', ...paragraphs.flatMap((paragraph) => ['-m', paragraph]), branch]);
+    const tip = runGit(main, ['rev-parse', `refs/heads/${primary}`]).stdout.trim();
+    const secondParent = runGit(main, ['rev-parse', '--verify', '--quiet', `${tip}^2`]).stdout.trim();
+    if (tip === report.previousTip || secondParent !== report.planningTip) {
+      let error = merged.status === 0 ? `git merge exited 0 but did not create a merge of ${branch}` : gitError(merged);
+      if (runGit(main, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD']).status === 0) {
+        const aborted = runGit(main, ['merge', '--abort']);
+        error += aborted.status === 0 ? '; the merge was aborted' : `; git merge --abort failed: ${gitError(aborted)}`;
+      }
+      report.failure = { phase: 'merge', name: 'merge', message: `git merge --no-ff ${branch} failed: ${error}; ${branch}, its worktree and the planning state were kept` };
+      return finish(3);
+    }
+    report.mergeCommit = tip;
+    // The verification of the new tip starts at once and is not waited for; a failure to start it fails nothing.
+    try { startPrimaryVerification(root, primary); } catch { /* the merge stands */ }
+
+    // After the merge every step runs, whatever an earlier one reports, and the merge is never reverted.
+    const cli = spawnSync(process.execPath, [join(SDLC_ROOT, 'bin', 'cli.js'), 'work-item', 'validate', '--work-item', id, '--json'], {
+      cwd: main, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: gateEnvironment(), maxBuffer: 64 * 1024 * 1024,
+    });
+    let findings = [];
+    try {
+      const response = JSON.parse(cli.stdout ?? '');
+      findings = [...(Array.isArray(response.findings) ? response.findings : []), ...(Array.isArray(response.objects) ? response.objects : []).flatMap((object) => object?.findings ?? [])].map(String);
+    } catch {
+      // not JSON: the text of the run is the finding
+    }
+    const passed = cli.error === undefined && cli.status === 0;
+    if (!passed && findings.length === 0) findings = [oneLine(cli.error?.message ?? (`${cli.stderr ?? ''}${cli.stdout ?? ''}`.trim() || `the validation exited with status ${cli.status}`))];
+    report.validation = { outcome: passed ? 'succeeded' : 'failed', exitCode: cli.status ?? null, findings: passed ? [] : findings };
+    // Record dependents (WI-0171): only after a valid validation, and before the cleanup. A failed command or commit
+    // puts the map back as the merge left it.
+    const map = '.docs/work-item-dependents.json';
+    report.dependents = { outcome: 'skipped', changed: false, commit: null };
+    if (report.validation.outcome === 'succeeded') {
+      const restore = () => {
+        if (runGit(main, ['cat-file', '-e', `HEAD:${map}`]).status === 0) runGit(main, ['restore', '--source=HEAD', '--staged', '--worktree', '--', map]);
+        else {
+          runGit(main, ['rm', '--cached', '--quiet', '--ignore-unmatch', '--', map]);
+          rmSync(join(main, map), { force: true });
+        }
+      };
+      const failDependents = (error) => {
+        restore();
+        report.dependents = { outcome: 'failed', changed: false, commit: null, error: oneLine(error) };
+      };
+      const update = spawnSync(process.execPath, [join(SDLC_ROOT, 'bin', 'cli.js'), 'work-item', 'update-dependents'], {
+        cwd: main, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: gateEnvironment(), maxBuffer: 64 * 1024 * 1024,
+      });
+      if (update.error !== undefined || update.status !== 0) {
+        failDependents(update.error?.message ?? (`${update.stderr ?? ''}${update.stdout ?? ''}`.trim() || `work-item update-dependents exited with status ${update.status}`));
+      } else {
+        const changedMap = runGit(main, ['status', '--porcelain', '--', map]);
+        if (changedMap.status !== 0) failDependents(`git status failed: ${gitError(changedMap)}`);
+        else if (changedMap.stdout.trim().length === 0) report.dependents = { outcome: 'succeeded', changed: false, commit: null };
+        else {
+          const staged = runGit(main, ['add', '--', map]);
+          const committed = staged.status === 0 ? runGit(main, ['commit', '-m', `${id}: chore(work-item): record dependents`, '-m', trailer, '--', map]) : staged;
+          if (committed.status !== 0) failDependents(`could not commit ${map}: ${gitError(committed)}`);
+          else report.dependents = { outcome: 'succeeded', changed: true, commit: runGit(main, ['rev-parse', `refs/heads/${primary}`]).stdout.trim() || null };
+        }
+      }
+    }
+    const step = (name, run) => {
+      let outcome;
+      try {
+        outcome = run();
+      } catch (error) {
+        outcome = { error: oneLine(error instanceof Error ? error.message : error) };
+      }
+      report.cleanup.push({ step: name, outcome: outcome.error === undefined ? 'succeeded' : 'failed', ...(outcome.error === undefined ? {} : { error: outcome.error }) });
+    };
+    const fromGit = (run) => (run.status === 0 ? {} : { error: gitError(run) });
+    step('worktree-remove', () => fromGit(runGit(main, ['worktree', 'remove', worktree])));
+    step('branch-delete', () => fromGit(runGit(main, ['branch', '-d', branch])));
+    step('worktree-prune', () => fromGit(runGit(main, ['worktree', 'prune'])));
+    step('confirm', () => {
+      const left = [];
+      if (runGit(main, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]).status === 0) left.push(`the branch ${branch}`);
+      if (listedWorktrees(main).some((entry) => entry.path === worktree)) left.push(`the worktree ${worktree}`);
+      return left.length === 0 ? {} : { error: `still there: ${left.join(' and ')}` };
+    });
+    step('clear-planning-state', () => {
+      updateItemState(root, id, (current) => {
+        const next = { ...current };
+        delete next.planning;
+        return next;
+      });
+      logEvent(root, { type: 'clear', workItemId: id, key: 'planning' });
+      return {};
+    });
+    const failedStep = report.cleanup.find((entry) => entry.outcome === 'failed');
+    if (report.validation.outcome === 'failed') {
+      const shown = report.validation.findings;
+      report.failure = {
+        phase: 'validation', name: 'validation', findings: shown,
+        message: `${id} does not validate after the merge (${shown.length} finding${shown.length === 1 ? '' : 's'}): ${oneLine(shown[0])}; the merge ${report.mergeCommit} stays`,
+      };
+    } else if (report.dependents.outcome === 'failed') {
+      report.failure = { phase: 'dependents', name: 'record-dependents', message: `record-dependents failed: ${report.dependents.error}; the merge ${report.mergeCommit} stays` };
+    } else if (failedStep) {
+      report.failure = { phase: 'cleanup', name: failedStep.step, message: `${failedStep.step} failed: ${failedStep.error}; the merge ${report.mergeCommit} stays` };
+    }
+    return finish(report.failure ? 3 : 0);
+  } finally {
+    const released = releaseLock(root, 'integrator', holder, { target: primary });
+    logEvent(root, { type: 'unlock', lock: 'integrator', target: primary, ...holder, released: released.released });
+  }
+}
+
 const commands = {
   config(root, options) {
     const config = loadConfig(root, options['work-item'] === undefined ? undefined : workItem(options, true));
@@ -1103,54 +1494,15 @@ const commands = {
     const command = required(options, 'command');
     const limit = loadConfig(root).gateConcurrency;
     if (!Number.isInteger(limit) || limit < 1) throw new UsageError(`gateConcurrency must be an integer of at least 1, not ${JSON.stringify(limit)}`);
-    const directory = join(stateDirectory(root), 'gate-turns');
-    const runId = randomUUID();
-    const own = `${process.pid}-${runId}`;
-    const run = { runId, workItemId, agent, command };
-    const startedAt = Date.now();
-    logEvent(root, { type: 'gate-start', ...run });
+    return runCounted(root, { kind: 'gate', workItemId, agent, command, limit });
+  },
 
-    // A signal to gate-run goes to every process of its command while it runs, and to no process outside the
-    // command; before that, the run ends without starting it.
-    let child;
-    const onSignal = (signal) => {
-      if (child) {
-        const below = descendantsOf(child.pid);
-        // The shell first, so that it starts no further command; then everything it started.
-        child.kill(signal);
-        for (const pid of below) {
-          try {
-            process.kill(pid, signal);
-          } catch {
-            // already gone
-          }
-        }
-        return;
-      }
-      rmSync(join(directory, own), { force: true });
-      process.exit(exitStatus(null, signal));
-    };
-    for (const signal of FORWARDED_SIGNALS) process.on(signal, onSignal);
-    try {
-      const turnPath = await takeGateTurn(directory, own, limit);
-      const commandStart = Date.now();
-      const ended = await new Promise((resolveRun) => {
-        child = spawn(command, { shell: true, stdio: 'inherit', cwd: process.cwd() });
-        child.on('error', (error) => resolveRun({ error }));
-        child.on('exit', (code, signal) => resolveRun({ code, signal }));
-      });
-      const commandEnd = Date.now();
-      rmSync(turnPath, { force: true });
-      if (ended.error) {
-        console.error(`sdlc-orchestrator-state: could not start the command: ${ended.error.message}`);
-      }
-      const exitCode = ended.error ? 127 : exitStatus(ended.code, ended.signal);
-      logEvent(root, { type: 'gate-end', ...run, waitMs: commandStart - startedAt, runMs: commandEnd - commandStart, exitCode });
-      return exitCode;
-    } finally {
-      for (const signal of FORWARDED_SIGNALS) process.off(signal, onSignal);
-      rmSync(join(directory, own), { force: true });
-    }
+  // As gate-run, with its own events and its own place in the turns (see takeGateTurn); no limit applies to it.
+  async 'load-run'(root, options) {
+    const workItemId = workItem(options);
+    const agent = required(options, 'agent');
+    const command = required(options, 'command');
+    return runCounted(root, { kind: 'load', workItemId, agent, command, limit: Infinity });
   },
 
   status(root) {
@@ -1329,6 +1681,11 @@ const commands = {
     print(result);
     if (result.error) return 1;
     return result.overlaps.length > 0 ? 3 : 0;
+  },
+
+  // Merges and removes in the main checkout; see the usage above. Exit 0 landed, 2 refused, 3 failed.
+  'land-plan'(root, options) {
+    return landPlan(root, options);
   },
 
   handoff(root, options) {
@@ -1671,15 +2028,9 @@ const commands = {
   // Starts the verification in a detached process of this script and returns at once; see the usage header.
   'primary-gates-verify'(root, options) {
     const branch = primaryBranch(root, options);
-    const commit = primaryTip(root, branch);
-    if (!commit) throw new Error(`the primary branch ${branch} does not exist; no verification was started and nothing was recorded`);
-    const child = spawn(process.execPath, [import.meta.filename, 'primary-gates-verify-run', '--repository', root, '--primary', branch, '--commit', commit], {
-      cwd: root, env: process.env, detached: true, stdio: 'ignore',
-    });
-    child.on('error', () => {});
-    child.unref();
-    logEvent(root, { type: 'primary-gates-verify', phase: 'start', branch, commit, pid: child.pid ?? null });
-    print({ branch, commit, started: true, pid: child.pid ?? null });
+    const started = startPrimaryVerification(root, branch);
+    if (!started) throw new Error(`the primary branch ${branch} does not exist; no verification was started and nothing was recorded`);
+    print({ branch, commit: started.commit, started: true, pid: started.pid });
   },
 
   // Internal: what the detached process of primary-gates-verify runs.

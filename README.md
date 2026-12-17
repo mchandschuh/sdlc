@@ -64,6 +64,20 @@ The short aliases `-h` and `-v` are equivalent to `--help` and `--version`.
 The launcher runs compiled JavaScript from `dist/`; local TypeScript execution
 is available through `yarn dev`.
 
+`sdlc --help` lists the commands in titled sections: Work (`question`, `task`, `work-item`), Setup (`bind`, `bootstrap`,
+`bundle`, `config`, `doctor`, `migrate`, `unbind`, `uninstall`, `use`), Inspect (`guidelines`, `ref`, `repository`, `stat`),
+Internal (`hook`, which the Git hooks call) and Other, which holds every command that none of them names. The sections come from one
+table in `src/cli/help.ts`; the help of a command group and of a command is unchanged.
+
+A mistyped command or subcommand gets a suggestion when exactly one known command at that level is within edit distance 2:
+`sdlc bnd` prints `Did you mean "bind"?` on standard error, after the lines it printed without it, with the same exit status; the
+suggested command is never run, and an unknown option gets no suggestion.
+
+`sdlc completion bash` and `sdlc completion zsh` print a completion script on standard output (they write no file) for the
+top-level commands, the subcommands of each command group and the documented options of each command, generated from the same
+command catalog as `--help`. Load it into the current shell with `eval "$(sdlc completion bash)"` (zsh: `eval "$(sdlc completion zsh)"`
+after `compinit`), or add that line to the shell's startup file. A missing shell, or any other shell, is one line on standard error and exit status 1.
+
 ## Installation
 
 `scripts/install.mjs` is the developer setup step. A run builds the bundle of the checkout's `HEAD` commit, installs it
@@ -271,6 +285,7 @@ checkout leaves PATH alone.
   binding, a malformed binding, a bundle that is not installed or not intact, and no target or more than one are one
   line on standard error and exit status 1, with `current.json` unchanged. A binding outranks `current.json`, so `use`
   inside a bound repository sets the machine default and does not refuse.
+- `sdlc completion <bash|zsh>` prints a shell completion script generated from the command catalog (section "CLI plumbing").
 - `sdlc bundle prune`, `sdlc bundle pack`, `sdlc uninstall [--purge]` and the archive form of `sdlc bundle install` are described in
   "Prune, uninstall, pack and archive install" (after "Bundle install and list").
 - `sdlc doctor [--verify]` prints one line for each of `binding`, `init`, `source`, `bundle`, `hooks`, `agents`, `registry`,
@@ -902,9 +917,10 @@ directory name of the repository's main checkout and `<id8>` the first 8 charact
 `sdlc repository list` shows, so every linked worktree of a repository reads the same file.
 
 - **Team policy and machine scope.** The committed `.sdlc/config.json` holds the team policy keys only: `gates`,
-  `reviewRounds`, `strategyRounds`, `stewardEvery`, `stabilityImproverEvery`, `staleLock` and `acceptance`. Every other
+  `reviewRounds`, `strategyRounds`, `stewardEvery`, `stabilityImproverEvery`, `staleLock`, `acceptance`, `scoring` and
+  `modelPolicy` (the path of a model-policy file; SKILL.md section 7 describes the contract). Every other
   key (`caps`, `urgentCaps`, `planner`, `advisor`, `gateConcurrency`, `commitTrailer`, `schemaRegistryRoot`,
-  `repositoryRoot`, `repositories`, `sdlcSourceRepository`) is machine scope: it is rejected in the committed file, with a message that names the
+  `repositoryRoot`, `repositories`, `sdlcSourceRepository`, `modelFunction`) is machine scope: it is rejected in the committed file, with a message that names the
   file and the key, and accepted in the user files. A developer keeps their own caps, models and commit trailer in
   `<sdlc home>/repositories/<slug>-<id8>/config.json`, and a repository that uses npm can set `gates` there (or commit
   them in `.sdlc/config.json`) instead of repeating `--gate` at every launch.

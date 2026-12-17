@@ -26,7 +26,10 @@ export interface WorkItemSummaryReport {
   readonly schema: typeof WORK_ITEM_SUMMARY_SCHEMA;
   readonly workItemId: string;
   readonly title: string;
-  /** The work-item.json status, or `written` for a request-only work item. */
+  /**
+   * The work-item.json status; for a request-only work item `withdrawn` when its request's front matter has
+   * `status: withdrawn` (WI-0307), otherwise `written`.
+   */
   readonly status: string;
   /** The work-item.json objective, or null for a request-only work item. */
   readonly objective: string | null;
@@ -34,7 +37,7 @@ export interface WorkItemSummaryReport {
   readonly tasks: readonly WorkItemSummaryTask[];
   /**
    * The front-matter `acceptance` mapping of a request-only work item (WI-0265), as written, without `clauses` when
-   * the request has none; absent when the work item has no recorded decision. The status stays `written`.
+   * the request has none; absent when the work item has no recorded decision. The status is not changed by it.
    */
   readonly acceptance?: RequestAcceptance;
   readonly source: WorkItemSummarySource;
@@ -265,7 +268,9 @@ async function summaryFromRequest(repositoryRoot: string, workItemId: string, pa
     schema: WORK_ITEM_SUMMARY_SCHEMA,
     workItemId,
     title: document.title,
-    status: 'written',
+    // WI-0307: the status of a request follows its front matter, as work-item list reports it: `withdrawn` when the
+    // key `status: withdrawn` is present, otherwise `written`. The decision lines and the request are unaffected.
+    status: document.status ?? 'written',
     objective: null,
     tasks: [],
     ...(document.acceptance === undefined ? {} : { acceptance: document.acceptance }),

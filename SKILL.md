@@ -153,7 +153,7 @@ The current command registry exposes these families:
 | `work-item update-priority` | Set the priority of one work item in its `work-item-request.md` and `work-item.json` on `master` and on its existing context branch together, bringing the checkouts of both branches in line (section 3.4). |
 | `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. A dependency on another repository's work item must be `complete` on that repository's primary branch, read through the `repositories` registry. A request-only work item waits while a work item its request's front-matter `dependsOn` declares has no `work-item.json`. `abandoned`, `withdrawn` and `rejected` work items are passed over as `complete` ones are and are not reported as skipped; a rejected request never satisfies `dependsOn`. |
 | `work-item dispatch` | Read-only: classify every open work item into the stage that needs an agent next (`accept`, `plan`, `implement`, `review`, `rework`, `integrate`, `needs-user`, `blocked`, `in-progress` or `other`), from committed work-item and task records on the primary branch and on each work item's context branch, never from a working tree or the index, and write nothing. It prints one line per open work item: its ID, its stage, its review round when it has one, and the reason; without an open work item it prints `No open work items.`. `--json` emits the `sdlc-cli-work-item-dispatch/v1` response, which also reports the planner and integrator locks. |
-| `work-item summary` | Print, read-only and wrapped to 120 characters per line, `<id>: <title>`, `Status: <status>` (`written` for a request-only work item, followed by the lines of its `acceptance` decision when it records one: `Decision:`, `Reason:`, `Clauses:` when present, `Guidelines version:`, `Decided by:`, `Decided at:`), `Objective: <objective>` from `work-item.json`, a table of the task records under its `stepsPath` with each task's type, `task.status`, and title in `task list` order (or `Tasks: none`), and the request; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. A record without `status`, `objective`, or `stepsPath`, or an unreadable task record, fails the command. `--json` emits the same information as `cli-work-item-summary/v2`, with the unwrapped request and, for a request that records a decision, its optional `acceptance` mapping. |
+| `work-item summary` | Print, read-only and wrapped to 120 characters per line, `<id>: <title>`, `Status: <status>` (`withdrawn` for a request-only work item whose front matter has `status: withdrawn`, otherwise `written`, followed by the lines of its `acceptance` decision when it records one: `Decision:`, `Reason:`, `Clauses:` when present, `Guidelines version:`, `Decided by:`, `Decided at:`), `Objective: <objective>` from `work-item.json`, a table of the task records under its `stepsPath` with each task's type, `task.status`, and title in `task list` order (or `Tasks: none`), and the request; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. A record without `status`, `objective`, or `stepsPath`, or an unreadable task record, fails the command. `--json` emits the same information as `cli-work-item-summary/v2`, with the unwrapped request and, for a request that records a decision, its optional `acceptance` mapping. |
 | `work-item amendments` | Read-only: for each requirement and acceptance criterion of one work item (`--work-item <ID> [--json]`), print its `amendmentHistory`, the requirements of other work items whose `amends` names it (with that work item's status, the kind and the reason), the requirements and criteria whose `amendmentHistory` names it in `conflictRefs`, and whether it is in force or which requirement of a complete work item the code and tests follow instead, then the `amends` links the work item's own requirements declare. Every agent that reads requirements runs it (section 6, "Amending requirements"). A missing or request-only work item exits 1. `--json` emits `cli-work-item-amendments/v1`. |
 | `work-item data` | Read-only: print the value at an exact `--path` of one work item's `work-item.json`. |
 | `work-item validate` | Validate one complete work item, its references, tasks, payloads, and dependency graph. |
@@ -171,11 +171,16 @@ The current command registry exposes these families:
 | `unbind` | Commit the removal of `.sdlc/binding.json` and nothing else, on `main` or `master`; no commit without a binding; changes no shim, PATH or terminal. |
 | `use` | `<id>` or `<path>`: write `<home>/current.json` (`sdlc-current/v1`) naming an installed bundle, the one the shim runs when neither `SDLC_BUNDLE` nor a binding chooses one. The one target is a bundle id or a directory path, which names the bundle id of the nearest `.sdlc/binding.json` at or above it (`.` is the working directory); a valid bundle id is an id even when a directory has that name. It prints one line that names the bundle id and its version and, for a path, the repository root and the binding file it read, and writes no other file; a target that is neither, a directory in no binding, a malformed binding, a bundle that is not installed or not intact, and a missing or repeated target are one line on standard error and exit 1, `current.json` unchanged. |
 | `doctor` | `[--verify]`: read-only, no network, one line each for binding, init (the repository tracks `scripts/init.mjs`), source (the binding lists an archive or a source URL), bundle, hooks, agents (the bound bundle's `.claude/agents` holds definitions and the repository's own `.claude/agents` holds none whose front-matter `name` is a bundle definition's, which Claude Code would use in place of the bundle's; a `~/.claude/agents` link does not fail it, and while `~/.claude/agents` holds leftover version-suffixed agent copies the ok line names their number and `sdlc migrate`), registry, PATH and node, `ok` or the problem and its fix; exit 1 when a check fails; `--verify` also checks the bytes of every listed bundle file. |
+| `completion` | `<shell>`: print on standard output a completion script for `bash` or `zsh` that completes the top-level commands, the subcommands of each command group and the documented options of each command, generated from the same command catalog as `sdlc --help` (every command of the running bundle and no other); it completes no option value, id or work-item id and writes no file. A missing shell, another shell or a second argument is one line on standard error naming `bash` and `zsh`, exit 1, nothing on standard output. Use it with `eval "$(sdlc completion bash)"`. |
 | `migrate` | `[--dry-run \| --rollback]`: remove the legacy machine layout after recording it: `~/.claude/agents` when it is a symbolic link into an sdlc source checkout (a directory with `.claude/scripts/sdlc-orchestrator-lib.mjs` and no bundle.json) and each `sdlc` entry of a PATH directory that is such a link, and, when `~/.claude/agents` is a directory, the regular files named `<agent><suffix>.md` (`<agent>` is `sdlc-` and lowercase letters and hyphens, `<suffix>` is `-<semVer>-<12 hex>`) that launches from a bundle left there before WI-0300, never another regular file (a development copy with the suffix `-dev-<hex>` included), a directory or a link elsewhere (a link into `<home>` included); the record `<home>/migrations/<UTC timestamp>.json` (`sdlc-migration-record/v1`, each link's path and target text and each removed copy's path in `removedFiles`; at least one of the two) is written first, and the output is one line per removal and the line `eval "$(node "${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")"`; `--dry-run` prints and writes nothing; `--rollback` recreates the links of the newest record that lists a link and is not rolled back, never a removed copy (a path that already is the recorded link counts as restored, an occupied path refuses with exit 1 and changes nothing), and sets `rolledBackAt`; it runs only from an installed bundle (`${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc migrate`), the removal and `--dry-run` also need `bin/init.mjs` in the home, and it changes no PATH, shell startup file, repository or Git hook (section 7). |
 | `bootstrap` | `[--path <file>]`: write the repository's own setup script, a byte copy of `scripts/bootstrap-template.mjs` of the sdlc installation that runs the command, executable, at `scripts/install.mjs` or at the repository-relative `--path`; no commit; a file at the path with other bytes is never replaced, and a working directory outside a Git repository and an absolute or escaping `--path` are refused with exit 1 and one line, writing nothing (section 7). |
 | `work-item trace` | Read-only matrix of one work item's acceptance criteria against its test cases, testImplementations entries, `SDLC-TEST-CASE` markers in the committed tree (HEAD), and recorded executions; prints each gap with remediation and exits 1 when any gap or unresolved reference remains. |
 | `question list` | Read-only: list the valid entries of the human-questions inbox, `open` ones by default (`--state open\|answered\|resolved\|withdrawn\|all`, `--work-item <ID>`), ordered by priority, asked-at time, and question id; an invalid entry is a finding and exits 1 (section 2, "The human-questions inbox"). |
 | `question show` | Read-only: print one inbox entry whole, with its options, who carries each out, the answer, the resolution, and the withdrawal; `--json` emits `cli-question-show/v1`. |
+| `question ask` | `--agent <agent> --stage <stage> [--round <n>] [--work-item <ID>] [--priority <p>] --title <text> --text <text \| path> --option '<label>=<action json>'... [--allow-other --other-action <action json>] [--recommend <id> --because <text>] [--blocks <ID>]... [--no-blocks] [--key <key>] [--json]`: write a new `open` entry `.docs/human-questions/HQ-####.json` and commit only it to the primary branch, from the main checkout and under the `main-checkout` lock (exit 2 when another holder has it); a `--key` that an `open` or `answered` entry has writes nothing and prints that entry; `--json` emits `cli-question-ask/v1` (section 2, "The human-questions inbox"). |
+| `question answer` | `--question <HQ-####> (--option <id> [--text <text>] \| --text <text>) [--via cli\|dispatcher] [--json]`: change one `open` entry to `answered` and commit only it, as `question ask` commits; the first output line is `Answered <id> with <option> (<kind>). Carried out by: <executor>.`; `--json` emits `cli-question-answer/v1`. |
+| `question resolve` | `--question <HQ-####> --by <agent\|user> --outcome <text> [--json]`: change one `answered` entry to `resolved` and commit only it, as `question ask` commits; `--json` emits `cli-question-resolve/v1`. |
+| `question withdraw` | `--question <HQ-####> --by <agent\|user> --reason <text> [--json]`: change one `open` or `answered` entry to `withdrawn` and commit only it, as `question ask` commits; `--json` emits `cli-question-withdraw/v1`. |
 | `task list` | Discover task envelopes under the selected work item's `stepsPath`. |
 | `task linearize` | Validate and topologically order explicit `dependsOn` relationships. |
 | `task next` | Select the first non-complete task whose explicit dependencies are complete. |
@@ -276,9 +281,9 @@ stderr.
 ### The human-questions inbox
 
 `sdlc question list` and `sdlc question show` read the human-questions inbox
-that `.docs/human-questions-design.md` defines. They write nothing; the commands
-that write entries (`ask`, `answer`, `resolve`, `withdraw`) are a separate work
-item.
+that `.docs/human-questions-design.md` defines. They write nothing; `sdlc
+question ask`, `answer`, `resolve` and `withdraw` write it (the four write
+commands, below).
 
 - **Where entries live.** One file per question, `.docs/human-questions/HQ-####.json`
   (`HQ-` and at least four digits), with no subdirectory and no index file. Both
@@ -354,6 +359,107 @@ first place. `--json` prints `cli-question-show/v1`
 and an entry that is not valid, exit 1 with one stderr line naming the id or the
 entry's path.
 
+#### The write commands
+
+```bash
+sdlc question ask --agent <agent> --stage <stage> [--round <n>] [--work-item <ID>] [--priority <p>] \
+  --title <text> --text <text | path> --option '<label>=<action json>' [--option ...] \
+  [--allow-other --other-action <action json>] [--recommend <id> --because <text>] \
+  [--blocks <ID> ...] [--no-blocks] [--key <key>] [--json]
+sdlc question answer --question <HQ-####> (--option <id> [--text <text>] | --text <text>) [--via cli|dispatcher] [--json]
+sdlc question resolve --question <HQ-####> --by <agent|user> --outcome <text> [--json]
+sdlc question withdraw --question <HQ-####> --by <agent|user> --reason <text> [--json]
+```
+
+Each of the four commands changes one entry file and commits only that file to
+the primary branch (`master`, otherwise `main`) through the commit path of
+`work-item new`; none changes the entries it does not name.
+
+- **The main checkout and the retry.** Whatever directory a command is started
+  from (an agent may run it from its own worktree), it finds the main checkout,
+  the first entry of `git worktree list`, writes the entry file there, and
+  commits from there: an isolated index (`Git.commitToBranch`) and a
+  compare-and-swap on the tip it read. In the main checkout only the entry's path
+  changes, in the working tree and the index (a main checkout with an uncommitted
+  change to that path refuses the command); every other checkout and worktree and
+  every other ref are left alone. When the tip moved, the command reads the tip
+  again (`ask` allocates its id and checks its key again) and retries, four
+  attempts in all (the first and three retries); after that it fails. On every
+  failure it changes nothing: the primary branch, the working tree and the index
+  of the main checkout stay as they were, and a commit that reached the branch
+  but could not be staged in the main checkout (for example while another Git
+  process holds its `index.lock`) is moved back with a compare-and-swap, as
+  `work-item new` rolls back. A failure is exit status 1 with one stderr line.
+- **The `main-checkout` lock and exit status 2.** Each command takes the
+  orchestrator's `main-checkout` lock (the directory `sdlc-main-checkout.lock` of
+  the Git common directory that `STATE lock --name main-checkout` takes) before
+  it writes, with an owner record whose `owner` is `sdlc-question-<command>`
+  (`sdlc-question-ask`, `-answer`, `-resolve` or `-withdraw`), and releases it
+  before it exits, on success and on failure. When another holder has the lock it
+  writes nothing, leaves the lock as it is, and exits 2 with one stderr line that
+  names the holder (its owner, work item and time); an agent waits and runs the
+  command again, as it does for `work-item start`. Options are checked before the
+  lock is taken, and the states of the entries under it.
+- **`question ask`.** Writes a new `open` entry. The id is `HQ-` and at least four
+  digits, one more than the highest id among the entry files on the primary-branch
+  tip (`HQ-0001` for an empty inbox). `--option` is given at least once, each as
+  `<label>=<action json>`: the label is the text before the first `=`, and the
+  options get the ids `A`, `B`, ... in the order given. The action kind must be in
+  the closed list `continue`, `clear-flag`, `restart-planning`, `release-claim`,
+  `unlock` (with `lock`), `merge-as-is` (with `openFindings`), `close` (with
+  `reason`, optionally `duplicateOf`), `steward` (with `proposal`) and `user`; an
+  action outside the list or without its parameters is refused. `--agent` is one
+  of the agents human-question/v1 allows and `--stage` one of its stages.
+  `--text` that names an existing file reads the file, as `work-item new
+  --request` does. `--allow-other` requires `--other-action`, and the entry has
+  `otherAction`, `recommendation` (`--recommend` naming one of the options, with
+  `--because`) and `key` only when given. `origin` holds `agent`, `stage`, `round`
+  (null without `--round`), `workItemId` (null without `--work-item`), `priority`
+  (`--priority`, else the priority of the work item on the primary branch from its
+  work-item.json or its request front matter, else `medium`) and `askedAt` (the
+  UTC time of writing); `blocks` is the `--blocks` values, else `[<work item>]`
+  with `--work-item`, `[]` with `--no-blocks` or without a work item (`--blocks`
+  and `--no-blocks` together are refused); `answer`, `resolution` and
+  `withdrawal` are null. The entry is validated against human-question/v1 before
+  anything is written. A `--key` that an `open` or `answered` entry on the primary
+  branch already has writes nothing and exits 0, naming that entry; a `withdrawn`
+  or `resolved` entry does not hold its key. The commit subject is `HQ-####:
+  question: <title>`. The output names the id, the work items the question blocks
+  (or that it blocks nothing) and the commit; `--json` prints
+  `cli-question-ask/v1` (`https://schemas.handschuh.dev/sdlc/cli-question-ask/v1`,
+  `schemas/sdlc-cli-question-ask/v1/sdlc-cli-question-ask.schema.json`):
+  `{ schema, question, commit }`, with `commit` null when an existing entry with
+  the key is returned.
+- **`question answer`.** Changes one `open` entry to `answered` and records
+  `answer`: `optionId` (the chosen option, or null for a free-text answer), `text`
+  (the `--text` value, or null), `action` (the chosen option's action, or
+  `otherAction` for a free-text answer, copied), `by` `user`, `via` (`--via`,
+  `cli` by default, or `dispatcher`) and `answeredAt`; no other field changes. It is
+  refused when the entry is not `open`, the option does not exist, the answer is
+  empty (neither `--option` nor `--text`, or a `--text` of only whitespace), or a
+  free-text answer is given for an entry whose `allowOther` is false. The commit
+  subject is `HQ-####: answer: <title>`. The first output line is `Answered <id> with
+  <option id> (<action kind>). Carried out by: <executor>.` (`free text` in place
+  of the option id for a free-text answer), the executor being the one `question
+  show` names for that kind, and the second names the commit; `--json` prints
+  `cli-question-answer/v1` (`schemas/sdlc-cli-question-answer/v1/sdlc-cli-question-answer.schema.json`):
+  `{ schema, question, commit }` with the updated entry.
+- **`question resolve` and `question withdraw`.** `resolve` changes one `answered`
+  entry to `resolved` with `resolution` `{ by, at, outcome }`; `withdraw` changes
+  one `open` or `answered` entry to `withdrawn` with `withdrawal` `{ by, at,
+  reason }`; `at` is the UTC time of writing and no other field changes (the
+  `answer` stays). Each refuses an entry in another state, and a missing or empty
+  `--by`, `--outcome` or `--reason`. The commit subjects are `HQ-####: resolve:
+  <title>` and `HQ-####: withdraw: <title>`. The output is two lines, the id and
+  the new state, and the commit; `--json` prints `cli-question-resolve/v1` or
+  `cli-question-withdraw/v1` (`schemas/sdlc-cli-question-resolve/v1/` and
+  `schemas/sdlc-cli-question-withdraw/v1/`), each `{ schema, question, commit }`
+  with the updated entry.
+- **Refusals.** An invalid option, a missing required option, a repeated option,
+  an entry in the wrong state and every failure above exit 1 with one stderr line
+  and change nothing; a held lock exits 2. The agent guard, the dispatch
+  classification and the dispatcher do not use the commands yet.
+
 ### Command help standard
 
 Every command declares its help once, as help metadata (`CommandHelp` in
@@ -365,6 +471,26 @@ such as `hook` declares only a group summary. The builder registers its options
 from that metadata. `src/cli/help.ts` renders all help, root, group, and command,
 and every `Usage: sdlc ...` block that a command prints on an error path, in one
 fixed layout of at most 120 columns. yargs only parses and dispatches.
+
+The root help (`sdlc --help`) lists the top-level commands in titled sections, in this order: Work (`question`,
+`task`, `work-item`), Setup (`bind`, `bootstrap`, `bundle`, `config`, `doctor`, `migrate`, `unbind`, `uninstall`, `use`),
+Inspect (`guidelines`, `ref`, `repository`, `stat`) and Internal (`hook`), alphabetical within a section, then a final
+section Other that holds every command in none of them, so a new command is never hidden. The sections come from one table,
+`ROOT_HELP_SECTIONS` in `src/cli/help.ts`; a command module declares no category, and a new command needs no table entry
+to appear (it is listed under Other until one is added). Every command is listed once, with its own one-line summary; group
+help and command help are rendered as before.
+
+When the command or subcommand typed is unknown and exactly one known command at that level is within edit distance 2
+(Levenshtein) of it, the error also prints `Did you mean "<name>"?` on standard error, after the lines printed without it
+(`sdlc bnd` prints `Did you mean "bind"?`, `sdlc work-item lst` prints `Did you mean "list"?`). With no such command, or two
+or more within that distance, nothing is added; an unknown option never gets a suggestion; the exit status is unchanged and
+the suggested command is never run.
+
+`sdlc completion bash` and `sdlc completion zsh` print a completion script generated from the same help catalog as
+`sdlc --help`, so it lists every command of the running bundle and no other. Use it with
+`eval "$(sdlc completion bash)"` (zsh: `eval "$(sdlc completion zsh)"` after `compinit`, or save the output as `_sdlc` in
+a directory of `$fpath`). It completes the top-level commands, the subcommands of each group and the documented options of
+each command, no option value, id or work-item id.
 
 A new command also needs a golden help file under `tests/fixtures/cli-help/` and
 characterization rows, captured literals and parser entry in a contribution file of its own under
@@ -419,6 +545,12 @@ needs the new work item, for example a command that names it, waits until the
 draft is filed, and names the work item filed from that draft: the work item
 whose request commit on the primary branch carries the line
 `Request-Draft: <key>`, `<key>` being the draft's key.
+
+A requester reads the target repository's guidelines before it writes. Before writing the request, read the
+guidelines of the repository the request is for with `sdlc --repository <name> guidelines show` (section 3.6;
+`<name>` as in section 2). In the request, name the scope clause it falls under, or say that none does and why it
+should still be accepted. When `guidelines show` reports that the repository has no guidelines file, say in the
+request that it has no guidelines file.
 
 `--authored-by <author>` and `--from-repository <repository>` record where the
 request came from: who wrote it (an agent that asks for a request names itself
@@ -557,9 +689,10 @@ The request, in Markdown.
   without the mapping has not been checked and is `written`. `work-item list`
   shows a request-only work item that has it as `accepted` or `rejected`, or
   `withdrawn` when the front matter also says `status: withdrawn`, and
-  `--status` accepts both values; `work-item summary` keeps `Status: written` and
-  shows the decision (`Decision:`, `Reason:`, `Clauses:`, `Guidelines version:`,
-  `Decided by:`, `Decided at:`), and its `--json` report has the mapping as
+  `--status` accepts both values; `work-item summary` keeps `Status: written` for a
+  decided request that is not withdrawn and shows the decision (`Decision:`,
+  `Reason:`, `Clauses:`, `Guidelines version:`, `Decided by:`, `Decided at:`), and
+  its `--json` report has the mapping as
   `acceptance`; `work-item new edit` keeps its bytes. `work-item next` passes
   over a rejected request, and a rejected request never satisfies `dependsOn`
   (section 5).
@@ -1832,8 +1965,9 @@ The score record is validated by `schemas/work-item-score/v1/work-item-score.sch
 named scores that requires `complexity`, `risk` and `levelOfEffort` and admits any further
 key that matches `^[a-z][A-Za-z0-9]*$`, each score a `level` (`routine`, `moderate` or
 `high`) and a non-empty `rationale`. A reader ignores the keys it does not know, and no custom
-key changes a stage or a model. The record is separate from `work-item.json`, which is
-unchanged. The planner keeps it unchanged in its planning commit, so it reaches the primary
+key changes a stage; a model-policy/v1 rule may test a custom score key's level and a planning
+count (section 7, "Model policy"), though no dispatch consults a policy yet. The record is
+separate from `work-item.json`, which is unchanged. The planner keeps it unchanged in its planning commit, so it reaches the primary
 branch with the plan.
 
 Model rule: the start entries of `sdlc-planner` (stages `plan` and `plan-revise`, which read
@@ -2971,9 +3105,9 @@ layer file):
   files' `gates`, and `--gate` replaces them all.
 - The committed `.sdlc/config.json` holds the team policy keys only: `gates`,
   `reviewRounds`, `strategyRounds`, `stewardEvery`, `stabilityImproverEvery`,
-  `staleLock`, `acceptance` and `scoring`. A machine-scope key there (`caps`, `urgentCaps`,
+  `staleLock`, `acceptance`, `scoring` and `modelPolicy`. A machine-scope key there (`caps`, `urgentCaps`,
   `planner`, `advisor`, `gateConcurrency`, `commitTrailer`, `schemaRegistryRoot`,
-  `repositoryRoot`, `repositories`, `sdlcSourceRepository`) is rejected with a message naming the file
+  `repositoryRoot`, `repositories`, `sdlcSourceRepository`, `modelFunction`) is rejected with a message naming the file
   and the key; the same key is accepted in the per-user files. It is read from
   the primary branch's commit, never from a working tree or another branch, so
   a linked worktree resolves as the main checkout does, and it wins over the
@@ -3072,6 +3206,124 @@ layer file):
   configuration and is reported as a `config-invalid` attention entry naming
   the file. A session recorded by an earlier build (without that schema) keeps
   its stored configuration unchanged.
+
+### Model policy
+
+A model policy selects the model of planner and implementer starts from a Markdown file with YAML front matter
+(WI-0332). This section describes the contract and its resolver only: **no dispatch consults a policy yet**. The
+rule evaluation, the stage context, the policy function and the dispatch integration are later work items
+(WI-0333 to WI-0336), so a policy changes the model of no start entry today and every start is selected as
+section 5 describes.
+
+- **The file.** Its first line is `---` and the YAML front matter runs to the next `---` line; the Markdown body below
+  is free text and is never read, so `---` blocks and YAML-like lines in it change nothing. The schema is
+  `schemas/model-policy/v1/model-policy.schema.json` (`https://schemas.handschuh.dev/sdlc/model-policy/v1`), closed at
+  every level. `src/core/model-policy.ts` parses the front matter with the `yaml` package and refuses a missing or
+  unclosed front matter, malformed YAML, a duplicate key, a YAML tag, an anchor and an alias, and checks the
+  document against the schema and the rules below. Every problem names the file and the key, or the rule and the path
+  or operator.
+- **Roles, rules and aliases.** `schema`, and `roles.planner` and `roles.implementer`, both required: a policy is
+  complete and replaces the built-in policy as a whole, so `extends` and every other key outside this list are refused,
+  nothing is merged and a missing role is never filled in. Each role has a `default` model (required) and
+  `rules` (required, ordered, possibly empty; the first rule whose `when` holds gives the model); the planner alone
+  has an optional `upgrade` model, which an upgraded planner uses before any rule. A rule has a `name`, unique within
+  its role (the same name may appear in both roles), a `when` and a `model`. A model is one of the aliases `sonnet`,
+  `opus`, `haiku` or `fable` (the list `MODEL_ALIASES` of `.claude/scripts/sdlc-configuration.mjs`), or `null`, which
+  puts no model on the start entry.
+- **`when`.** A mapping from leaves of the stage context to operands, all of which must hold; an empty `when` always
+  holds. The leaves are `score.scores.<key>.level` (`<key>` matches `^[a-z][A-Za-z0-9]*$`, so a custom score key
+  works; a valid key that no score record holds is accepted and its leaf is missing), `planning.tier`,
+  `planning.complexity.planning`, `planning.complexity.implementation`, `planning.complexity.testing`,
+  `planning.requirements.count`, `planning.testCases.count`, `planning.acceptanceCriteria.count`,
+  `planning.tasks.count`, `planning.strategyRounds.count`, `planning.upgraded`, `role`, `stage` and `round`. An operand
+  is a scalar (strict typed equality), a non-empty list of scalars of one type (membership), `{min, max}` (inclusive,
+  finite numbers, `min` not above `max`, numeric leaves only), `{not: scalar}` or `{exists: true|false}`; its type
+  must fit the leaf (`routine`, `moderate` or `high` for a level, a number for a count and `round`, a boolean for
+  `planning.upgraded`). The reserved keys `any` and `all` take a non-empty list of nested conditions and `not` takes
+  one, nested to at most four logical levels below the rule's `when`. The validator checks all of this when the policy
+  is loaded; how a condition evaluates against a context, and what a missing leaf does, is for WI-0334.
+- **The function.** An optional top-level `function` has `module`, `export` and an optional `timeoutMs`, an integer
+  from 1 to the configured `modelFunction.maxTimeoutMs`; a policy whose `timeoutMs` is outside that range is refused
+  when it is loaded. Without `timeoutMs` the configured `modelFunction.timeoutMs` applies. A `function` inside a role
+  is refused. The resolver only validates the declaration: it neither reads nor loads the module, and the function
+  is trusted code that runs in the owner's account, not a sandbox.
+- **Sources and precedence.** `resolveModelPolicy` selects exactly one complete policy for a repository. It looks at
+  the sources one by one and never at the merged value of `modelPolicy`, in this order: (1) the committed explicit
+  setting, `modelPolicy` in `.sdlc/config.json` committed on the primary branch; (2) the committed conventional file
+  `.sdlc/model-policy.md`; (3) the per-user repository setting, `modelPolicy` in
+  `<sdlc home>/repositories/<slug>-<id8>/config.json`; (4) the user setting, `modelPolicy` in
+  `<sdlc home>/config.json`; (5) the built-in policy. The first source that is present is selected, so a user or
+  per-user setting never applies while a committed source does. `modelPolicy` in the `SDLC_CONFIG` layer is not a
+  source and is refused. The result names the source (`committed-explicit`, `committed-conventional`,
+  `user-repository`, `user` or `built-in`), the file, the commit and the validated policy, or it is a refusal. The
+  built-in policy gives neither role a default model, gives `haiku` for a `routine` score of `complexity` and of
+  `levelOfEffort`, and gives the planner `upgrade` the configured `planner.upgradeModel`; WI-0334 proves its
+  equivalence with today's selection. The resolver takes no work item and reads no `modelPolicy` of a work item's
+  request or a policy under its directory.
+- **Path rules.** A repository-relative path, from any layer, names a regular file tracked at the primary-branch
+  commit (`master`, otherwise `main`) that the resolver reads once; the file is read from that commit with read-only
+  Git object reads and the result names the commit. An absolute path is accepted from the per-user repository and
+  user files only and must name a regular file on disk. A path with a `..` segment, a directory, an untracked path, a
+  symbolic link or a path below one (also for `.sdlc/model-policy.md`), an absolute path in the committed
+  `.sdlc/config.json`, and an absolute path that is or passes through a symbolic link are refused, naming the layer's
+  file, `modelPolicy` and the path.
+- **No fall-through.** When the selected source fails (its path is refused, its file is missing, or its front matter
+  does not validate), the resolver returns a refusal that names the source, the file and each problem. It never
+  selects a lower source or the built-in policy instead.
+- **Trust rule.** A policy, and so the module its `function` names, is never taken from a planning branch, a context
+  branch, the index or a working tree: only from the primary-branch commit, or from a user-controlled absolute file.
+  The resolver neither reads nor loads the module (WI-0335 does, and decides where a module may live).
+- **Configuration keys.** `modelPolicy` (a path, or `null`, the default) is a team policy key, so the committed
+  `.sdlc/config.json` may set it; `modelFunction` (`timeoutMs` 2000 and `maxTimeoutMs` 10000 by default, integers of
+  at least 1 with `timeoutMs` not above `maxTimeoutMs`, no other member) is machine scope. An invalid value is refused
+  with a message naming the file and the key, as every key is. No repository's committed team file sets
+  `modelPolicy` yet.
+
+The example below passes the validator; the rules that test a risk score precede the rules that select a model for
+routine work, because the first rule that holds wins, so a high-risk routine item gets the risk rule's model. It also
+uses a custom score key (`securityImpact`) and a planning count.
+
+```markdown
+---
+schema: https://schemas.handschuh.dev/sdlc/model-policy/v1
+roles:
+  planner:
+    default: null
+    upgrade: opus
+    rules:
+      - name: high-risk
+        when:
+          score.scores.risk.level: high
+        model: opus
+      - name: security-sensitive
+        when:
+          score.scores.securityImpact.level: [moderate, high]
+        model: opus
+      - name: large-plan
+        when:
+          planning.requirements.count: {min: 7}
+        model: opus
+      - name: routine-by-score
+        when:
+          score.scores.complexity.level: routine
+          score.scores.levelOfEffort.level: routine
+        model: haiku
+  implementer:
+    default: null
+    rules:
+      - name: high-risk
+        when:
+          score.scores.risk.level: high
+        model: opus
+      - name: routine-by-score
+        when:
+          score.scores.complexity.level: routine
+          score.scores.levelOfEffort.level: routine
+        model: haiku
+---
+
+The body of the file is free text for the team and is never read.
+```
 
 ## 8. Validation and review
 

@@ -1,0 +1,572 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.handschuh.dev/sdlc/model-policy/v1",
+  "title": "Model Policy v1",
+  "description": "Closed front matter of a model-policy file (WI-0332): a Markdown file whose first line is `---` and whose YAML front matter, up to the next `---` line, selects the model of planner and implementer starts. The Markdown body below the front matter is free text and is never read. A policy is complete: it gives both roles and replaces the built-in policy as a whole, nothing is merged. Each role has a `default` model, ordered `rules` (the first rule whose `when` holds gives the model) and, for the planner only, an `upgrade` model. A model is one of the aliases sonnet, opus, haiku or fable, or null, which puts no model on the start entry. The validator of src/core/model-policy.ts checks this schema and, beyond it, that rule names are unique within a role and every `when` condition (see the `when` definition); it also refuses duplicate YAML keys and YAML tags, anchors and aliases. No dispatch consults a policy yet.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "roles"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://schemas.handschuh.dev/sdlc/model-policy/v1",
+      "description": "The model-policy schema identifier.",
+      "examples": [
+        "https://schemas.handschuh.dev/sdlc/model-policy/v1"
+      ]
+    },
+    "roles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "planner",
+        "implementer"
+      ],
+      "description": "The two roles whose starts the policy selects a model for; both are required.",
+      "properties": {
+        "planner": {
+          "$ref": "#/$defs/PlannerRole",
+          "description": "The planner role, whose stages are plan and plan-revise.",
+          "examples": [
+            {
+              "default": null,
+              "upgrade": "opus",
+              "rules": []
+            }
+          ]
+        },
+        "implementer": {
+          "$ref": "#/$defs/ImplementerRole",
+          "description": "The implementer role, whose stages are implement, rework and resume.",
+          "examples": [
+            {
+              "default": null,
+              "rules": []
+            }
+          ]
+        }
+      },
+      "examples": [
+        {
+          "planner": {
+            "default": null,
+            "upgrade": "opus",
+            "rules": []
+          },
+          "implementer": {
+            "default": null,
+            "rules": []
+          }
+        }
+      ]
+    },
+    "function": {
+      "$ref": "#/$defs/Function",
+      "description": "Optional. A function that may replace the declarative decision; it belongs to the policy as a whole, never to a role.",
+      "examples": [
+        {
+          "module": "model-policy.mjs",
+          "export": "selectModel",
+          "timeoutMs": 5000
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "Alias": {
+      "enum": [
+        "sonnet",
+        "opus",
+        "haiku",
+        "fable",
+        null
+      ],
+      "description": "A model alias: sonnet, opus, haiku or fable, or null for no model on the start entry.",
+      "examples": [
+        "haiku",
+        null
+      ]
+    },
+    "Condition": {
+      "description": "The operand of one leaf of a `when`: a scalar (strict typed equality), a non-empty list of scalars of one type (membership), or an operator object, `{min, max}` (inclusive finite numeric bounds, numeric leaves only), `{not: scalar}` (typed inequality) or `{exists: boolean}` (the leaf is not null). A missing or null leaf fails equality, membership, bounds and `not`; `exists: false` holds. The validator checks that the operand type fits the leaf and that `min` is not above `max`.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Scalar"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/Scalar"
+          },
+          "description": "A non-empty list of scalars of one type; the leaf must equal one of them."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "description": "An operator object: {min, max}, {not} or {exists}.",
+          "properties": {
+            "min": {
+              "type": "number",
+              "description": "The inclusive lower bound of a numeric leaf, a finite number.",
+              "examples": [
+                3
+              ]
+            },
+            "max": {
+              "type": "number",
+              "description": "The inclusive upper bound of a numeric leaf, a finite number.",
+              "examples": [
+                8
+              ]
+            },
+            "not": {
+              "$ref": "#/$defs/Scalar",
+              "description": "The value the leaf must not equal, of the leaf's type.",
+              "examples": [
+                "routine"
+              ]
+            },
+            "exists": {
+              "type": "boolean",
+              "description": "True when the leaf must be present and not null, false when it must be missing or null.",
+              "examples": [
+                true
+              ]
+            }
+          },
+          "required": []
+        }
+      ],
+      "examples": [
+        "routine",
+        [
+          "moderate",
+          "high"
+        ],
+        {
+          "min": 7
+        },
+        {
+          "not": "routine"
+        },
+        {
+          "exists": false
+        }
+      ]
+    },
+    "Scalar": {
+      "type": [
+        "string",
+        "number",
+        "boolean"
+      ],
+      "description": "A string, a number or a boolean.",
+      "examples": [
+        "high",
+        3,
+        true
+      ]
+    },
+    "When": {
+      "type": "object",
+      "description": "The condition of a rule: a mapping from leaves of the stage context to operands, all of which must hold (an empty mapping always holds). The leaves are `score.scores.<key>.level` (`<key>` matches ^[a-z][A-Za-z0-9]*$; a valid key that no score record holds is accepted and its leaf is missing), `planning.tier`, `planning.complexity.planning`, `planning.complexity.implementation`, `planning.complexity.testing`, `planning.requirements.count`, `planning.testCases.count`, `planning.acceptanceCriteria.count`, `planning.tasks.count`, `planning.strategyRounds.count`, `planning.upgraded`, `role`, `stage` and `round`. The reserved keys `any` and `all` take a non-empty list of nested conditions and `not` takes one nested condition; they nest to at most four logical levels below the rule's `when`. The validator checks each leaf, operator and operand type when the policy is loaded; this schema checks the key names and the shapes only.",
+      "properties": {
+        "any": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/When"
+          },
+          "description": "True when at least one of the nested conditions holds.",
+          "examples": [
+            [
+              {
+                "role": "planner"
+              },
+              {
+                "round": {
+                  "min": 2
+                }
+              }
+            ]
+          ]
+        },
+        "all": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/When"
+          },
+          "description": "True when every one of the nested conditions holds.",
+          "examples": [
+            [
+              {
+                "role": "planner"
+              },
+              {
+                "round": {
+                  "min": 2
+                }
+              }
+            ]
+          ]
+        },
+        "not": {
+          "$ref": "#/$defs/When",
+          "description": "True when the nested condition does not hold.",
+          "examples": [
+            {
+              "role": "planner"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "score.scores.risk.level": "high"
+        },
+        {
+          "planning.requirements.count": {
+            "min": 7
+          }
+        },
+        {}
+      ],
+      "required": [],
+      "patternProperties": {
+        "^(score\\.scores\\.[a-z][A-Za-z0-9]*\\.level|planning\\.tier|planning\\.complexity\\.(planning|implementation|testing)|planning\\.(requirements|testCases|acceptanceCriteria|tasks|strategyRounds)\\.count|planning\\.upgraded|role|stage|round)$": {
+          "$ref": "#/$defs/Condition",
+          "description": "The operand of a leaf of the stage context.",
+          "examples": [
+            "routine"
+          ]
+        }
+      }
+    },
+    "Rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "when",
+        "model"
+      ],
+      "description": "One rule: the first rule of a role whose `when` holds gives its `model`.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The name of the rule, unique within its role; the decision evidence names it.",
+          "examples": [
+            "high-risk"
+          ]
+        },
+        "when": {
+          "$ref": "#/$defs/When",
+          "description": "The condition; an empty mapping always holds.",
+          "examples": [
+            {
+              "score.scores.risk.level": "high"
+            }
+          ]
+        },
+        "model": {
+          "$ref": "#/$defs/Alias",
+          "description": "The model the rule selects: an alias, or null for no model.",
+          "examples": [
+            "haiku",
+            null
+          ]
+        }
+      },
+      "examples": [
+        {
+          "name": "routine-by-score",
+          "when": {
+            "score.scores.complexity.level": "routine",
+            "score.scores.levelOfEffort.level": "routine"
+          },
+          "model": "haiku"
+        }
+      ]
+    },
+    "PlannerRole": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "default",
+        "rules"
+      ],
+      "description": "The planner role: `upgrade` (optional) is chosen before any rule when a planner upgrade applies.",
+      "properties": {
+        "default": {
+          "$ref": "#/$defs/Alias",
+          "description": "The model when no upgrade and no rule applies; null puts no model on the start entry.",
+          "examples": [
+            null,
+            "sonnet"
+          ]
+        },
+        "upgrade": {
+          "$ref": "#/$defs/Alias",
+          "description": "Optional. The model of an upgraded planner (a planner-requested upgrade, or the failed-round threshold); null puts no model on the entry. Without it an upgraded planner falls through to the rules.",
+          "examples": [
+            "opus",
+            null
+          ]
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rule"
+          },
+          "description": "The ordered rules; the first whose `when` holds wins. May be empty.",
+          "examples": [
+            [
+              {
+                "name": "routine-by-score",
+                "when": {
+                  "score.scores.complexity.level": "routine",
+                  "score.scores.levelOfEffort.level": "routine"
+                },
+                "model": "haiku"
+              }
+            ]
+          ]
+        }
+      },
+      "examples": [
+        {
+          "default": null,
+          "upgrade": "opus",
+          "rules": [
+            {
+              "name": "high-risk",
+              "when": {
+                "score.scores.risk.level": "high"
+              },
+              "model": "opus"
+            },
+            {
+              "name": "routine-by-score",
+              "when": {
+                "score.scores.complexity.level": "routine",
+                "score.scores.levelOfEffort.level": "routine"
+              },
+              "model": "haiku"
+            }
+          ]
+        }
+      ]
+    },
+    "ImplementerRole": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "default",
+        "rules"
+      ],
+      "description": "The implementer role. It has no `upgrade`.",
+      "properties": {
+        "default": {
+          "$ref": "#/$defs/Alias",
+          "description": "The model when no rule applies; null puts no model on the start entry.",
+          "examples": [
+            null,
+            "sonnet"
+          ]
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rule"
+          },
+          "description": "The ordered rules; the first whose `when` holds wins. May be empty.",
+          "examples": [
+            [
+              {
+                "name": "routine-by-score",
+                "when": {
+                  "score.scores.complexity.level": "routine",
+                  "score.scores.levelOfEffort.level": "routine"
+                },
+                "model": "haiku"
+              }
+            ]
+          ]
+        }
+      },
+      "examples": [
+        {
+          "default": null,
+          "rules": [
+            {
+              "name": "high-risk",
+              "when": {
+                "score.scores.risk.level": "high"
+              },
+              "model": "opus"
+            },
+            {
+              "name": "routine-by-score",
+              "when": {
+                "score.scores.complexity.level": "routine",
+                "score.scores.levelOfEffort.level": "routine"
+              },
+              "model": "haiku"
+            }
+          ]
+        }
+      ]
+    },
+    "Function": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "module",
+        "export"
+      ],
+      "description": "The function of the policy (trusted code, not a sandbox). This work item only validates the declaration: the module is not read, resolved or loaded.",
+      "properties": {
+        "module": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The module that holds the function, as the policy writes it.",
+          "examples": [
+            "model-policy.mjs"
+          ]
+        },
+        "export": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The name of the exported function.",
+          "examples": [
+            "selectModel"
+          ]
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Optional. The budget of the function in milliseconds; at most the configured modelFunction.maxTimeoutMs, which the resolver checks. Without it the configured modelFunction.timeoutMs applies.",
+          "examples": [
+            5000
+          ]
+        }
+      },
+      "examples": [
+        {
+          "module": "model-policy.mjs",
+          "export": "selectModel",
+          "timeoutMs": 5000
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "schema": "https://schemas.handschuh.dev/sdlc/model-policy/v1",
+      "roles": {
+        "planner": {
+          "default": null,
+          "upgrade": "opus",
+          "rules": [
+            {
+              "name": "high-risk",
+              "when": {
+                "score.scores.risk.level": "high"
+              },
+              "model": "opus"
+            },
+            {
+              "name": "security-sensitive",
+              "when": {
+                "score.scores.securityImpact.level": [
+                  "moderate",
+                  "high"
+                ]
+              },
+              "model": "opus"
+            },
+            {
+              "name": "large-plan",
+              "when": {
+                "planning.requirements.count": {
+                  "min": 7
+                }
+              },
+              "model": "opus"
+            },
+            {
+              "name": "routine-by-score",
+              "when": {
+                "score.scores.complexity.level": "routine",
+                "score.scores.levelOfEffort.level": "routine"
+              },
+              "model": "haiku"
+            }
+          ]
+        },
+        "implementer": {
+          "default": null,
+          "rules": [
+            {
+              "name": "high-risk",
+              "when": {
+                "score.scores.risk.level": "high"
+              },
+              "model": "opus"
+            },
+            {
+              "name": "security-sensitive",
+              "when": {
+                "score.scores.securityImpact.level": [
+                  "moderate",
+                  "high"
+                ]
+              },
+              "model": "opus"
+            },
+            {
+              "name": "routine-by-score",
+              "when": {
+                "score.scores.complexity.level": "routine",
+                "score.scores.levelOfEffort.level": "routine"
+              },
+              "model": "haiku"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "schema": "https://schemas.handschuh.dev/sdlc/model-policy/v1",
+      "roles": {
+        "planner": {
+          "default": null,
+          "upgrade": null,
+          "rules": []
+        },
+        "implementer": {
+          "default": "sonnet",
+          "rules": [
+            {
+              "name": "late-rework",
+              "when": {
+                "stage": "rework",
+                "round": {
+                  "min": 2
+                }
+              },
+              "model": "opus"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

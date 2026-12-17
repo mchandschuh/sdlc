@@ -1,0 +1,65 @@
+Usage: sdlc question ask --agent <agent> --stage <stage> [--round <n>] [--work-item <id>] [--priority <priority>]
+       --title <title> --text <text | file path> --option <label>=<action json>...
+       [--allow-other --other-action <action json>] [--recommend <option> --because <reason>] [--blocks <id>]...
+       [--no-blocks] [--key <key>] [--json]
+
+Ask a question of the human-questions inbox: write a new open entry and commit it to the primary branch.
+
+Allocates the id HQ-#### (one more than the highest entry file on the primary branch, HQ-0001 for an empty inbox),
+validates the entry against human-question/v1 before anything is written, and commits only
+.docs/human-questions/<id>.json with the subject "<id>: question: <title>". Whatever directory it runs in, it finds the
+main checkout (the first entry of git worktree list), writes the file there, and commits from there with an isolated
+index and a compare-and-swap on the tip it read; a moved tip is read again and retried up to three times, and a failure
+changes nothing. It holds the main-checkout lock of the orchestrator while it writes and exits 2 with one line naming
+the holder when another holder has it.
+
+Each --option is "<label>=<action json>": the label is the text before the first =, and the action is a JSON object
+whose kind is one of continue, clear-flag, restart-planning, release-claim, unlock (with lock), merge-as-is (with
+openFindings), close (with reason, and optionally duplicateOf), steward (with proposal) and user; the options get the
+ids A, B, ... in the order given. --allow-other lets the user answer with free text and needs --other-action. --blocks
+defaults to the --work-item, and --no-blocks makes the question non-blocking. A --key that an open or answered entry
+already has writes nothing and prints that entry, with exit status 0.
+
+Options:
+  --agent <agent>                 The agent that asks: sdlc-planner, sdlc-strategy-reviewer, sdlc-implementer,
+                                  sdlc-reviewer, sdlc-scope-request-reviewer, sdlc-integrator, sdlc-steward, or
+                                  sdlc-claude-entry for the dispatcher. Required.
+  --stage <stage>                 The dispatch stage the asker was started for, for example review, or needs-user or
+                                  dispatch for a question of the dispatcher. Required.
+  --round <n>                     The round of the asker's prompt, a positive integer; null in the entry when omitted.
+  --work-item <id>                The work item the question is about; null in the entry when omitted.
+  --priority <priority>           The priority of the question: urgent, high, medium, low, or nit; by default the
+                                  priority of the work item on the primary branch, otherwise medium.
+  --title <title>                 One line that states the question. Required.
+  --text <text | file path>       The question in Markdown, or the path of a file that contains it. Required.
+  --option <label>=<action json>  One choice, as <label>=<action json>, for example 'Go on={"kind":"continue"}'; given
+                                  at least once. Required. Repeatable.
+  --allow-other                   Let the user answer with free text; requires --other-action. Default: false.
+  --other-action <action json>    The action of a free-text answer, for example '{"kind":"user"}'; requires
+                                  --allow-other.
+  --recommend <option>            The id of the recommended option; requires --because.
+  --because <reason>              Why the option is recommended; requires --recommend.
+  --blocks <id>                   A work item the question holds while it is open; by default the --work-item.
+                                  Repeatable.
+  --no-blocks                     Make the question non-blocking, so it holds no work item; cannot be combined with
+                                  --blocks. Default: false.
+  --key <key>                     A deduplication key: an open or answered entry with the key is returned, and nothing
+                                  is written.
+  --json                          Emit the cli-question-ask/v1 JSON response: the entry and the commit, null when an
+                                  existing entry is returned. Default: false.
+  -h, --help                      Show this help.
+  -v, --version                   Show the sdlc version.
+
+Examples:
+  sdlc question ask --agent sdlc-reviewer --stage review --title Merge? --text Why. --option 'Merge={"kind":"user"}'
+  sdlc question ask --agent sdlc-steward --stage steward --no-blocks --title A? --text q.md --option 'Y={"kind":"user"}'
+
+Exit status:
+  0  The question was written and committed, or an open or answered entry with the --key exists and was printed.
+  1  A required option is missing or an option is given twice, a value is invalid (an agent, stage, round, priority, or
+     work item, an --option without = or with an action that is not JSON, outside the closed list of kinds, or without
+     its parameters, --allow-other without --other-action or the reverse, --recommend naming no option or without
+     --because, --blocks with --no-blocks), the entry does not validate, the repository has no master or main branch,
+     the entry or the commit cannot be written (the tip kept moving after three retries, or the main checkout could not
+     stage the entry, which is rolled back), or an option or argument is not recognized.
+  2  Another holder has the main-checkout lock: nothing was written, and one line names the holder.

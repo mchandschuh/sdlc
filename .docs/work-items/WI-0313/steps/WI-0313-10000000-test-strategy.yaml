@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -436,6 +436,24 @@ task:
           - FIX-AGENT-DEFINITIONS
         limitations:
           - Proves the definition text, not that an agent follows it.
+      - id: WI-0313-10000000_TC-TURN-FILE-COMPATIBILITY
+        title: The turn file of a gate-run or load-run holds a bare ticket and keeps a name a state script of an earlier version reads as an ordinary turn
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: positive case: covers WI-0313_REQ_005_AC_001 (gate runs take their turns as today). A state script of an earlier version, which a running agent keeps in memory until it ends, reads the same gate-turns directory while the branch's script writes into it. It treats a file whose content is not a plain ticket as a run still choosing and waits for it, and skips a file whose name does not have its form, so a turn file that differs in either would stop gate runs from starting while the two versions run together."
+        procedure:
+          executionMode: executable
+          target: the turn files in the `gate-turns` directory of a temporary repository while a gate-run and a load-run of two work items hold or wait for their turns
+          steps:
+            - Start `gate-run --work-item WI-0002` with a command that holds until released, and `load-run --work-item WI-0001` behind it; once both have a ticket, read the names and contents of the files in `gate-turns`.
+            - Release both and let them end.
+        expectedOutcome: There is one file for each of the two runs; each name matches `^([1-9][0-9]*)-[0-9a-f-]+$` and starts with the pid of its process, and each content is a plain ticket, `^[1-9][0-9]*$`; the load-run's ticket is higher than the gate-run's; both runs exit 0 and no turn file is left.
+        passCriteria: Every stated outcome holds. The case fails if a turn file's content carries anything but the ticket, or its name does not have the form an earlier version accepts.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-LOAD-RUN-REPOSITORY
+        limitations:
+          - It proves the form of the files, not a run of two versions of the script together.
       - id: WI-0313-10000000_TC-SCOPE-AND-GATES
         title: Change nothing outside the scope, change no existing test, and pass the gates
         type: operational
@@ -552,6 +570,7 @@ task:
           - WI-0313-10000000_OBJ-004
         testCaseRefs:
           - WI-0313-10000000_TC-SCOPE-AND-GATES
+          - WI-0313-10000000_TC-TURN-FILE-COMPATIBILITY
         rationale: The unchanged existing tests (gate-run, primary-gates and definition pins) passing, the diff scope and the gates are a recorded run.
     minimumRequiredTestCaseRefs:
       - WI-0313-10000000_TC-PASS-THROUGH-AND-EVENTS
@@ -562,6 +581,7 @@ task:
       - WI-0313-10000000_TC-PRIMARY-GATES
       - WI-0313-10000000_TC-KILLED-LOAD-RUN
       - WI-0313-10000000_TC-DEFINITIONS
+      - WI-0313-10000000_TC-TURN-FILE-COMPATIBILITY
       - WI-0313-10000000_TC-SCOPE-AND-GATES
     recommendedTestCaseRefs: []
     evidenceLimitations:

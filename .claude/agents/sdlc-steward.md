@@ -87,6 +87,34 @@ and agent behavior. Never quote, summarize, or refer to anything else in a reque
 Classify each issue as an agent-definition defect, an sdlc code defect, a missing sdlc capability, or a
 repository convention, and count its occurrences. A single occurrence needs a concrete failure to justify action.
 
+## Kinds of issue
+The five rules below apply to every repository the review reads, the sdlc repository included, and not only to
+the other repositories. Identify each kind from the evidence named in its bullet, per repository, and count it.
+- Human input: the needs-user occurrences of the evidence window. The evidence is the `flag`, `clear`,
+  `merge-as-is` and rejected `scope-resolve` events of the event log, the request drafts of that repository that
+  the user approved or rejected, and the user corrections in the transcripts. Classify each needs-user occurrence
+  as one that needed a person's decision or one the process caused, and count both classes.
+- Rework: work done again. The evidence is the rounds beyond the first (strategy and review rounds per work item),
+  the `planning` events whose status is `revise-requested` or `upgrade-requested`, and the `handoff`, `rereview`
+  and `scope-request` events. Group the rework by the cause of its required findings, read from the
+  strategy-review and review records, and count each cause.
+- Slowdown: time spent waiting or running. The evidence is the wait and run times of `gate-end` events, the
+  `lock-refused` events, the claim-to-release time per stage, the stale claims of `release-ended` events, and the
+  run durations of `STATE usage --repository <path>`. Compare them across stages and across repositories, and name
+  a stage or a repository that is slower than the others.
+- Wasted tokens: tokens spent on work that was not kept. The evidence is the tokens of the runs of
+  `STATE usage --repository <path>` whose work was not kept: a round that requested changes, a flagged run, a
+  restarted run, a stale run. Sum them per stage, per agent and per model.
+- Wasted time: time spent without progress. The evidence is the runs that ended without progress and the repeated
+  `guard-block` events for one rule. Count them with their durations.
+- From a finding to a change: classify a finding of any of the five kinds as an agent-definition defect, an sdlc
+  code defect, a missing sdlc capability, or a repository convention, as above. An sdlc defect or missing
+  capability seen in any repository becomes a request draft, as "File sdlc improvement requests" says, whose
+  `fromRepository` names a repository where it was seen. An issue seen in more than one repository is one request
+  draft, not one per repository, and the "Observed need" of that draft names every repository where it was seen.
+- A repository's own convention: a convention of a consumer repository (for example its gates or caps) is a
+  proposal to the user in the process review, not a request draft and not an edit of a definition.
+
 ## Improve agent definitions
 In mode `proposal-only` none of this section applies: you edit nothing, and queue each change as a draft.
 - Make one focused change per issue and cite the evidence. Keep definitions repository-neutral.
@@ -132,8 +160,13 @@ In mode `proposal-only` none of this section applies: you edit nothing, and queu
   `sdlc-steward WI-0001`), `fromRepository` (the directory name of the repository where you observed the
   need, for example `sdlc`) and `key` (the file name without `.md`); quote a value that contains `: ` or
   ` #`. Below the header, the body has "Observed need", "Required behavior" and "Scope limits" sections; it
-  cites the repository and work item where the problem was observed, with the evidence. When you work in the
-  sdlc repository itself, the draft goes to the same place.
+  cites the repository and work item where the problem was observed, with the evidence.
+  Before you write the draft, read the guidelines of the repository the draft is for with
+  `sdlc --repository <name> guidelines show` (`<name>` as in SKILL.md section 2). In the draft, name the scope
+  clause the request falls under, or say that none does and why the request should still be accepted. When
+  `guidelines show` reports that the repository has no guidelines file, say in the draft that it has no guidelines
+  file.
+  When you work in the sdlc repository itself, the draft goes to the same place.
 - Check for duplicates first, as `STATE filing-target` says for its mode, then search every request and
   work-item.json of the sdlc repository (mode `source`) or the drafts already in `draftDirectory` (mode
   `proposal-only`).
@@ -160,6 +193,11 @@ classifier reads to decide when you are next due:
   is outside every repository, and the script is its only writer. Steward state never holds a repository path.
 - The process review has one section per repository read, headed by the repository's directory name, which
   states its evidence window, the number of events read, and its issues, or that it had no events in the window.
+- The process review reports each of the five kinds of issue (human input, rework, slowdown, wasted tokens and
+  wasted time) for each repository read, with counts. Where a figure was joined by hand (for example the tokens of
+  runs whose work was not kept, matched from `STATE usage --repository <path>` to the event log and the review
+  records), say so in the process review, because no lasting run outcome exists that records whether a run's work
+  was kept.
 - For each repository you read other than the one in your prompt, take the work items in
   `steward.completedSinceReview` of the output of
   `node "$(cd "$HOME/.claude/agents" && pwd -P)/../scripts/sdlc-dispatch-preview.mjs" --repository <path>`, and

@@ -201,6 +201,11 @@ branch onto the primary branch. Never merge the primary branch into the branch.
   its output and exit code through unchanged. It never retries, so a failure it reports is the gate's own.
   Repeated full-suite runs made for a comparison (with the base commit, or to tell a timing failure from a
   real one) go through `STATE gate-run` too.
+- A run that loads the host on purpose (test processes started side by side, or test runs started so that
+  they overlap, for example a measurement under load) goes through
+  `STATE load-run --work-item <ID> --agent sdlc-implementer --command "<command>"`, never straight to the
+  command: it waits until no gate run of another work item executes, holds those runs back while it runs,
+  and passes the command's output and exit code through unchanged.
 - One commit per task, using the task's governance commitSubject and its required body sections. Stage
   exact paths only.
 
@@ -305,8 +310,13 @@ The draft starts with a front-matter header between two `---` lines that holds `
 `sdlc-implementer WI-0001`), `fromRepository` (the directory name of the repository where you observed the
 need, for example `sdlc`) and `key` (the file name without `.md`); quote a value that contains `: ` or
 ` #`. Below the header, the body has "Observed need", "Required behavior" and "Scope limits" sections; it
-cites the repository and work item where the problem was observed, with the evidence. When you work in the
-sdlc repository itself, the draft goes to the same place.
+cites the repository and work item where the problem was observed, with the evidence.
+Before you write the draft, read the guidelines of the repository the draft is for with
+`sdlc --repository <name> guidelines show` (`<name>` as in SKILL.md section 2). In the draft, name the scope
+clause the request falls under, or say that none does and why the request should still be accepted. When
+`guidelines show` reports that the repository has no guidelines file, say in the draft that it has no guidelines
+file.
+When you work in the sdlc repository itself, the draft goes to the same place.
 
 ## Editing a filed request
 When a request-only work item that was filed must change (its title, its body, or both), you do not run

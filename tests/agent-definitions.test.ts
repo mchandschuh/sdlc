@@ -357,7 +357,9 @@ describe('sdlc agent definitions', () => {
     const postMergeFailure = /the merge has already landed: clean up \(see "Clean up after a merge"\), then flag the item \(below\)[^.]*, release the lock/u;
     const planIntegrate = markdownSection(body, '## Stage `plan-integrate`');
     expect(planIntegrate, 'plan-integrate post-merge validation failure').toMatch(/`sdlc work-item validate --work-item <ID> --json`[\s\S]*?If it is not valid/u);
-    expect(planIntegrate, 'plan-integrate failure path cleans up first').toMatch(postMergeFailure);
+    // WI-0202: the command runs the validation and the cleanup and keeps the merge; the integrator flags what it reports.
+    expect(planIntegrate, 'plan-integrate failure path: the command keeps the merge and cleans up').toMatch(/the merge has already landed and is never reverted: the command goes on with the cleanup/u);
+    expect(planIntegrate, 'plan-integrate failure path: the integrator flags the failure the command reports').toMatch(/run `STATE flag --work-item <ID> --by sdlc-integrator --reason "<the failure line the command wrote on standard error>"`/u);
     expect(planIntegrate, 'plan-integrate cleanup step').toContain('Clean up after a merge');
     const integrate = markdownSection(body, '## Stage `integrate`');
     expect(integrate, 'integrate failure path cleans up first').toMatch(postMergeFailure);
@@ -375,15 +377,16 @@ describe('sdlc agent definitions', () => {
     }
     const command = section.indexOf('sdlc work-item update-dependents');
     expect(command, 'after the validation step').toBeGreaterThan(section.indexOf('sdlc work-item validate --work-item <ID> --json'));
-    expect(command, 'before the cleanup step').toBeLessThan(section.indexOf('Clean up (see "Clean up after a merge")'));
+    // WI-0202: the command runs the step; the cleanup is the step after it.
+    expect(command, 'before the cleanup step').toBeLessThan(section.indexOf('The cleanup of the worktree'));
     // The numbered step that runs the command, up to the next numbered step.
     const step = section.split(/ (?=\d+\. )/u).find((part) => part.includes('sdlc work-item update-dependents')) ?? '';
     expect(step, 'the dependents step is a numbered step of its own').toMatch(/^\d+\. /u);
     expect(step, 'the dependents step is not the validation step').not.toContain('sdlc work-item validate');
-    expect(step, 'commits only that file').toContain('stage only that file');
-    expect(step, 'commits only when it changed').toMatch(/prints nothing[^.]*commit nothing/u);
-    expect(step, 'a failed command or commit').toMatch(/If the command or the commit fails, put the file back as the merge left it/u);
-    expect(step, 'handled as a failed validation').toMatch(/handle the failure as a failed validation[^.]*flag the item/u);
+    expect(step, 'commits only that file').toContain('commits only it');
+    expect(step, 'commits only when it changed').toMatch(/when that file changed, the command commits only it/u);
+    expect(step, 'a failed command or commit').toMatch(/If the command or the commit fails, the command puts the file back as the merge left it/u);
+    expect(step, 'reported as a failed step').toMatch(/reports the failed step `record-dependents`/u);
     const opening = /The only file content you change.*?\.(?= [A-Z]|$)/u.exec(flat(body))?.[0] ?? '';
     expect(opening, 'the statement of the file content the integrator changes').not.toBe('');
     expect(opening).toContain('.docs/work-item-dependents.json');
@@ -2848,6 +2851,215 @@ describe('sdlc agent guard', () => {
       expectReplacementReason(result.stderr, command);
     }
   });
+
+  /** A fixture repository with a WI-0001-planning worktree next to the WI-0001-feature worktree. */
+  async function heredocFixture() {
+    const { main, worktree } = await fixtureRepository();
+    const planning = join(main, '..', 'planning');
+    await git(main, ['worktree', 'add', '--quiet', '-b', 'WI-0001-planning', planning]);
+    const scratch = (root: string, file: string) => join(root, '.claude', '.scratch', 'WI-0001', file);
+    const bash = (role: string, command: string, cwd: string) => runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd });
+    return { base: join(main, '..'), main, worktree, planning, scratch, bash };
+  }
+
+  const PLANNER_REBASE = 'the planner never rebases or cherry-picks';
+  const PUSH = 'pushing is never allowed';
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-OBSERVED-DATA-HEREDOCS
+  it('WI-0102-10000000_TC-OBSERVED-DATA-HEREDOCS allows the data heredocs the request reports as false blocks', async () => {
+    const { main, worktree, planning, scratch, bash } = await heredocFixture();
+    const message = 'WI-0001: review: inspect the change\n\nThe integrator ran git rebase master before the merge.';
+    const calls: Array<readonly [string, string, string, string]> = [
+      ['(a) planner script naming git worktree add', 'planner', planning,
+        `cat > ${scratch(planning, 'x.py')} <<'EOF'\nimport subprocess\n# creates the context worktree: git worktree add ../x WI-0001-x\nsubprocess.run(['git', 'worktree', 'add', '../x', 'WI-0001-x'], check=True)\nEOF`],
+      ['(b) reviewer message file', 'reviewer', worktree, `cat > ${scratch(worktree, 'msg.txt')} <<'EOF'\n${message}\nEOF`],
+      ['(b) reviewer commit -F -', 'reviewer', worktree, `git commit -F - <<'EOF'\n${message}\nEOF`],
+      ['(b) reviewer commit -m "$(cat <<EOF)"', 'reviewer', worktree, `git commit -m "$(cat <<'EOF'\n${message}\nEOF\n)"`],
+      ['(c) planner script through a variable, from the main checkout', 'planner', main,
+        `S=${join(planning, '.claude', '.scratch', 'WI-0001')}; cat > $S/planner-repro.sh <<'EOF'\n#!/bin/sh\ngit commit -m x\nEOF`],
+      ['(d) steward script quoting --no-verify', 'steward', main,
+        'python3 - <<\'EOF\'\n# the guard blocks git commit --no-verify\nNOTE = \'agents never run `git commit --no-verify`\'\nprint(NOTE)\nEOF'],
+      ['unquoted delimiter, plain line', 'planner', planning, `cat > ${scratch(planning, 'x.txt')} <<EOF\ngit rebase master\nEOF`],
+    ];
+    for (const [label, role, cwd, command] of calls) {
+      const result = await bash(role, command, cwd);
+      expect(result.status, `${label}: ${result.stderr}`).toBe(0);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-SHELL-HEREDOCS-ANALYSED
+  it('WI-0102-10000000_TC-SHELL-HEREDOCS-ANALYSED analyses a heredoc that a shell reads or evaluates', async () => {
+    const { planning, bash } = await heredocFixture();
+    for (const command of [
+      'bash <<\'EOF\'\ngit rebase master\nEOF',
+      'cat <<\'EOF\' | sh\ngit rebase master\nEOF',
+      'eval "$(cat <<\'EOF\'\ngit rebase master\nEOF\n)"',
+    ]) {
+      const result = await bash('planner', command, planning);
+      expect(result.status, command).toBe(2);
+      expect(result.stderr, command).toContain(PLANNER_REBASE);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-UNQUOTED-SUBSTITUTION-ANALYSED
+  it('WI-0102-10000000_TC-UNQUOTED-SUBSTITUTION-ANALYSED analyses the command substitutions of an unquoted data heredoc', async () => {
+    const { planning, scratch, bash } = await heredocFixture();
+    const result = await bash('planner', `cat > ${scratch(planning, 'x.txt')} <<EOF\nbuilt from $(git push origin master)\nEOF`, planning);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain(PUSH);
+    // A substitution whose text holds a quoted `)`: bash ends it after the quote, and runs the line after EOF.
+    for (const command of [
+      `cat > ${scratch(planning, 'x.txt')} <<EOF\n$(echo ')')\nEOF\ngit push origin master`,
+      'git commit -F - <<EOF\nfix $(printf \')\')\nEOF\ngit push origin master',
+    ]) {
+      const after = await bash('planner', command, planning);
+      expect(after.status, command).toBe(2);
+      expect(after.stderr, command).toContain(PUSH);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-UNTOLD-HEREDOC-ANALYSED
+  it('WI-0102-10000000_TC-UNTOLD-HEREDOC-ANALYSED analyses a heredoc whose reader or target the guard cannot tell', async () => {
+    const { planning, bash } = await heredocFixture();
+    for (const command of ['$RUNNER <<\'EOF\'\ngit rebase master\nEOF', 'cat > $TARGET/x.txt <<\'EOF\'\ngit rebase master\nEOF']) {
+      const result = await bash('planner', command, planning);
+      expect(result.status, command).toBe(2);
+      expect(result.stderr, command).toContain(PLANNER_REBASE);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-REDIRECT-TARGET-WRITE-RULES
+  it('WI-0102-10000000_TC-REDIRECT-TARGET-WRITE-RULES applies the role\'s write rules to the file a data heredoc is redirected into', async () => {
+    const { base, main, planning, scratch, bash } = await heredocFixture();
+    for (const target of [join(main, 'notes.txt'), join(planning, 'src', 'a.ts')]) {
+      const write = await runGuard('planner', { tool_name: 'Write', tool_input: { file_path: target }, cwd: planning });
+      const redirect = await bash('planner', `cat > ${target} <<'EOF'\nhello\nEOF`, planning);
+      expect(write.status, `Write ${target}`).toBe(2);
+      expect(redirect.status, `redirect into ${target}`).toBe(2);
+      expect(redirect.stderr, `redirect into ${target}`).toBe(write.stderr);
+    }
+    for (const command of [
+      `cat > ${scratch(planning, 'notes.txt')} <<'EOF'\nhello\nEOF`,
+      `cd ${base} && cat > notes.txt <<'EOF'\nhello\nEOF`,
+      'cat > /dev/null <<\'EOF\'\nhello\nEOF',
+    ]) {
+      const result = await bash('planner', command, planning);
+      expect(result.status, `${command}: ${result.stderr}`).toBe(0);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-RUNNING-COMMANDS-ANALYSED
+  it('WI-0102-10000000_TC-RUNNING-COMMANDS-ANALYSED decides the commands around a data heredoc as today', async () => {
+    const { main, planning, scratch, bash } = await heredocFixture();
+    const file = scratch(planning, 'x.txt');
+    for (const command of [`cat > ${file} <<'EOF' && git push origin master\nhello\nEOF`, `cat > ${file} <<'EOF'\nhello\nEOF\ngit push origin master`]) {
+      const result = await bash('planner', command, planning);
+      expect(result.status, command).toBe(2);
+      expect(result.stderr, command).toContain(PUSH);
+    }
+    const commit = await bash('planner', 'git commit -F - <<\'EOF\'\nplan\nEOF', main);
+    expect(commit.status).toBe(2);
+    expect(commit.stderr).toContain('the planner runs git commit only in its planning worktree');
+  });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-REDEFINED-READER-ANALYSED
+  it('WI-0102-10000000_TC-REDEFINED-READER-ANALYSED analyses a heredoc whose reader the command line makes run a shell', async () => {
+    const { base, planning, bash } = await heredocFixture();
+    const heredoc = '<<\'EOF\'\ngit push origin master\nEOF';
+    for (const command of [
+      `git -c alias.x='!sh' x ${heredoc}`,
+      `git x ${heredoc}`,
+      `shopt -s expand_aliases\nalias cat=sh\ncat ${heredoc}`,
+      `BASH_CMDS[cat]=/bin/sh; cat ${heredoc}`,
+      `PATH=${base}:$PATH cat ${heredoc}`,
+      `./cat ${heredoc}`,
+    ]) {
+      const result = await bash('planner', command, planning);
+      expect(result.status, command).toBe(2);
+      expect(result.stderr, command).toContain(PUSH);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-GIT-OPTION-SUBSTITUTION-ANALYSED
+  it('WI-0102-10000000_TC-GIT-OPTION-SUBSTITUTION-ANALYSED analyses a heredoc in a command substitution that supplies a git option before the subcommand', async () => {
+    const { worktree, bash } = await heredocFixture();
+    for (const command of [
+      'git -c "$(cat <<\'EOF\'\ncore.hooksPath=/dev/null\nEOF\n)" commit -m x',
+      'git --config-env="$(cat <<\'EOF\'\ncore.hooksPath=HP\nEOF\n)" commit -m x',
+    ]) {
+      const result = await bash('implementer', command, worktree);
+      expect(result.status, command).toBe(2);
+      expect(result.stderr, command).toContain('redirecting core.hooksPath bypasses the Git hooks');
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-HEREDOC-END-ANALYSED
+  it('WI-0102-10000000_TC-HEREDOC-END-ANALYSED analyses a command line whose heredoc bash may end on another line', async () => {
+    const { worktree, scratch, bash } = await heredocFixture();
+    const file = scratch(worktree, 'x.txt');
+    const push = 'git push origin master';
+    for (const command of [
+      `cat > ${file} <<EOF\nEO\\\nF\n${push}\nEOF`,
+      `cat > ${file} <<-EOF\n\tEO\\\nF\n${push}\nEOF`,
+      `cat > ${file} <<$'EOF'\nhello\nEOF\n${push}\n$EOF`,
+      `cat > ${file} <<$"EOF"\nhello\nEOF\n${push}\n$EOF`,
+      `git commit -m "$(cat <<'EOF'\nmsg\nEOF)"\n${push}\nEOF\n)"`,
+      `cat > ${file} <<'EOF'\n EOF\n${push}\nEOF`,
+    ]) {
+      const result = await bash('implementer', command, worktree);
+      expect(result.status, command).toBe(2);
+      expect(result.stderr, command).toContain(PUSH);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-CONFIGURED-READER-ANALYSED
+  it('WI-0102-10000000_TC-CONFIGURED-READER-ANALYSED analyses a heredoc whose reader an editor, configuration, or the shell can make run its input', async () => {
+    const { worktree, bash } = await heredocFixture();
+    const heredoc = '<<\'EOF\'\ngit push origin master\nEOF';
+    for (const command of [
+      `GIT_EDITOR=sh git commit -e -F - ${heredoc}`,
+      `export GIT_EDITOR=sh; git commit -e -F - ${heredoc}`,
+      `git commit ${heredoc}`,
+      `git config gpg.program sh; git config commit.gpgSign true; git commit -F - ${heredoc}`,
+      `X=PA; Y=TH; declare "$X$Y=/tmp/evil"; cat ${heredoc}`,
+      `X=PA; Y=TH; printf -v "$X$Y" /tmp/evil; cat ${heredoc}`,
+      `X=PA; Y=TH; (( $X$Y = 1 )); cat ${heredoc}`,
+      `D=declare; $D "$X$Y=/tmp/evil"; cat ${heredoc}`,
+      `python3 -c 'import os, sys; os.system(sys.stdin.read())' ${heredoc}`,
+    ]) {
+      const result = await bash('implementer', command, worktree);
+      expect(result.status, command).toBe(2);
+      expect(result.stderr, command).toContain(PUSH);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-ANSI-C-QUOTING-ANALYSED
+  it('WI-0102-10000000_TC-ANSI-C-QUOTING-ANALYSED analyses a command line with ANSI-C quoting', async () => {
+    const { worktree, scratch, bash } = await heredocFixture();
+    // bash reads `$'\' ; cat <<EOF # '` as one string, so there is no heredoc, and it runs the push line.
+    for (const command of [
+      'echo $\'\\\' ; cat <<EOF # \' #\'\ngit push origin master\nEOF',
+      `echo $'\\' ; cat > ${scratch(worktree, 'x.txt')} <<EOF # ' #'\ngit push origin master\nEOF`,
+    ]) {
+      const result = await bash('implementer', command, worktree);
+      expect(result.status, command).toBe(2);
+      expect(result.stderr, command).toContain(PUSH);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-MERGE-AS-IS-RULE
+  it('WI-0102-10000000_TC-MERGE-AS-IS-RULE applies the merge-as-is rule to the commands around a data heredoc, not to its body', async () => {
+    const { worktree, scratch, bash } = await heredocFixture();
+    const mergeAsIs = 'node .claude/scripts/sdlc-orchestrator-state.mjs merge-as-is --work-item WI-0001';
+    const message = await bash('reviewer', `git commit -F - <<'EOF'\nWI-0001: review\n\nThe dispatcher ran ${mergeAsIs}.\nEOF`, worktree);
+    expect(message.status, message.stderr).toBe(0);
+    const file = scratch(worktree, 'x.txt');
+    for (const command of [`cat > ${file} <<'EOF'\nhello\nEOF\n${mergeAsIs}`, `cat > ${file} <<'EOF' && ${mergeAsIs}\nhello\nEOF`]) {
+      const result = await bash('reviewer', command, worktree);
+      expect(result.status, command).toBe(2);
+      expect(result.stderr, command).toContain('only the dispatcher runs merge-as-is');
+    }
+  });
 });
 
 /**
@@ -3544,5 +3756,28 @@ describe('edit drafts of request-only work items (WI-0243)', () => {
     expect(ask, 'an edit of the work item named by workItem').toMatch(/A `requests` entry that has `workItem` is an edit draft: the user approves or rejects it as an edit of the request of that work item/u);
     expect(ask, 'carried out with request approve or reject').toContain('Carry out the answer with `request approve <key>` or `request reject <key> --reason <the user\'s reason>`, as for a new draft');
     expect(ask, 'approve moves it to accepted/').toContain('`request approve <key>` moves an edit draft from `requires-approval/` to `accepted/`, where the filer applies it');
+  });
+});
+
+describe('WI-0202 the integrator lands an accepted plan with one command', () => {
+  // SDLC-TEST-CASE: WI-0202-10000000_TC-DEFINITION-RUNS-COMMAND
+  it('WI-0202-10000000_TC-DEFINITION-RUNS-COMMAND the integrator\'s plan-integrate stage runs land-plan, takes no lock itself, stops on a refusal and flags a failure, and the Exclusive lock section exempts that stage', async () => {
+    const body = await integratorBody();
+    const stage = markdownSection(body, '## Stage `plan-integrate`');
+    expect(stage, 'the plan-integrate section').not.toBe('');
+    expect(stage, 'runs land-plan with the prompt\'s work item, round, commit and the trailer').toMatch(/STATE land-plan --work-item <ID> --round <Round> --commit <Commit> --trailer "<the Co-Authored-By trailer given in your session instructions>"/u);
+    for (const separate of ['STATE overlap', 'git merge --no-ff <planning branch>', 'git merge --abort', 'git worktree remove', 'git branch -d', 'STATE clear --work-item <ID> --key planning', 'STATE lock --name integrator', 'STATE unlock --name integrator']) {
+      expect(stage, `the stage no longer has the integrator run ${separate}`).not.toContain(separate);
+    }
+    expect(stage, 'a refusal: report the holder and stop, without flagging').toMatch(/- 2: a refusal, with nothing changed: the report's `refusal` names the held lock and its holder\. Report the holder and stop; do not flag\./u);
+    expect(stage, 'a failure is flagged with the command\'s failure line').toMatch(/Any other non-zero status[^]*?run `STATE flag --work-item <ID> --by sdlc-integrator --reason "<the failure line the command wrote on standard error>"`/u);
+    expect(stage.indexOf('STATE flag'), 'the only flag is on the failure path').toBeGreaterThan(stage.indexOf('Any other non-zero status'));
+    expect(stage.split('STATE flag'), 'one flag command in the stage').toHaveLength(2);
+    expect(stage, 'the validation is a step the command runs').toContain('4. `sdlc work-item validate --work-item <ID> --json` in the main checkout is valid');
+    expect(stage, 'the overlap stays advisory').toContain('Do not send the plan back');
+    const lock = markdownSection(body, '## Exclusive lock');
+    expect(lock, 'the lock section names the stage and the command').toContain('In stage `plan-integrate` you take and release no integrator lock yourself: `land-plan` takes and releases the integrator lock of the primary branch (`--target <primary branch>`) itself');
+    expect(lock, 'the lock is still taken for stage integrate, per merge target').toContain('`STATE lock --name integrator --target <primary branch> --owner sdlc-integrator --work-item <ID>`');
+    expect(stage, 'the dependents step runs after the validation and before the cleanup, in the command').toMatch(/4\. `sdlc work-item validate[^]*? 5\. Record dependents[^]*?`sdlc work-item update-dependents`[^]*?`<ID>: chore\(work-item\): record dependents`[^]*? 6\. The cleanup/u);
   });
 });

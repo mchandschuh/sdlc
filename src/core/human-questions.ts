@@ -9,11 +9,15 @@ export const HUMAN_QUESTION_SCHEMA = 'https://schemas.handschuh.dev/sdlc/human-q
 export const HUMAN_QUESTION_SCHEMA_PATH = 'human-question/v1/human-question.schema.json';
 export const QUESTION_LIST_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-question-list/v1' as const;
 export const QUESTION_SHOW_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-question-show/v1' as const;
+export const QUESTION_ASK_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-question-ask/v1' as const;
+export const QUESTION_ANSWER_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-question-answer/v1' as const;
+export const QUESTION_RESOLVE_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-question-resolve/v1' as const;
+export const QUESTION_WITHDRAW_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-question-withdraw/v1' as const;
 
 /** The inbox directory on the primary branch, and the shape of a question id. */
 export const HUMAN_QUESTIONS_DIRECTORY = '.docs/human-questions';
 export const QUESTION_ID = /^HQ-[0-9]{4,}$/u;
-const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
+export const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 const CONCURRENCY = 8;
 
 /** The values of `question list --state`. */
@@ -21,7 +25,7 @@ export const QUESTION_STATE_FILTERS = ['open', 'answered', 'resolved', 'withdraw
 export type QuestionStateFilter = typeof QUESTION_STATE_FILTERS[number];
 
 /** The priorities of `origin.priority`, from highest to lowest. */
-const PRIORITIES = ['urgent', 'high', 'medium', 'low', 'nit'] as const;
+export const PRIORITIES = ['urgent', 'high', 'medium', 'low', 'nit'] as const;
 
 export interface QuestionAction {
   readonly kind: string;
@@ -121,13 +125,17 @@ async function git(root: string, args: readonly string[]): Promise<string | unde
   }
 }
 
-/** The ref of the primary branch: `refs/heads/master` when it exists, otherwise `refs/heads/main`. */
-async function primaryRef(root: string): Promise<string> {
+/** The name of the primary branch: `master` when it exists, otherwise `main`. */
+export async function primaryBranchName(root: string): Promise<string> {
   for (const branch of ['master', 'main']) {
-    const ref = `refs/heads/${branch}`;
-    if ((await git(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])) !== undefined) return ref;
+    if ((await git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`])) !== undefined) return branch;
   }
   throw new DiscoveryError('No primary branch (master or main) exists in this repository.');
+}
+
+/** The ref of the primary branch: `refs/heads/master` when it exists, otherwise `refs/heads/main`. */
+async function primaryRef(root: string): Promise<string> {
+  return `refs/heads/${await primaryBranchName(root)}`;
 }
 
 async function mapWithLimit<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
@@ -144,12 +152,12 @@ async function mapWithLimit<T, R>(items: readonly T[], limit: number, work: (ite
   return results;
 }
 
-function entryPath(questionId: string): string {
+export function entryPath(questionId: string): string {
   return `${HUMAN_QUESTIONS_DIRECTORY}/${questionId}.json`;
 }
 
 /** The first lines of a failed validation that say what is wrong, without the noise of the state variants. */
-function summarizeSchemaFindings(findings: readonly string[]): string {
+export function summarizeSchemaFindings(findings: readonly string[]): string {
   const lines = findings
     .flatMap((finding) => finding.split('\n'))
     .map((line) => line.trim())
@@ -185,16 +193,19 @@ export interface Inbox {
   readonly questions: readonly HumanQuestion[];
   /** One finding for each entry file that is not valid, naming its path. */
   readonly findings: readonly string[];
+  /** The names of every `HQ-*.json` file of the inbox, valid or not, in name order: what an id is allocated after. */
+  readonly entryFiles: readonly string[];
 }
 
 /**
  * Read every `.docs/human-questions/HQ-*.json` from the committed tree of the primary branch with read-only Git
  * commands, never from a working tree or the index, so every checkout and linked worktree reads the same inbox.
  * An entry that is not valid JSON, does not validate against human-question/v1, or whose questionId is not its
- * file name is a finding and is not returned as a question.
+ * file name is a finding and is not returned as a question. `at` names the commit to read instead of the tip of the
+ * primary branch: the write commands read everything of one attempt from the one commit they commit on.
  */
-export async function readInbox(root: string): Promise<Inbox> {
-  const ref = await primaryRef(root);
+export async function readInbox(root: string, at?: string): Promise<Inbox> {
+  const ref = at ?? await primaryRef(root);
   const listing = await git(root, ['ls-tree', '-z', `${ref}:${HUMAN_QUESTIONS_DIRECTORY}`]);
   const names: string[] = [];
   for (const record of (listing ?? '').split('\0')) {
@@ -213,13 +224,14 @@ export async function readInbox(root: string): Promise<Inbox> {
   return {
     questions: outcomes.flatMap((outcome) => outcome.question ? [outcome.question] : []),
     findings: outcomes.flatMap((outcome) => outcome.finding ? [outcome.finding] : []),
+    entryFiles: names,
   };
 }
 
-/** Read one entry from the committed tree of the primary branch: the question, or one line saying why not. */
-export async function readQuestion(root: string, questionId: string): Promise<HumanQuestion> {
+/** Read one entry from the committed tree of the primary branch (or of the commit `at`): the question, or one line saying why not. */
+export async function readQuestion(root: string, questionId: string, at?: string): Promise<HumanQuestion> {
   if (!QUESTION_ID.test(questionId)) throw new DiscoveryError(`Invalid question ID: ${questionId}`);
-  const ref = await primaryRef(root);
+  const ref = at ?? await primaryRef(root);
   const text = await git(root, ['show', `${ref}:${entryPath(questionId)}`]);
   if (text === undefined) throw new DiscoveryError(`Question not found: ${questionId}`);
   const outcome = await validateEntry(`${questionId}.json`, text);
@@ -349,7 +361,8 @@ const EXECUTORS: Readonly<Record<string, string>> = {
   user: 'the user',
 };
 
-function executorOf(kind: string): string {
+/** Who carries out an action of `kind`, in the words `question show` prints. */
+export function executorOf(kind: string): string {
   return EXECUTORS[kind] ?? 'unknown';
 }
 

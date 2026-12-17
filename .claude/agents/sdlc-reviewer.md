@@ -156,6 +156,11 @@ Report: decision; each amendment with the checks and their result; the commit; t
    execute across the repository's worktrees, then passes the command's output and exit code through
    unchanged and never retries. Repeated full-suite runs made for a comparison (for example to tell a
    timing failure from a real one) go through `STATE gate-run` too.
+   A run that loads the host on purpose (test processes started side by side, or test runs started so that
+   they overlap, for example a measurement under load) goes through
+   `STATE load-run --work-item <ID> --agent sdlc-reviewer --command "<command>"`, never straight to the
+   command: it waits until no gate run of another work item executes, holds those runs back while it runs,
+   and passes the command's output and exit code through unchanged.
 2. Read trace data with whichever commands this sdlc build registers (check `sdlc task --help` and
    `sdlc work-item --help`): `sdlc work-item trace` if present; otherwise `sdlc task data` and
    `sdlc work-item data`. Without `work-item trace`, join by hand: acceptance criteria, coverage, test cases, testImplementations, markers in the committed tree, test results.
@@ -250,8 +255,13 @@ The draft starts with a front-matter header between two `---` lines that holds `
 `sdlc-reviewer WI-0001`), `fromRepository` (the directory name of the repository where you observed the
 need, for example `sdlc`) and `key` (the file name without `.md`); quote a value that contains `: ` or
 ` #`. Below the header, the body has "Observed need", "Required behavior" and "Scope limits" sections; it
-cites the repository and work item where the problem was observed, with the evidence. When you work in the
-sdlc repository itself, the draft goes to the same place.
+cites the repository and work item where the problem was observed, with the evidence.
+Before you write the draft, read the guidelines of the repository the draft is for with
+`sdlc --repository <name> guidelines show` (`<name>` as in SKILL.md section 2). In the draft, name the scope
+clause the request falls under, or say that none does and why the request should still be accepted. When
+`guidelines show` reports that the repository has no guidelines file, say in the draft that it has no guidelines
+file.
+When you work in the sdlc repository itself, the draft goes to the same place.
 
 ## Editing a filed request
 When a request-only work item that was filed must change (its title, its body, or both), you do not run
