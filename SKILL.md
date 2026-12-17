@@ -176,6 +176,10 @@ The current command registry exposes these families:
 | `work-item trace` | Read-only matrix of one work item's acceptance criteria against its test cases, testImplementations entries, `SDLC-TEST-CASE` markers in the committed tree (HEAD), and recorded executions; prints each gap with remediation and exits 1 when any gap or unresolved reference remains. |
 | `question list` | Read-only: list the valid entries of the human-questions inbox, `open` ones by default (`--state open\|answered\|resolved\|withdrawn\|all`, `--work-item <ID>`), ordered by priority, asked-at time, and question id; an invalid entry is a finding and exits 1 (section 2, "The human-questions inbox"). |
 | `question show` | Read-only: print one inbox entry whole, with its options, who carries each out, the answer, the resolution, and the withdrawal; `--json` emits `cli-question-show/v1`. |
+| `question ask` | `--agent <agent> --stage <stage> [--round <n>] [--work-item <ID>] [--priority <p>] --title <text> --text <text \| path> --option '<label>=<action json>'... [--allow-other --other-action <action json>] [--recommend <id> --because <text>] [--blocks <ID>]... [--no-blocks] [--key <key>] [--json]`: write a new `open` entry `.docs/human-questions/HQ-####.json` and commit only it to the primary branch, from the main checkout and under the `main-checkout` lock (exit 2 when another holder has it); a `--key` that an `open` or `answered` entry has writes nothing and prints that entry; `--json` emits `cli-question-ask/v1` (section 2, "The human-questions inbox"). |
+| `question answer` | `--question <HQ-####> (--option <id> [--text <text>] \| --text <text>) [--via cli\|dispatcher] [--json]`: change one `open` entry to `answered` and commit only it, as `question ask` commits; the first output line is `Answered <id> with <option> (<kind>). Carried out by: <executor>.`; `--json` emits `cli-question-answer/v1`. |
+| `question resolve` | `--question <HQ-####> --by <agent\|user> --outcome <text> [--json]`: change one `answered` entry to `resolved` and commit only it, as `question ask` commits; `--json` emits `cli-question-resolve/v1`. |
+| `question withdraw` | `--question <HQ-####> --by <agent\|user> --reason <text> [--json]`: change one `open` or `answered` entry to `withdrawn` and commit only it, as `question ask` commits; `--json` emits `cli-question-withdraw/v1`. |
 | `task list` | Discover task envelopes under the selected work item's `stepsPath`. |
 | `task linearize` | Validate and topologically order explicit `dependsOn` relationships. |
 | `task next` | Select the first non-complete task whose explicit dependencies are complete. |
@@ -276,9 +280,9 @@ stderr.
 ### The human-questions inbox
 
 `sdlc question list` and `sdlc question show` read the human-questions inbox
-that `.docs/human-questions-design.md` defines. They write nothing; the commands
-that write entries (`ask`, `answer`, `resolve`, `withdraw`) are a separate work
-item.
+that `.docs/human-questions-design.md` defines. They write nothing; `sdlc
+question ask`, `answer`, `resolve` and `withdraw` write it (the four write
+commands, below).
 
 - **Where entries live.** One file per question, `.docs/human-questions/HQ-####.json`
   (`HQ-` and at least four digits), with no subdirectory and no index file. Both
@@ -354,6 +358,107 @@ first place. `--json` prints `cli-question-show/v1`
 and an entry that is not valid, exit 1 with one stderr line naming the id or the
 entry's path.
 
+#### The write commands
+
+```bash
+sdlc question ask --agent <agent> --stage <stage> [--round <n>] [--work-item <ID>] [--priority <p>] \
+  --title <text> --text <text | path> --option '<label>=<action json>' [--option ...] \
+  [--allow-other --other-action <action json>] [--recommend <id> --because <text>] \
+  [--blocks <ID> ...] [--no-blocks] [--key <key>] [--json]
+sdlc question answer --question <HQ-####> (--option <id> [--text <text>] | --text <text>) [--via cli|dispatcher] [--json]
+sdlc question resolve --question <HQ-####> --by <agent|user> --outcome <text> [--json]
+sdlc question withdraw --question <HQ-####> --by <agent|user> --reason <text> [--json]
+```
+
+Each of the four commands changes one entry file and commits only that file to
+the primary branch (`master`, otherwise `main`) through the commit path of
+`work-item new`; none changes the entries it does not name.
+
+- **The main checkout and the retry.** Whatever directory a command is started
+  from (an agent may run it from its own worktree), it finds the main checkout,
+  the first entry of `git worktree list`, writes the entry file there, and
+  commits from there: an isolated index (`Git.commitToBranch`) and a
+  compare-and-swap on the tip it read. In the main checkout only the entry's path
+  changes, in the working tree and the index (a main checkout with an uncommitted
+  change to that path refuses the command); every other checkout and worktree and
+  every other ref are left alone. When the tip moved, the command reads the tip
+  again (`ask` allocates its id and checks its key again) and retries, four
+  attempts in all (the first and three retries); after that it fails. On every
+  failure it changes nothing: the primary branch, the working tree and the index
+  of the main checkout stay as they were, and a commit that reached the branch
+  but could not be staged in the main checkout (for example while another Git
+  process holds its `index.lock`) is moved back with a compare-and-swap, as
+  `work-item new` rolls back. A failure is exit status 1 with one stderr line.
+- **The `main-checkout` lock and exit status 2.** Each command takes the
+  orchestrator's `main-checkout` lock (the directory `sdlc-main-checkout.lock` of
+  the Git common directory that `STATE lock --name main-checkout` takes) before
+  it writes, with an owner record whose `owner` is `sdlc-question-<command>`
+  (`sdlc-question-ask`, `-answer`, `-resolve` or `-withdraw`), and releases it
+  before it exits, on success and on failure. When another holder has the lock it
+  writes nothing, leaves the lock as it is, and exits 2 with one stderr line that
+  names the holder (its owner, work item and time); an agent waits and runs the
+  command again, as it does for `work-item start`. Options are checked before the
+  lock is taken, and the states of the entries under it.
+- **`question ask`.** Writes a new `open` entry. The id is `HQ-` and at least four
+  digits, one more than the highest id among the entry files on the primary-branch
+  tip (`HQ-0001` for an empty inbox). `--option` is given at least once, each as
+  `<label>=<action json>`: the label is the text before the first `=`, and the
+  options get the ids `A`, `B`, ... in the order given. The action kind must be in
+  the closed list `continue`, `clear-flag`, `restart-planning`, `release-claim`,
+  `unlock` (with `lock`), `merge-as-is` (with `openFindings`), `close` (with
+  `reason`, optionally `duplicateOf`), `steward` (with `proposal`) and `user`; an
+  action outside the list or without its parameters is refused. `--agent` is one
+  of the agents human-question/v1 allows and `--stage` one of its stages.
+  `--text` that names an existing file reads the file, as `work-item new
+  --request` does. `--allow-other` requires `--other-action`, and the entry has
+  `otherAction`, `recommendation` (`--recommend` naming one of the options, with
+  `--because`) and `key` only when given. `origin` holds `agent`, `stage`, `round`
+  (null without `--round`), `workItemId` (null without `--work-item`), `priority`
+  (`--priority`, else the priority of the work item on the primary branch from its
+  work-item.json or its request front matter, else `medium`) and `askedAt` (the
+  UTC time of writing); `blocks` is the `--blocks` values, else `[<work item>]`
+  with `--work-item`, `[]` with `--no-blocks` or without a work item (`--blocks`
+  and `--no-blocks` together are refused); `answer`, `resolution` and
+  `withdrawal` are null. The entry is validated against human-question/v1 before
+  anything is written. A `--key` that an `open` or `answered` entry on the primary
+  branch already has writes nothing and exits 0, naming that entry; a `withdrawn`
+  or `resolved` entry does not hold its key. The commit subject is `HQ-####:
+  question: <title>`. The output names the id, the work items the question blocks
+  (or that it blocks nothing) and the commit; `--json` prints
+  `cli-question-ask/v1` (`https://schemas.handschuh.dev/sdlc/cli-question-ask/v1`,
+  `schemas/sdlc-cli-question-ask/v1/sdlc-cli-question-ask.schema.json`):
+  `{ schema, question, commit }`, with `commit` null when an existing entry with
+  the key is returned.
+- **`question answer`.** Changes one `open` entry to `answered` and records
+  `answer`: `optionId` (the chosen option, or null for a free-text answer), `text`
+  (the `--text` value, or null), `action` (the chosen option's action, or
+  `otherAction` for a free-text answer, copied), `by` `user`, `via` (`--via`,
+  `cli` by default, or `dispatcher`) and `answeredAt`; no other field changes. It is
+  refused when the entry is not `open`, the option does not exist, the answer is
+  empty (neither `--option` nor `--text`, or a `--text` of only whitespace), or a
+  free-text answer is given for an entry whose `allowOther` is false. The commit
+  subject is `HQ-####: answer: <title>`. The first output line is `Answered <id> with
+  <option id> (<action kind>). Carried out by: <executor>.` (`free text` in place
+  of the option id for a free-text answer), the executor being the one `question
+  show` names for that kind, and the second names the commit; `--json` prints
+  `cli-question-answer/v1` (`schemas/sdlc-cli-question-answer/v1/sdlc-cli-question-answer.schema.json`):
+  `{ schema, question, commit }` with the updated entry.
+- **`question resolve` and `question withdraw`.** `resolve` changes one `answered`
+  entry to `resolved` with `resolution` `{ by, at, outcome }`; `withdraw` changes
+  one `open` or `answered` entry to `withdrawn` with `withdrawal` `{ by, at,
+  reason }`; `at` is the UTC time of writing and no other field changes (the
+  `answer` stays). Each refuses an entry in another state, and a missing or empty
+  `--by`, `--outcome` or `--reason`. The commit subjects are `HQ-####: resolve:
+  <title>` and `HQ-####: withdraw: <title>`. The output is two lines, the id and
+  the new state, and the commit; `--json` prints `cli-question-resolve/v1` or
+  `cli-question-withdraw/v1` (`schemas/sdlc-cli-question-resolve/v1/` and
+  `schemas/sdlc-cli-question-withdraw/v1/`), each `{ schema, question, commit }`
+  with the updated entry.
+- **Refusals.** An invalid option, a missing required option, a repeated option,
+  an entry in the wrong state and every failure above exit 1 with one stderr line
+  and change nothing; a held lock exits 2. The agent guard, the dispatch
+  classification and the dispatcher do not use the commands yet.
+
 ### Command help standard
 
 Every command declares its help once, as help metadata (`CommandHelp` in
@@ -419,6 +524,12 @@ needs the new work item, for example a command that names it, waits until the
 draft is filed, and names the work item filed from that draft: the work item
 whose request commit on the primary branch carries the line
 `Request-Draft: <key>`, `<key>` being the draft's key.
+
+A requester reads the target repository's guidelines before it writes. Before writing the request, read the
+guidelines of the repository the request is for with `sdlc --repository <name> guidelines show` (section 3.6;
+`<name>` as in section 2). In the request, name the scope clause it falls under, or say that none does and why it
+should still be accepted. When `guidelines show` reports that the repository has no guidelines file, say in the
+request that it has no guidelines file.
 
 `--authored-by <author>` and `--from-repository <repository>` record where the
 request came from: who wrote it (an agent that asks for a request names itself
