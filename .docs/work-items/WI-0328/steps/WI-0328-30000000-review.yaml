@@ -55,7 +55,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -107,4 +107,82 @@ task:
     nonGoals:
     - id: NON-001
       statement: This review does not approve a release, deployment, remote publication, or production readiness.
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1, branch tip dd722100. No high finding. The comparison command, the integrator and rebaser changes, the Resolved conflicts paragraph and the
+      rule wording meet WI-0328_REQ_001 to WI-0328_REQ_007. work-item trace lists every acceptance criterion with a passing test case and exactly one
+      implementation and marker for each of the fourteen executable cases; the full suite passes (1720 tests, 1719 passed, 1 skipped, 0 failed); typecheck,
+      build and the work-item validation pass. Two lesser observations are recorded as not pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: rebase-compare resolves the three commits with rev-parse --verify, takes the new base as the merge base of the rebased tip and the primary tip, reads each change with git diff -U0 --binary --no-renames per file, drops the index lines of each header and replaces every hunk header by a constant mark, and compares file by file over the union of both file sets. It prints identical with an empty files and exits 0, or different naming only the differing files and exits 1; a missing option, an unresolved commit, a missing primary branch, no merge base or a failing git is a UsageError (one line, exit 1) and never identical. It logs no event and writes no state; TC-COMPARE-BOTH-KEPT and TC-COMPARE-CANNOT-RUN compare refs, HEAD, index, status and the orchestrator state directory before and after. The guard already lets every role but the request acceptor run a state-script command it does not name, and TC-GUARD-READ-ONLY runs the guard for the five roles. Mutating the hunk-header normalization, the index-line drop or the file-set union each makes a marked test fail by inspection (CLEAN-REBASE, BOTH-KEPT, FILE-SET).
+        evidenceRefs:
+          - WI-0328-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: Gate step 3 of the integrator and "When every gate passes" of the rebaser run the comparison only in the item of a rebase that stopped on a conflict, after the test suite of step 2, with the old base and old tip noted before the rebase. Exit 0 with identical records no re-review and goes on to step 4 and the merge in the same run (integrator), or stops without a re-review so that the work item returns to integrate (rebaser; the dispatch stage rebase holds only while the branch still has the tip the refresher started from). Any other status records STATE rereview exactly as before, and no other Gate item runs it (TC-INTEGRATOR-DIFFERENT-REREVIEW counts one). The Merge subsection has the Resolved conflicts paragraph directly after Shared files and before Landed records, naming the resolved files, the accepted and rebased tips and the comparison result.
+        evidenceRefs:
+          - WI-0328-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-003'
+        status: satisfied
+        summary: SKILL.md section 7 (the rebase rule and the refresher and rebaser paragraph), the integrator Gate, the reviewer Re-review section, the rebaser and the rereview usage entry state the same exception, and none of them still says however the conflict was resolved. The only changes to existing tests are two expected values in WI-0122-10000000_TC-CONFLICT-REREVIEW and TC-GUIDE-RULE of tests/agent-definitions.test.ts; no marker or title moved, and the WI-0275 and WI-0122 usage tests still pass untouched. The new tests run the state script on temporary repositories with a temporary HOME and read the definitions as text. Every changed path is inside the implementation task's ownedPaths or the work item's records; none is a forbiddenFileWrites entry of a non-goal (src/, schemas/, the implementer, merge train, refresher and preview files are untouched). typecheck, build, the full suite and STATE validate pass through gate-run.
+        evidenceRefs:
+          - WI-0328-20000000#result/implementation
+        findingRefs: []
+    findings:
+      - id: WI-0328-30000000_FIND-001
+        severity: informational
+        status: not-applicable
+        message: Lesser, not pursued. The doc comment of the rereview recording in src/core/work-item-dispatch-agents.ts (line 953) still says that a rebase that stopped on a conflict, however it was resolved, is recorded. src/ is a forbidden write of this work item and the comment changes no behavior; a request draft would cost more than the wording is worth, and the next work item that edits that file can correct it.
+        criterionRefs:
+          - '#criterion/CRIT-003'
+        affectedRefs:
+          - src/core/work-item-dispatch-agents.ts
+        evidenceRefs: []
+      - id: WI-0328-30000000_FIND-002
+        severity: informational
+        status: not-applicable
+        message: Lesser, not pursued. TC-GUARD-READ-ONLY passes without the change, because the guard already allows any state-script command it does not name; the implementer records this. AC_005 asks only that the guard allow the call, so the test pins that nobody makes rebase-compare a refused command, and the read-only behavior is proven by TC-COMPARE-BOTH-KEPT and TC-COMPARE-CANNOT-RUN, which fail without the command.
+        criterionRefs:
+          - '#criterion/CRIT-001'
+        affectedRefs:
+          - tests/agent-definitions/WI-0328.test.ts
+        evidenceRefs:
+          - WI-0328-20000000#result/implementation
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0328-20000000#result/implementation
+        claim: 'The diff of master...HEAD (tip dd722100) was read in full: the state script, the integrator, rebaser and reviewer definitions, SKILL.md section 7, the re-pinned test and both new test files. Every changed path is inside ownedPaths or the work item''s records.'
+        tier: static
+        source: agent
+      - id: EVID-002
+        kind: validation
+        ref: WI-0328-20000000#result/implementation
+        claim: 'yarn typecheck and yarn build exit 0 and yarn test exits 0 through STATE gate-run (1720 tests, 1719 passed, 1 skipped, 0 failed; reviewer output .claude/.scratch/WI-0328/reviewer-suite.json; tests/claude-entry-dispatch/WI-0328.test.ts 8 passed, tests/agent-definitions/WI-0328.test.ts 6 passed); STATE validate --work-item WI-0328 exits 0; sdlc hook precommit testCase reports no findings. sdlc work-item trace shows every acceptance criterion with a passing case, one implementation and one marker per executable case, and the operational case TC-SCOPE-AND-GATES with its recorded passed run.'
+        tier: integration
+        source: agent
+      - id: EVID-003
+        kind: validation
+        ref: WI-0328-20000000#result/implementation
+        claim: 'The recorded fail-without-change run (13 of 14 new tests fail with the five production files restored to the start commit) shows the tests can fail; the one that passes either way is TC-GUARD-READ-ONLY, see FIND-002.'
+        tier: unit
+        source: referenced-result
+    limitations:
+      - 'The merge-check command is not registered in this build, so no merge-check result is recorded. The repository declares no escalation areas (no .docs/repository-guidelines.md), so nothing escalated.'
+      - 'No real git rebase that stops on a conflict was run through the integrator or the rebaser: the tests write rebased tips as commits on the new base, and the agent behavior is proven as definition wording. My own attempt to run a real conflicted rebase was refused by the reviewer guard, as it should be.'
+      - 'The comparison judges text only, as the non-goal text-only-comparison says: competing demands on different lines of one file are left to the gates, as after a clean rebase.'
+    nonClaims:
+      - This decision does not approve a release, deployment, remote publication or production readiness, and does not show that the rule is safe for every future conflict.
+    executionReceipt:
+      executionId: WI-0328-30000000_EXEC-REVIEW-001
+      status: succeeded

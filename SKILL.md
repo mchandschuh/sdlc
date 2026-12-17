@@ -2891,9 +2891,16 @@ rebasing it onto the primary branch in its own worktree (`git rebase
   on the rebased tip, is merged without a re-review, also when the primary branch
   changed files that the work item changes; the merge commit names those files.
   A rebase that stopped on a conflict requires a re-review of the rebased branch,
-  however the conflict was resolved: the integrator records it with
-  `STATE rereview`, naming the files both changed and every file whose conflict
-  was resolved, and does not merge.
+  unless `rebase-compare` of the state script reports the rebased change `identical` to the accepted change: then it
+  is merged without a re-review, in the same run, once every gate passes on the rebased tip, and the merge commit
+  names the files whose conflict was resolved, the accepted tip and the rebased tip. `rebase-compare` (read-only;
+  `STATE rebase-compare --old-base <old base> --accepted-tip <old tip> --rebased-tip <rebased tip> --primary
+  <primary>`) compares `git diff -U0 <old base> <old tip>` with `git diff -U0 <new base> <rebased tip>` over every
+  file of either change, without `index` lines, context lines or hunk line numbers: the same files, the same hunks in
+  the same order and the same removed and added lines. It judges text only: it gives what a rebase without a conflict
+  gives, where Git placed the same hunks itself. When it reports a difference, or cannot run, the integrator records
+  the re-review with `STATE rereview`, naming the files both changed and every file whose conflict was resolved, and
+  does not merge.
 
 **The branch refresher and the rebaser.** The dispatcher starts
 `.claude/scripts/sdlc-branch-refresher.mjs` of the sdlc checkout, for the repository it dispatches, as a
@@ -2906,8 +2913,10 @@ every configured gate through `STATE gate-run` (under the `gateConcurrency` limi
 `refresh` in the item state (`STATE status` shows it). It moves a branch only after a clean rebase with passing
 gates, which needs no re-review, as above. A rebase that stops on a conflict leaves the branch as it was and
 puts the work item in the dispatch stage `rebase`, for the sdlc-rebaser agent (guard role `rebaser`,
-`caps.rebaser`): it resolves only the conflict, runs the gates and records `STATE rereview`, and then the work
-item goes to the reviewer for a re-review and, once accepted, to the integrator. A failing gate leaves the branch
+`caps.rebaser`): it resolves only the conflict, runs the gates and compares the rebased change with the accepted one
+(`rebase-compare`); it records `STATE rereview` only when `rebase-compare` does not report the change identical, and then the work
+item goes to the reviewer for a re-review and, once accepted, to the integrator; a rebased branch whose change `rebase-compare` finds
+identical returns to the integrator without a re-review. A failing gate leaves the branch
 as it was and hands the work item to an implementer with `STATE handoff`. A work item whose accepted re-review
 gives it precedence over other integrations (WI-0201) is left alone, and so is every `integrate` work item of a
 merge target while the merge train holds that target's integrator lock (owner `sdlc-merge-train`, its process
