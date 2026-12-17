@@ -54,7 +54,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -106,4 +106,112 @@ task:
       ref: .docs/work-items/WI-0321/steps/WI-0321-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1, branch tip 9d56502e. No high finding. The command reads committed objects only, lists the three-dot name-status diff with a rename as two
+      paths, credits ownership from the task records at the merge base and from approval commits only, reports forbidden entries with the non-goal and
+      an exact, named grant, treats the work item's own work-item.json and steps files as lifecycle files, and exits 0 or 1 as required. The matching
+      is one implementation exported by the preview module, called by scopeRequestCheck and by the command. Gates through gate-run: typecheck, build and
+      test (1771 passed, 1 skipped, 0 failed; all 11 WI-0321 tests pass) exit 0; work-item trace exit 0; STATE validate and the schema gate pass;
+      paths-check on WI-0321 itself exits 0 (17 paths, no finding). Two lesser observations are recorded as not pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: >-
+          reportWorkItemPathsCheck uses git show, ls-tree, log, merge-base and diff against refs/heads only (never the working tree or index). The changed
+          paths come from git diff --name-status -z -M primary...context, so a late primary change and an uncommitted change are not listed, and a rename is
+          renamed-from and renamed-to. Owners are the tasks whose record at the merge base covers the path, plus the tasks of commits whose subject starts with
+          "<ID>: scope: extend ownedPaths of " and that added the covering entry (entries the record has and the parent lacks); a task-record edit by another
+          subject owns nothing. A forbidden entry overlapping the path is reported with the non-goal and entry as written, also when a task owns it; a grant
+          needs one approval commit that added exactly the path and whose message names the path and every entry holding it, so a directory above, an unnamed
+          entry and another path of the entry stay findings. TC-OWNERSHIP, TC-UNOWNED, TC-APPROVAL-ONLY, TC-FORBIDDEN, TC-GRANT and TC-RENAME assert exact lists and pass.
+        evidenceRefs:
+          - WI-0321-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: >-
+          The preview module exports collectOwnedPaths, pathsOverlap, normalizePath and the new ownedPathCovers; scopeRequestCheck replaces only its inline
+          entry === path || path.startsWith(entry/) with ownedPathCovers (same expression, same results), and src/core/work-item-paths-check.ts loads the module
+          with createRequire and holds no second copy of the comparison. sdlc-orchestrator-state.mjs, sdlc-orchestrator-lib.mjs and src/core/work-item-dispatch-agents.ts
+          are not in the diff. Lifecycle files are exactly .docs/work-items/<ID>/work-item.json and the files under .docs/work-items/<ID>/steps/; another file of the directory and
+          another work item's files are checked (TC-LIFECYCLE). TC-SHARED-MATCHING compares scopeRequestCheck and the command path by path and against literals; the existing scope-request and
+          scope-check tests pass unchanged in the complete suite.
+        evidenceRefs:
+          - WI-0321-20000000#result/implementation
+        findingRefs:
+          - '#finding/WI-0321-30000000_FIND-001'
+      - criterionRef: '#criterion/CRIT-003'
+        status: satisfied
+        summary: >-
+          Every case that cannot be checked (missing, malformed or repeated --work-item, no directory, request-only, no context branch, absent branch) is one stderr line
+          with empty stdout and exit 1, with and without --json, and a before/after snapshot of files, status, index, refs, worktree list and HEAD is unchanged after every run
+          (TC-FAILURES-AND-READ-ONLY). The help metadata, golden help, work-item group line, characterization contribution file and the two pinned-list entries are present and the existing
+          help and characterization tests pass; the closed schema validates the exit 0 and exit 1 reports and rejects extra properties (TC-JSON-SCHEMA); SKILL.md has the table row and
+          a subsection that matches the code; the reviewer and integrator passages add text only and the definition test pins the surrounding sentences. All 17 changed paths are inside the
+          implementation task's ownedPaths or lifecycle files, none inside a forbiddenFileWrites entry (the command's own report on WI-0321 exits 0). The two pinned-list edits add one entry each and
+          carry no marker. Tests use temporary repositories with a fixed Git identity and the package schemas. The recorded fail-before run shows 11 of 11 new tests fail on the unchanged files.
+        evidenceRefs:
+          - WI-0321-20000000#result/implementation
+        findingRefs:
+          - '#finding/WI-0321-30000000_FIND-002'
+    findings:
+      - id: WI-0321-30000000_FIND-001
+        severity: informational
+        status: not-applicable
+        message: >-
+          Lesser, not pursued. An approval commit is recognized by its subject alone: a commit "<ID>: scope: extend ownedPaths of <taskUid>" also counts when the task record at that commit
+          exists only on the branch, so a branch can create a task there and own paths through it. The work item's request and requirement (WI-0321_REQ_001_AC_002) define the trust boundary as
+          the subject, the reviewer weighs each reported path and the report names the approving commit and task, and the command is a report only, so no change is asked in this work item.
+        criterionRefs:
+          - '#criterion/CRIT-002'
+        affectedRefs:
+          - src/core/work-item-paths-check.ts
+        evidenceRefs:
+          - WI-0321-20000000#result/implementation
+      - id: WI-0321-30000000_FIND-002
+        severity: informational
+        status: not-applicable
+        message: >-
+          Lesser, not pursued. A forbiddenFileWrites entry is matched as a literal path, as scopeRequestCheck does today; WI-0316 (planned) amends WI-0321_REQ_003 for glob entries, and the shared
+          function is where that change lands. Git copies (status C) are reported as added paths and no test creates one; Git does not report copies without the copy-detection option that the command does not pass.
+        criterionRefs:
+          - '#criterion/CRIT-003'
+        affectedRefs:
+          - src/core/work-item-paths-check.ts
+        evidenceRefs:
+          - WI-0321-20000000#result/implementation
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0321-20000000#result/implementation
+        claim: 'The diff of master...HEAD (tip 9d56502e) was read in full: the preview change, src/core/work-item-paths-check.ts, the command module, the schema, the help and characterization files, SKILL.md, the two definition passages and the three test files.'
+        tier: static
+        source: agent
+      - id: EVID-002
+        kind: validation
+        ref: WI-0321-20000000#result/implementation
+        claim: 'yarn typecheck, yarn build and yarn test (1771 passed, 1 skipped, 0 failed, output .claude/.scratch/WI-0321/reviewer-test.json; all 11 WI-0321 tests passed) exit 0 through STATE gate-run (.claude/.scratch/WI-0321/reviewer-gates.txt); sdlc work-item trace --work-item WI-0321 exit 0; STATE validate --work-item WI-0321 and the schema gate for the new schema exit 0; node ./bin/cli.js work-item paths-check --work-item WI-0321 exit 0.'
+        tier: integration
+        source: agent
+      - id: EVID-003
+        kind: validation
+        ref: WI-0321-20000000#result/implementation
+        claim: The recorded fail-before run (.claude/.scratch/WI-0321/implementer-fail-without-change.txt, 11 of 11 new tests fail on the unchanged files) shows the tests can fail; the exact-equality assertions on owners, findings, grants and text lines would fail if the matching, the approval rule, the grant rule or the lifecycle rule changed.
+        tier: unit
+        source: referenced-result
+    limitations:
+      - 'The merge-check command is not registered in this build, so no merge-check result is recorded.'
+      - 'No mutation of the production code was run; the fail-without-change proof is the implementer record plus reasoning over the assertions.'
+      - 'The tests run the command in process on temporary repositories; no dispatcher session, hook or agent used the command.'
+    nonClaims:
+      - This decision does not approve deployment, remote publication, production readiness, or wiring the command into a hook or the integrator.
+    executionReceipt:
+      executionId: WI-0321-30000000_EXEC-REVIEW-001
+      status: succeeded
