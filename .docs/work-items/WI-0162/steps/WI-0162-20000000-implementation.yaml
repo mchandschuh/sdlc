@@ -4,7 +4,7 @@ taskUid: WI-0162-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Let work-item identifiers grow past four digits
 objective: Make `work-item new` allocate past WI-9999 from directories of any digit count, make `work-item new edit` accept `WI-` with any number of digits, widen the two response schemas, and update the guide and help, with the marked tests of the test strategy.
 references:
@@ -39,6 +39,12 @@ governance:
     - tests/work-item-new.test.ts
     - tests/work-item-new-edit.test.ts
     - SKILL.md
+    - schemas/sdlc-cli-work-item-withdraw/v1/sdlc-cli-work-item-withdraw.schema.json
+    - schemas/sdlc-cli-work-item-update-priority/v1/sdlc-cli-work-item-update-priority.schema.json
+    - schemas/sdlc-cli-work-item-decision/v1/sdlc-cli-work-item-decision.schema.json
+    - schemas/sdlc-cli-work-item-reconsider/v1/sdlc-cli-work-item-reconsider.schema.json
+    - schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
+    - tests/claude-entry-dispatch.test.ts
   commitSubject: "WI-0162: feat(work-item): allow work-item identifiers with more digits"
   commitBody:
     requiredSections:
@@ -78,7 +84,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -150,6 +156,12 @@ task:
       - tests/work-item-new.test.ts
       - tests/work-item-new-edit.test.ts
       - SKILL.md
+      - schemas/sdlc-cli-work-item-withdraw/v1/sdlc-cli-work-item-withdraw.schema.json
+      - schemas/sdlc-cli-work-item-update-priority/v1/sdlc-cli-work-item-update-priority.schema.json
+      - schemas/sdlc-cli-work-item-decision/v1/sdlc-cli-work-item-decision.schema.json
+      - schemas/sdlc-cli-work-item-reconsider/v1/sdlc-cli-work-item-reconsider.schema.json
+      - schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
+      - tests/claude-entry-dispatch.test.ts
     nonGoals:
       - Do not normalize leading zeros, and do not rename, renumber or re-pad existing work-item directories, records, branches or references; see the work item's non-goals.
       - Do not change the Git hooks, the agent guard, the orchestrator scripts, discovery, dispatch, or any schema other than the two response schemas; they already accept any digit count.
@@ -166,4 +178,132 @@ task:
       - Remove `WI-1` from the malformed values of WI-0051-10000000_TC-MALFORMED-WORK-ITEM in tests/work-item-new-edit.test.ts, keeping its marker and adding none to it.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0162-10000000_TC-* id, with the id in the test title."
       - Run the audit of TC-SCHEMA-AUDIT and the diff checks and gates of TC-COMPAT-AND-GATES after the final edit, and record a verification entry for each.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: '`work-item new` matches `WI-<digits>` directories of any width, allocates one above the highest numeric value, pads to four digits below 10000 and has no 9999 limit; `work-item new edit` accepts `WI-[0-9]+`; the two v1 response schemas and, after an approved scope request, the work-item withdraw, update-priority, decision and reconsider response schemas and the edit-draft pattern of the dispatch-agents response schema are widened in place; the guide, the help and its golden file drop the four-digit wording; four marked tests prove it. The schema audit passes; typecheck, build and the full test run pass after the final edit (EXEC-003).'
+      changes:
+      - id: WI-0162-20000000_CHANGE-001
+        type: production-code
+        summary: 'src/core/work-item-new.ts: the directory pattern is `WI-` and one or more digits, the next number is one above the highest numeric value and is zero-padded to four digits below 10000 and written
+          in plain digits from 10000 on; MAX_WORK_ITEM_NUMBER and its four-digit error are removed. src/core/work-item-new-edit.ts: the identifier check is `WI-[0-9]+` with the existing one-line message.'
+        objectiveRefs:
+        - WI-0162-20000000_OBJ-001
+        - WI-0162-20000000_OBJ-002
+        paths:
+        - src/core/work-item-new.ts
+        - src/core/work-item-new-edit.ts
+      - id: WI-0162-20000000_CHANGE-002
+        type: schema
+        summary: 'cli-work-item-new/v1 and cli-work-item-new-edit/v1, in place: the `workItemId` and `requestPath` patterns accept `WI-[0-9]+`; the cli-work-item-new/v1 `workItemId` description no longer says
+          four-digit. Examples, `$id` and `schema` constants are unchanged.'
+        objectiveRefs:
+        - WI-0162-20000000_OBJ-003
+        paths:
+        - schemas/sdlc-cli-work-item-new/v1/sdlc-cli-work-item-new.schema.json
+        - schemas/sdlc-cli-work-item-new-edit/v1/sdlc-cli-work-item-new-edit.schema.json
+      - id: WI-0162-20000000_CHANGE-003
+        type: documentation
+        summary: The `work-item new` help description no longer says `WI-####` only (new.command.ts) and its golden help file is regenerated; SKILL.md section 3.1 describes the allocation by numeric value with
+          four-digit padding below 10000 and plain digits from 10000 on, that WI-12 and WI-0012 differ, and the `--work-item` of `work-item new edit` as `WI-` and one or more digits.
+        objectiveRefs:
+        - WI-0162-20000000_OBJ-004
+        paths:
+        - src/cli/commands/work-item/new.command.ts
+        - tests/fixtures/cli-help/work-item-new.txt
+        - SKILL.md
+      - id: WI-0162-20000000_CHANGE-004
+        type: test-code
+        summary: 'tests/work-item-new.test.ts: a describe block with TC-ALLOC-GROWTH and TC-ALLOC-ANY-WIDTH. tests/work-item-new-edit.test.ts: a describe block with TC-EDIT-ANY-WIDTH and TC-EDIT-MALFORMED-ID
+          on a FIX-EDIT-WIDTH-REPO helper; `WI-1` is removed from the malformed values of WI-0051-10000000_TC-MALFORMED-WORK-ITEM, which keeps its marker.'
+        objectiveRefs:
+        - WI-0162-20000000_OBJ-001
+        - WI-0162-20000000_OBJ-002
+        - WI-0162-20000000_OBJ-003
+        - WI-0162-20000000_OBJ-004
+        paths:
+        - tests/work-item-new.test.ts
+        - tests/work-item-new-edit.test.ts
+      - id: WI-0162-20000000_CHANGE-005
+        type: schema
+        summary: 'cli-work-item-withdraw/v1, cli-work-item-update-priority/v1 and, after the second approved scope request (c54b5cee, review FIND-002: WI-0266 added it to master), cli-work-item-decision/v1, in place: the `workItemId` pattern `^WI-[0-9]{4}$` and the request/work-item path patterns `WI-[0-9]{4}` accept `WI-[0-9]+` (two patterns in each file). `$id` and `schema` constants are unchanged.'
+        objectiveRefs:
+        - WI-0162-20000000_OBJ-003
+        paths:
+        - schemas/sdlc-cli-work-item-withdraw/v1/sdlc-cli-work-item-withdraw.schema.json
+        - schemas/sdlc-cli-work-item-update-priority/v1/sdlc-cli-work-item-update-priority.schema.json
+        - schemas/sdlc-cli-work-item-decision/v1/sdlc-cli-work-item-decision.schema.json
+      - id: WI-0162-20000000_CHANGE-006
+        type: schema
+        summary: 'Round 3 review FIND-003, after the approved scope request (adae9912): cli-work-item-reconsider/v1 (the `workItemId` pattern and the request path pattern) and the edit-draft `workItem` pattern of cli-work-item-dispatch-agents/v1 accept `WI-[0-9]+`, in place. `$id`, `schema` constants and examples are unchanged. The draft reader still accepts four digits (WI-0243), so the schema is a superset of what it emits.'
+        objectiveRefs:
+        - WI-0162-20000000_OBJ-003
+        paths:
+        - schemas/sdlc-cli-work-item-reconsider/v1/sdlc-cli-work-item-reconsider.schema.json
+        - schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
+      - id: WI-0162-20000000_CHANGE-007
+        type: test-code
+        summary: 'Re-pin after the approved scope request (18712cf7): tests/claude-entry-dispatch.test.ts, WI-0243-10000000_TC-EDIT-QUEUE-SCHEMA (line 8478) fed the malformed edit-draft workItem `WI-1` to cli-work-item-dispatch-agents/v1, which the widened pattern accepts; the malformed value is now `WI-` and the assertion message says "not WI- and one or more digits". Marker and title kept, no marker of this work item added.'
+        objectiveRefs:
+        - WI-0162-20000000_OBJ-003
+        paths:
+        - tests/claude-entry-dispatch.test.ts
+      testImplementations:
+      - testCaseRef: WI-0162-10000000#test-case/WI-0162-10000000_TC-ALLOC-GROWTH
+        path: tests/work-item-new.test.ts
+        selector: WI-0162-10000000_TC-ALLOC-GROWTH allocates WI-10000 after WI-9999 and WI-10001 after WI-10000, with reports valid against cli-work-item-new/v1
+        traceMarker: 'SDLC-TEST-CASE: WI-0162-10000000_TC-ALLOC-GROWTH'
+      - testCaseRef: WI-0162-10000000#test-case/WI-0162-10000000_TC-ALLOC-ANY-WIDTH
+        path: tests/work-item-new.test.ts
+        selector: WI-0162-10000000_TC-ALLOC-ANY-WIDTH keeps four-digit padding at WI-1000 and counts directories of any digit count by value
+        traceMarker: 'SDLC-TEST-CASE: WI-0162-10000000_TC-ALLOC-ANY-WIDTH'
+      - testCaseRef: WI-0162-10000000#test-case/WI-0162-10000000_TC-EDIT-ANY-WIDTH
+        path: tests/work-item-new-edit.test.ts
+        selector: WI-0162-10000000_TC-EDIT-ANY-WIDTH edits request-only WI-12, WI-00012 and WI-10000 as written, with reports valid against cli-work-item-new-edit/v1
+        traceMarker: 'SDLC-TEST-CASE: WI-0162-10000000_TC-EDIT-ANY-WIDTH'
+      - testCaseRef: WI-0162-10000000#test-case/WI-0162-10000000_TC-EDIT-MALFORMED-ID
+        path: tests/work-item-new-edit.test.ts
+        selector: WI-0162-10000000_TC-EDIT-MALFORMED-ID rejects malformed --work-item values without changing the repository
+        traceMarker: 'SDLC-TEST-CASE: WI-0162-10000000_TC-EDIT-MALFORMED-ID'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0162-20000000_OBJ-001
+      - WI-0162-20000000_OBJ-002
+      - WI-0162-20000000_OBJ-003
+      - WI-0162-20000000_OBJ-004
+      tests:
+      - id: WI-0162-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0162-10000000#test-case/WI-0162-10000000_TC-ALLOC-GROWTH
+        - WI-0162-10000000#test-case/WI-0162-10000000_TC-ALLOC-ANY-WIDTH
+        - WI-0162-10000000#test-case/WI-0162-10000000_TC-EDIT-ANY-WIDTH
+        - WI-0162-10000000#test-case/WI-0162-10000000_TC-EDIT-MALFORMED-ID
+        target: tests/work-item-new.test.ts and tests/work-item-new-edit.test.ts
+        command: npx vitest run tests/work-item-new.test.ts tests/work-item-new-edit.test.ts (through STATE gate-run), before and after the production change
+        status: passed
+        result: 'Fail-without-change: with the four tests written and the code unchanged, 3 of 80 tests failed and 77 passed. Failing: TC-ALLOC-GROWTH (work-item new exits 1 for WI-9999), TC-ALLOC-ANY-WIDTH
+          (WI-12 is ignored, WI-0004 is allocated instead of WI-0013), TC-EDIT-ANY-WIDTH (WI-12 is rejected). Passing either way: TC-EDIT-MALFORMED-ID, a negative case whose five values the old four-digit check
+          also rejected; it guards that the widened check still rejects them. With only the two schemas reverted and the code changed, TC-ALLOC-GROWTH and TC-EDIT-ANY-WIDTH fail on the schema findings (.claude/.scratch/WI-0162/implementer-before-schema.txt),
+          so their schema halves are proven. After the change all four pass; the full suite passes (yarn test exit 0: 54 files, 1198 passed, 1 skipped) as do yarn typecheck and yarn build (.claude/.scratch/WI-0162/implementer-gate-*.txt).
+          The final gates after the last edit (the decision schema widening) are in EXEC-003; after it yarn test exit 0 with 58 files and 1280 passed, 1 skipped.'
+      - id: WI-0162-20000000_EXEC-002
+        type: operational
+        testCaseRefs:
+        - WI-0162-10000000#test-case/WI-0162-10000000_TC-SCHEMA-AUDIT
+        target: schemas/ on the WI-0162 context branch after the final edit
+        command: "grep -rnE '(WI|\\[A-Z\\]\\{1,10\\}|\\[A-Z\\]\\+)-(\\[0-9\\]|\\\\\\\\d)\\{' schemas; grep -rniE 'four-digit|four digit' schemas; HOME=\"$PWD/.schema-validate-home\" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort)"
+        status: passed
+        result: "Passed in one run after the final edit (the cli-work-item-reconsider/v1 and cli-work-item-dispatch-agents/v1 widening of review FIND-003). First grep (fixed digit count after WI- or a prefix class) prints nothing (grep exit 1, 0 lines; on master it printed the new, new-edit, withdraw, update-priority, decision, reconsider and dispatch-agents patterns). Second grep (four-digit|four digit) prints nine lines (.claude/.scratch/WI-0162/implementer-r6-audit-2.txt), every one the description of the HQ- question id ('HQ- and at least four digits' in human-question/v1, eight lines, and cli-question-list/v1, one line); none describes a work-item identifier, which the passCriteria accept. Schema gate exit 0 (.claude/.scratch/WI-0162/implementer-r6-schema-gate.txt)."
+      - id: WI-0162-20000000_EXEC-003
+        type: operational
+        testCaseRefs:
+        - WI-0162-10000000#test-case/WI-0162-10000000_TC-COMPAT-AND-GATES
+        target: the WI-0162 context-branch worktree after the final edit
+        command: "git diff master...HEAD (test files, names, grep of four-digit|WI-#### in SKILL.md, new.command.ts and the golden help); yarn typecheck; yarn build; yarn test (each through STATE gate-run --work-item WI-0162 --agent sdlc-implementer); STATE validate --work-item WI-0162; node ./bin/cli.js work-item validate --work-item WI-0162 --json; node ./bin/cli.js hook precommit testCase"
+        status: passed
+        result: "After the final edit (the re-pin of tests/claude-entry-dispatch.test.ts, after the approved amendment of WI-0162_REQ_004_AC_001 and the case, commit dd79f419), rerun on a /tmp with free inodes (df -i: 10% used): yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 through STATE gate-run (111 files passed, 1651 passed, 1 skipped; implementer-r8-test.txt), schema gate exit 0 (implementer-r8-schema-gate.txt), STATE validate no findings, work-item validate WI-0162 exit 0, hook precommit testCase exit 0 with no findings (implementer-r8-*.txt). The earlier ENOSPC failures of implementer-r7-test*.txt came from the stale sdlc-* fixture directories in /tmp (about 92% of its inodes) that are gone now; the rerun has none. The diff checks hold: git diff master...HEAD of the test files removes one line only (`['--work-item', 'WI-1']` from the malformed list of WI-0051-10000000_TC-MALFORMED-WORK-ITEM) and re-pins only the one malformed value (`WI-1` to `WI-`) and the assertion message of WI-0243-10000000_TC-EDIT-QUEUE-SCHEMA in tests/claude-entry-dispatch.test.ts (marker and title kept); every changed file is in the task ownedPaths; the SKILL.md, new.command.ts and golden-help grep for four-digit|WI-#### prints only the WI-#### placeholders (SKILL.md lines 405, 407, 454, 654) that the case accepts. The branch is 142 commits behind master and was not rebased: the branch refresher and the integrator do that."
+    limitations:
+    - "The regression of the FIND-003 widening in tests/claude-entry-dispatch.test.ts (WI-0243-10000000_TC-EDIT-QUEUE-SCHEMA) is fixed by the re-pin of CHANGE-007 after the approved scope request; the test passes."
+    - "src/core/work-item-update-priority.ts (WORK_ITEM_ID `WI-[0-9]{4}`) and .claude/scripts/sdlc-request-filer.mjs (`WI-[0-9]{4}` at lines 109 and 159) still pin four digits; they are outside the requirements and non-goals of this work item and are queued as a request draft."

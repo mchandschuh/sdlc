@@ -31,9 +31,10 @@ import {
 
 const TARGET_BRANCH = 'master';
 const MASTER_REF = `refs/heads/${TARGET_BRANCH}`;
-const WORK_ITEM_DIRECTORY = /^WI-(\d{4})$/u;
+const WORK_ITEM_DIRECTORY = /^WI-([0-9]+)$/u;
 const REQUEST_PATH = 'work-item-request.md';
-const MAX_WORK_ITEM_NUMBER = 9999;
+/** Identifiers below this number are zero-padded to four digits; from it on they are written in plain digits (WI-0162). */
+const PADDED_WORK_ITEM_LIMIT = 10000;
 const GIT_IDENTITY_FAILURE = /identity unknown|empty ident name|unable to auto-detect email address|auto-detection is disabled/iu;
 const execFileAsync = promisify(execFile);
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -273,8 +274,7 @@ async function nextWorkItemId(repositoryRoot: string): Promise<string> {
     .map((directory) => Number(WORK_ITEM_DIRECTORY.exec(directory)?.[1]))
     .filter((number): number is number => Number.isSafeInteger(number));
   const next = (numbers.length === 0 ? 0 : Math.max(...numbers)) + 1;
-  if (next > MAX_WORK_ITEM_NUMBER) throw new DiscoveryError('No available four-digit work-item identifier remains.');
-  return `WI-${String(next).padStart(4, '0')}`;
+  return `WI-${next < PADDED_WORK_ITEM_LIMIT ? String(next).padStart(4, '0') : String(next)}`;
 }
 
 async function assertWorkItemDirectoryIsNew(repositoryRoot: string, workItemId: string): Promise<void> {

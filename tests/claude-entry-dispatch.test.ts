@@ -8596,7 +8596,7 @@ describe('sdlc-claude-entry edit drafts in the approval queue (WI-0243)', () => 
     expect(report.requests.map((entry) => Object.hasOwn(entry, 'workItem')), 'edit entries carry workItem, the new entry does not').toEqual([true, true, false]);
     expect(await validateAgainstSchema(schemaPath, report), 'the report with both kinds of draft validates').toEqual([]);
 
-    const malformed = { ...report, requests: report.requests.map((entry, index) => (index === 0 ? { ...entry, workItem: 'WI-1' } : entry)) };
-    expect((await validateAgainstSchema(schemaPath, malformed)).length, 'a workItem that is not WI- and four digits is rejected').toBeGreaterThan(0);
+    const malformed = { ...report, requests: report.requests.map((entry, index) => (index === 0 ? { ...entry, workItem: 'WI-' } : entry)) };
+    expect((await validateAgainstSchema(schemaPath, malformed)).length, 'a workItem that is not WI- and one or more digits is rejected').toBeGreaterThan(0);
   }, WAITING_TIMEOUT);
 });

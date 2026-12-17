@@ -396,8 +396,13 @@ node ./bin/cli.js work-item new \
 node ./bin/cli.js work-item new --file <path to work-item-request.md> --json
 ```
 
-The command allocates the next four-digit `WI-####` by inspecting work-item
-directories on `refs/heads/master`, writes `.docs/work-items/WI-####/work-item-request.md`
+The command allocates the next identifier by inspecting work-item directories on
+`refs/heads/master`: it matches every `WI-` followed by one or more digits, takes the
+highest numeric value among them, and allocates the next number, zero-padded to four
+digits below 10000 (`WI-0186` follows `WI-0185`) and in plain digits from 10000 on
+(`WI-10000` follows `WI-9999`), with no upper limit. `WI-12` and `WI-0012` are two
+different identifiers: an identifier means exactly what is written, and nothing
+normalizes leading zeros. It writes `.docs/work-items/WI-####/work-item-request.md`
 as a front-matter document (below), then commits only that artifact to `master`
 using `WI-####: request: <title>`. It uses an isolated Git index and refuses
 unsafe target-worktree conditions. Request intake is separate from
@@ -588,7 +593,8 @@ node ./bin/cli.js work-item new edit \
   --json
 ```
 
-`--work-item` is required and must be a canonical `WI-####` identifier; at least
+`--work-item` is required and must be `WI-` followed by one or more digits, with or
+without leading zeros, taken as written; at least
 one of `--title`, `--request`, `--add-dependency`, and `--remove-dependency` is
 required, and `--title` and `--request` accept the same values as in
 `work-item new`; in particular `--request` takes the body alone, and content
