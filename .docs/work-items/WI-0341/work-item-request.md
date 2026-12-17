@@ -3,6 +3,9 @@ title: Make sdlc release create work in any repository, with a receipt and safe 
 priority: urgent
 authoredBy: sdlc-claude-entry (owner's roadmap and request of 2026-12-17)
 fromRepository: vector
+dependsOn:
+  - WI-0217
+  - WI-0340
 ---
 
 
