@@ -1,0 +1,139 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0317",
+  "status": "planned",
+  "title": "Keep the test suite independent of a caller's SDLC_CONFIG",
+  "type": "maintenance",
+  "priority": "low",
+  "authoredBy": "sdlc-reviewer WI-0242",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "routine",
+    "implementation": "routine",
+    "testing": "routine"
+  },
+  "objective": "No test of the suite reads the SDLC_CONFIG of the process that started vitest. A vitest setup file removes an ambient SDLC_CONFIG before every test file, as tests/support/sdlc-home-isolation.ts removes SDLC_HOME, so the tests that fail today when SDLC_CONFIG names a directory that does not exist pass the same way with it set. A real-CLI hook test and a full-suite run with SDLC_CONFIG set to such a directory prove it, and a test that sets SDLC_CONFIG itself keeps the value it set. The change is limited to test support and the vitest configuration.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0317-sdlc-config-isolation",
+      "created": false,
+      "rationale": "Isolates the setup file, the vitest configuration entry and the proof tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nFound in the WI-0242 review (round 1, repository ~/src/github/sdlc, branch\n`WI-0242-hook-output-contract` at 29f3dffe, finding WI-0242-30000000_FIND-003).\n\nSeveral tests of tests/git-hooks.test.ts run the real CLI (directly, or through the installed pre-commit hook)\nwith `{ ...process.env, HOME: <temporary home> }`, so a caller's `SDLC_CONFIG` reaches the CLI. The CLI then\nloads `$SDLC_CONFIG/config.json` as a configuration layer, and the tests' results depend on it. With\n`SDLC_CONFIG` set to a directory that does not exist, these tests fail; they pass with it unset\n(evidence: the WI-0242 worktree's `.claude/.scratch/WI-0242/reviewer-sdlc-config-probe-all.txt`, run from a\ncopy of the branch):\n\n- `WI-0049-10000000_TC-EXTRA-FILES-NOT-EXEMPT keeps directories with files other than the request and no work-item.json guarded`\n- `WI-0072-10000000_TC-HOOK-FRONT-MATTER-ACCEPTED accepts front-matter requests, including one written by work-item new`\n- `exercises work-item start and task-processing branch enforcement through installed hooks` (unmarked)\n- WI-0242's new `WI-0242-10000000_TC-VALIDATION-FINDINGS-REMEDY`, which the WI-0242 review requires to be fixed in that work item (FIND-001).\n\nThe WI-0187 helpers in the same file already pass `SDLC_CONFIG: undefined`, and\ntests/support/cli-command-fixture.ts removes it for the characterization runs. tests/support/git-config-isolation.ts\nisolates HOME and the Git configuration for every test file, but it leaves `SDLC_CONFIG` alone.\nWork items often state the rule \"tests do not read a caller's SDLC_CONFIG\" as a non-goal, and today each test has\nto enforce it by itself. `SDLC_CONFIG` is not set in a normal shell, so the failure appears only when someone\nruns the suite with it set: for example, a shell that exported it while trying the WI-0187 schema layer, or an\nagent environment that sets it.\n\n## Required behavior\n\n- No test in the suite reads the `SDLC_CONFIG` of the process that started vitest. Either a vitest setup file\n  removes an ambient `SDLC_CONFIG` once per test file, as git-config-isolation.ts removes\n  `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM`, or the affected tests remove it themselves. Tests that set their\n  own `SDLC_CONFIG` keep working.\n- A test proves that the suite passes the same way with `SDLC_CONFIG` set to a directory that does not exist,\n  for at least one real-CLI hook test.\n\n## Scope limits\n\n- Tests and test support only; no change to src/, schemas/, bin/ or scripts/.\n- Do not change how the suite isolates HOME or the Git configuration.\n",
+    "sha256": "6436eea2f6b4b63ca8a14521d90e4d5129f365808f8bf3cbfe603143f379969a"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "suite-setup-file",
+      "description": "Add tests/support/sdlc-config-isolation.ts, a vitest setup file that removes SDLC_CONFIG from the process environment, as tests/support/sdlc-home-isolation.ts removes SDLC_HOME, and list it in the setupFiles of vitest.config.ts so that vitest runs it before every test file.",
+      "reason": "Request: \"Either a vitest setup file removes an ambient `SDLC_CONFIG` once per test file, as git-config-isolation.ts removes `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM`\"."
+    },
+    {
+      "name": "proof-tests",
+      "description": "Add tests/git-hooks/WI-0317.test.ts with the proof of the removal, of the value a test sets itself, of the real-CLI hook commit under SDLC_CONFIG naming a directory that does not exist, and the operational full-suite run recorded in the result.",
+      "reason": "Request: \"A test proves that the suite passes the same way with `SDLC_CONFIG` set to a directory that does not exist, for at least one real-CLI hook test.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "product-code-and-schemas",
+      "description": "No change to src/, schemas/, bin/ or scripts/.",
+      "reason": "Request scope limit: \"Tests and test support only; no change to src/, schemas/, bin/ or scripts/.\"",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "bin/",
+        "scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "home-and-git-isolation",
+      "description": "The isolation of HOME and of the Git configuration stays as it is.",
+      "reason": "Request scope limit: \"Do not change how the suite isolates HOME or the Git configuration.\"",
+      "forbiddenFileWrites": [
+        "tests/support/git-config-isolation.ts",
+        "tests/support/sdlc-home-isolation.ts",
+        "tests/git-config-isolation.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "shared-git-hooks-test-file",
+      "description": "tests/git-hooks.test.ts is not changed: the suite-wide removal covers the tests that read SDLC_CONFIG there, and the proof lives in the work item's own file.",
+      "reason": "The request allows either the setup file or each affected test; the plan takes the setup file, so no test of the shared file needs a change, and other work items own that file.",
+      "forbiddenFileWrites": [
+        "tests/git-hooks.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data-and-user-configuration",
+      "description": "Tests read no file under the repository's own .docs/work-items/, the user's HOME or configuration, or the network.",
+      "reason": "Repository test isolation rule; the live-work-items guard of tests/support/live-work-items-guard.ts fails any test that reads .docs/work-items/.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0317_REQ_001",
+        "name": "suite-wide-sdlc-config-removal",
+        "description": "Every test file of the suite starts with SDLC_CONFIG removed from its process environment, whatever SDLC_CONFIG the process that started vitest had, so no test reads the SDLC_CONFIG of that process.",
+        "reason": "Request, Required behavior, first bullet: \"No test in the suite reads the `SDLC_CONFIG` of the process that started vitest. Either a vitest setup file removes an ambient `SDLC_CONFIG` once per test file\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0317_REQ_001_AC_001",
+            "description": "The setup file tests/support/sdlc-config-isolation.ts is listed in the setupFiles of vitest.config.ts; when it is loaded with the process environment holding SDLC_CONFIG set to a directory that does not exist, the environment no longer holds SDLC_CONFIG, and a child process started with that environment does not receive it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0317_REQ_002",
+        "name": "own-sdlc-config-kept",
+        "description": "A test that sets SDLC_CONFIG itself keeps working: the value it sets reaches the processes it starts.",
+        "reason": "Request, Required behavior, first bullet: \"Tests that set their own `SDLC_CONFIG` keep working.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0317_REQ_002_AC_001",
+            "description": "After the setup file has run, a test that sets SDLC_CONFIG to a value of its own and starts a child process with its process environment gives the child that value."
+          }
+        ]
+      },
+      {
+        "id": "WI-0317_REQ_003",
+        "name": "suite-passes-with-sdlc-config-set",
+        "description": "The suite passes the same way with SDLC_CONFIG set to a directory that does not exist, and a real-CLI hook test proves it.",
+        "reason": "Request, Required behavior, second bullet: \"A test proves that the suite passes the same way with `SDLC_CONFIG` set to a directory that does not exist, for at least one real-CLI hook test.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0317_REQ_003_AC_001",
+            "description": "With the isolation applied to a process whose SDLC_CONFIG names a directory that does not exist, committing a complete work item fixture through the installed pre-commit hook of a temporary repository exits 0 and the hook prints no line naming the configuration environment root."
+          },
+          {
+            "id": "WI-0317_REQ_003_AC_002",
+            "description": "`yarn test` exits 0 with SDLC_CONFIG set to a directory that does not exist, and the three tests named in the request, WI-0049-10000000_TC-EXTRA-FILES-NOT-EXEMPT, WI-0072-10000000_TC-HOOK-FRONT-MATTER-ACCEPTED and the test of tests/git-hooks.test.ts that exercises work-item start and task-processing branch enforcement through installed hooks, pass."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0317/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Changes only test support and the vitest configuration; no command, option, schema, hook or response shape changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
