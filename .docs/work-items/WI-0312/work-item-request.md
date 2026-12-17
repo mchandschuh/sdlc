@@ -1,6 +1,6 @@
 ---
 title: Agent guard rules for the sdlc question commands (human-questions design, item 3)
-priority: medium
+priority: urgent
 authoredBy: sdlc-steward WI-0161
 fromRepository: sdlc
 ---
