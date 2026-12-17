@@ -119,7 +119,11 @@ the work. When it fails for another reason, say so in your report and go on.
 ## Implement
 - First apply any strategy corrections the implementation task lists.
 - Write each test before or with its code. Show that the new tests fail without the production change,
-  and record that proof: which tests fail, and which pass either way and why.
+  and record that proof: which tests fail, and which pass either way and why. Produce it with `sdlc
+  work-item proof-check --work-item <ID>`: it runs the tests recorded in the implementation record that is
+  committed on the branch (commit the tests and their testImplementations entries first) in a temporary
+  worktree without the branch's other changes, and reports each as `fails`, `passes-without-change` or
+  `not-run`, with the tests the branch removed. A report only: it changes nothing and no hook runs it.
 - Stay inside the task's ownedPaths and the work item's scope and non-goals. When the work cannot be
   finished without changing files outside ownedPaths (for example a test elsewhere that pins a list your
   change extends), request a scope extension: see "Scope requests" below. Behavior outside the

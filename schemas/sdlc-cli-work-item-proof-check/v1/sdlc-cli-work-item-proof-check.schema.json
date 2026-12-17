@@ -1,0 +1,417 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.handschuh.dev/sdlc/cli-work-item-proof-check/v1",
+  "title": "SDLC CLI Work Item Proof Check v1",
+  "description": "Closed JSON response for the work-item proof-check command, which reports, for each executable test case of a work item with a testImplementations entry, whether the recorded test fails when the work item's production change is absent.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "workItemId",
+    "primaryBranch",
+    "branch",
+    "mergeBase",
+    "tip",
+    "testCases",
+    "summary",
+    "removedTests",
+    "lowerCounts",
+    "commands"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://schemas.handschuh.dev/sdlc/cli-work-item-proof-check/v1",
+      "description": "The identifier of this response contract.",
+      "examples": [
+        "https://schemas.handschuh.dev/sdlc/cli-work-item-proof-check/v1"
+      ]
+    },
+    "workItemId": {
+      "type": "string",
+      "pattern": "^[A-Z]{1,10}-[0-9]+$",
+      "description": "The work item that was checked.",
+      "examples": [
+        "WI-0323"
+      ]
+    },
+    "primaryBranch": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The primary branch the work item's work-item.json and the merge base were read from.",
+      "examples": [
+        "master"
+      ]
+    },
+    "branch": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The context branch of the work item.",
+      "examples": [
+        "WI-0323-proof-check"
+      ]
+    },
+    "mergeBase": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40,64}$",
+      "description": "The merge base of the context branch and the primary branch, whose content the restored paths take.",
+      "examples": [
+        "0123456789abcdef0123456789abcdef01234567"
+      ]
+    },
+    "tip": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40,64}$",
+      "description": "The tip of the context branch, which the temporary worktree was made at.",
+      "examples": [
+        "89abcdef0123456789abcdef0123456789abcdef"
+      ]
+    },
+    "testCases": {
+      "type": "array",
+      "description": "One entry per testImplementations entry of an executable test case, in record order.",
+      "items": {
+        "$ref": "#/$defs/TestCase"
+      },
+      "examples": [
+        [
+          {
+            "testCaseRef": "WI-0001-10000000#test-case/WI-0001-10000000_TC-A",
+            "path": "tests/example.test.ts",
+            "selector": "adds",
+            "result": "fails",
+            "reason": null,
+            "mergeBaseCount": 2,
+            "tipCount": 3
+          }
+        ]
+      ]
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fails",
+        "passesWithoutChange",
+        "notRun"
+      ],
+      "description": "The number of test cases with each result.",
+      "properties": {
+        "fails": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Test cases whose recorded test fails without the production change.",
+          "examples": [
+            2
+          ]
+        },
+        "passesWithoutChange": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Test cases whose recorded test passes without the production change.",
+          "examples": [
+            1
+          ]
+        },
+        "notRun": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Test cases whose recorded test was not run.",
+          "examples": [
+            0
+          ]
+        }
+      },
+      "examples": [
+        {
+          "fails": 2,
+          "passesWithoutChange": 1,
+          "notRun": 0
+        }
+      ]
+    },
+    "removedTests": {
+      "type": "array",
+      "description": "The tests that the merge base declares in a test file the branch changes and the tip lacks.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "title",
+          "fullName"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The repository-relative path of the test file.",
+            "examples": [
+              "tests/example.test.ts"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "The title of the removed test.",
+            "examples": [
+              "adds"
+            ]
+          },
+          "fullName": {
+            "type": "string",
+            "description": "The titles of the enclosing describe calls and the title, joined by single spaces, as at the merge base.",
+            "examples": [
+              "math adds"
+            ]
+          }
+        },
+        "examples": [
+          {
+            "path": "tests/example.test.ts",
+            "title": "adds",
+            "fullName": "math adds"
+          }
+        ]
+      },
+      "examples": [
+        [
+          {
+            "path": "tests/example.test.ts",
+            "title": "adds",
+            "fullName": "math adds"
+          }
+        ]
+      ]
+    },
+    "lowerCounts": {
+      "type": "array",
+      "description": "The test cases whose recorded path declares fewer tests at the tip than at the merge base.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "testCaseRef",
+          "path",
+          "mergeBaseCount",
+          "tipCount"
+        ],
+        "properties": {
+          "testCaseRef": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The testCaseRef of the testImplementations entry.",
+            "examples": [
+              "WI-0001-10000000#test-case/WI-0001-10000000_TC-A"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The recorded path.",
+            "examples": [
+              "tests/example.test.ts"
+            ]
+          },
+          "mergeBaseCount": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The tests declared in the file at the merge base.",
+            "examples": [
+              3
+            ]
+          },
+          "tipCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The tests declared in the file at the tip; 0 when the file is gone.",
+            "examples": [
+              2
+            ]
+          }
+        },
+        "examples": [
+          {
+            "testCaseRef": "WI-0001-10000000#test-case/WI-0001-10000000_TC-A",
+            "path": "tests/example.test.ts",
+            "mergeBaseCount": 3,
+            "tipCount": 2
+          }
+        ]
+      },
+      "examples": [
+        [
+          {
+            "testCaseRef": "WI-0001-10000000#test-case/WI-0001-10000000_TC-A",
+            "path": "tests/example.test.ts",
+            "mergeBaseCount": 3,
+            "tipCount": 2
+          }
+        ]
+      ]
+    },
+    "commands": {
+      "type": "array",
+      "description": "Every command the run executed, in order, with its exit code.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "command",
+          "exitCode"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The command line.",
+            "examples": [
+              "git -C /repo merge-base refs/heads/master abc"
+            ]
+          },
+          "exitCode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The exit code; null when the process was stopped at the time limit or could not start.",
+            "examples": [
+              0
+            ]
+          }
+        },
+        "examples": [
+          {
+            "command": "git -C /repo merge-base refs/heads/master abc",
+            "exitCode": 0
+          }
+        ]
+      },
+      "examples": [
+        [
+          {
+            "command": "git -C /repo merge-base refs/heads/master abc",
+            "exitCode": 0
+          }
+        ]
+      ]
+    }
+  },
+  "$defs": {
+    "TestCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "testCaseRef",
+        "path",
+        "selector",
+        "result",
+        "reason",
+        "mergeBaseCount",
+        "tipCount"
+      ],
+      "description": "The result of one recorded test.",
+      "properties": {
+        "testCaseRef": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The testCaseRef of the testImplementations entry.",
+          "examples": [
+            "WI-0001-10000000#test-case/WI-0001-10000000_TC-A"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The recorded path; null when the entry records none.",
+          "examples": [
+            "tests/example.test.ts"
+          ]
+        },
+        "selector": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The recorded selector; null when the entry records none.",
+          "examples": [
+            "adds"
+          ]
+        },
+        "result": {
+          "enum": [
+            "fails",
+            "passes-without-change",
+            "not-run"
+          ],
+          "description": "fails: the recorded test fails without the production change (the expected result); passes-without-change: it passes there; not-run: it was not run, and reason says why.",
+          "examples": [
+            "fails"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why a not-run test was not run; null for the other two results.",
+          "examples": [
+            "the selector \"nope\" selects no test in tests/example.test.ts"
+          ]
+        },
+        "mergeBaseCount": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "The tests declared in the recorded path at the merge base; null when the path is not a file there.",
+          "examples": [
+            2
+          ]
+        },
+        "tipCount": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "The tests declared in the recorded path at the tip; null when the path is not a file there.",
+          "examples": [
+            3
+          ]
+        }
+      },
+      "examples": [
+        {
+          "testCaseRef": "WI-0001-10000000#test-case/WI-0001-10000000_TC-A",
+          "path": "tests/example.test.ts",
+          "selector": "adds",
+          "result": "fails",
+          "reason": null,
+          "mergeBaseCount": 2,
+          "tipCount": 3
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "schema": "https://schemas.handschuh.dev/sdlc/cli-work-item-proof-check/v1",
+      "workItemId": "WI-0001",
+      "primaryBranch": "master",
+      "branch": "WI-0001-example",
+      "mergeBase": "0123456789abcdef0123456789abcdef01234567",
+      "tip": "89abcdef0123456789abcdef0123456789abcdef",
+      "testCases": [],
+      "summary": {
+        "fails": 0,
+        "passesWithoutChange": 0,
+        "notRun": 0
+      },
+      "removedTests": [],
+      "lowerCounts": [],
+      "commands": []
+    }
+  ]
+}
