@@ -3,6 +3,10 @@ title: Prove each adopted sdlc bundle from a clean installation, including upgra
 priority: medium
 authoredBy: sdlc-claude-entry (owner's roadmap of 2026-12-17)
 fromRepository: vector
+dependsOn:
+  - WI-0338
+  - WI-0340
+  - WI-0341
 ---
 
 
