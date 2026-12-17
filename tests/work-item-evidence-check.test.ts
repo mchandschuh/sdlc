@@ -223,6 +223,19 @@ const reviewNaming = (criteria: readonly string[], extra: ReviewSpec = {}): Revi
   evaluations: criteria.map((criterion, index) => ({ criterionRef: `#criterion/CRIT-${String(index + 1).padStart(3, '0')}`, summary: `Satisfied: ${criterion}.` })),
 });
 
+/** A review whose two evaluations reference review criteria that name the acceptance criteria in their `statement` and `purpose`. */
+const reviewNamingInCriteria = (criteria: readonly string[], extra: ReviewSpec = {}): ReviewSpec => ({
+  ...extra,
+  criteria: [
+    { id: 'CRIT-001', statement: `The command is correct for ${criteria[0]} and ${criteria[1]}.` },
+    { id: 'CRIT-002', statement: 'Plain statement.', purpose: `Verify the acceptance criterion ${criteria[2]}.` },
+  ],
+  evaluations: [
+    { criterionRef: '#criterion/CRIT-001', summary: 'Plain summary.' },
+    { criterionRef: '#criterion/CRIT-002', summary: 'Plain summary.' },
+  ],
+});
+
 async function writeFiles(root: string, files: Readonly<Record<string, string>>): Promise<void> {
   for (const [path, content] of Object.entries(files)) {
     await mkdir(dirname(join(root, path)), { recursive: true });
@@ -322,12 +335,16 @@ async function snapshot(root: string): Promise<Record<string, unknown>> {
 describe('WI-0319 sdlc work-item evidence-check', () => {
   // SDLC-TEST-CASE: WI-0319-10000000_TC-CLEAN-REPORT
   it('WI-0319-10000000_TC-CLEAN-REPORT exits 0 with no finding for complete, current evidence', async () => {
-    const root = await repository({
-      ...cleanTraceFiles(),
-      [taskPath(REVIEW, 'review')]: YAML.stringify(reviewTask(REVIEW, reviewNaming(CRITERIA, {
+    // The source (here the test file) is committed first and every record after it, so no record is stale.
+    const root = await initRepository();
+    const { 'tests/fixture.test.ts': testSource, ...records } = cleanTraceFiles();
+    await commit(root, { 'tests/fixture.test.ts': testSource!, 'src/feature.ts': 'export const feature = 1;\n' }, 'source');
+    await commit(root, {
+      ...records,
+      [taskPath(REVIEW, 'review')]: YAML.stringify(reviewTask(REVIEW, reviewNamingInCriteria(CRITERIA, {
         findings: [{ id: 'FIND-001', severity: 'advisory', status: 'resolved' }, { id: 'FIND-002', severity: 'informational', status: 'waived' }],
       }))),
-    });
+    }, 'records');
 
     const plain = await check(root);
     expect(plain.stderr).toBe('');
@@ -352,6 +369,7 @@ describe('WI-0319 sdlc work-item evidence-check', () => {
       }))),
     }, 'review');
     const before = await snapshot(root);
+    expect(before.status).toBe('');
 
     const plain = await check(root);
     const { run: jsonRun, report } = await checkJson(root);
