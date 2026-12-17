@@ -4,7 +4,7 @@ taskUid: WI-0202-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0202-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the land-plan command and the integrator's plan-integrate stage
 objective: Independently review the WI-0202 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -55,7 +55,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -125,4 +125,209 @@ task:
         ref: .docs/work-items/WI-0202/steps/WI-0202-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 4 review of branch tip cc4de1c3 (merge base master 94c6532d; the implementer rebased the branch onto it, so no conflict-stopped rebase is pending and master 261f51b8 merges cleanly: git merge-tree --write-tree master HEAD printed a tree). No high finding; accepted. FIND-004 and FIND-005 of round 3 are resolved by commit cc4de1c3 (the new strategy case WI-0202-10000000_TC-STARTS-VERIFICATION, listed in COV-001, COV-002, COV-003 and minimumRequiredTestCaseRefs, with its testImplementations entry and its marker in tests/claude-entry-dispatch.test.ts) and by 3fce88e7 (the definition names `STATE primary-gates-verify --primary <primary>`). The test runs the command on four temporary repositories and reads each fixture's event log: a landed plan logs exactly one primary-gates-verify start event whose commit is the report's mergeCommit (and the primary tip), and one end event with outcome passed; a landing whose dependents step adds a commit still logs one start event for the merge commit (so the call precedes the dependents commit); a held integrator lock (exit 2), a failed planning-paths check (exit 3) and a conflicting merge (exit 3, phase merge) log none. By reading the code, deleting the startPrimaryVerification call in landPlan fails the start-count assertions, and moving it after the dependents commit fails the commit assertion of the second run. landRun now returns only after every verification the command started has ended (landSettled compares start and end events, 120 s deadline), so no detached primary-gates-verify-run outlives a fixture in any landing test (FIND-005). Master's changes since the merge base (the runCommandLine export of the state script, tests/claude-entry-dispatch.test.ts helpers) do not compete with land-plan. WI-0273_REQ_007 and WI-0273_REQ_007_AC_001 (complete on master, in force per sdlc work-item amendments) are served by the command and now pinned by a WI-0202 test; no WI-0202 criterion lists the command's steps as a closed list, so no amendment is needed. The reviewer ran through STATE gate-run: yarn typecheck 0, yarn build 0 and yarn test --reporter=json 0 (1720 tests: 1719 passed, 1 pending, 0 failed; all fourteen WI-0202 tests, WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE, WI-0171-10000000_TC-INTEGRATOR-STEP and WI-0273-10000000_TC-INTEGRATOR-OFFLOAD passed); STATE validate 0; work-item validate 0; work-item trace valid with 76 rows, 0 gaps and 0 unresolved references. The diff master...HEAD changes eight paths, all inside the implementation task's ownedPaths or .docs/work-items/WI-0202/; the section of the integrator definition from '## Stage `integrate`' to the next level-two heading has the same md5 (f347ec2b13060ac8055eab85519aab8d) on HEAD and on master; the dispatcher, the dispatch script, hooks, src, schemas and SKILL.md are unchanged. Earlier rounds follow. Round 3 re-review of the rebased branch tip 77b5e3df (merge base master d7cbdeb9). One high finding, FIND-004: the decision is changes_requested, and because round 3 is the last round the item goes to the user. The integrator rebased the accepted branch (tip d2683546, merge base cb966c5a) onto d7cbdeb9 and the rebase stopped on conflicts in .claude/agents/sdlc-integrator.md, .claude/scripts/sdlc-orchestrator-state.mjs, tests/agent-definitions.test.ts and tests/claude-entry-dispatch.test.ts. Why master changed each file since cb966c5a: the integrator definition by WI-0273 (primary-gates-verify after every merge, WI-0273_REQ_007), WI-0274 and WI-0293 (the merge train, which also lands plans; its sentences survive in the merged definition) and WI-0286 (filing-target, in the draft-filing paragraph); the state script by WI-0273, WI-0228 (primary-gates within the gate-run turns), WI-0177 (gate-run signals), WI-0231 (pause and resume), WI-0213 (drop the kept re-review tip after a merge, stage integrate) and WI-0286; the two test files by WI-0286, WI-0283, WI-0267, WI-0254, WI-0231, WI-0213, WI-0145 and older work items. Competing demands: WI-0293, WI-0274, WI-0286, WI-0213, WI-0228, WI-0177 and WI-0231 do not compete with land-plan (the train lands plans under the same per-target integrator lock, so land-plan refuses with exit 2 while it runs; the others touch other commands or stages). WI-0273_REQ_007 and WI-0273_REQ_007_AC_001 (complete on master) do compete: the integrator definition must start `STATE primary-gates-verify` after the merge of stage plan-integrate. The rebase resolution moved that step into the command (startPrimaryVerification, called after the merge commit exists), and the one-line definition fix 77b5e3df keeps the sentence the pinned WI-0273 test needs; this serves WI-0273 in behavior, and the primary-gates-verify refactor keeps its output and its missing-branch error. But no WI-0202 requirement, criterion or test case names it, no test of the command observes it, and the WI-0273 definition test asserts only prose (its ordering assertion for plan-integrate is vacuous: the section no longer contains `git merge`). Removing the call fails no test. Everything else holds on 77b5e3df: the reviewer ran yarn typecheck 0, yarn build 0 and yarn test through STATE gate-run (1547 tests: 1546 passed, 1 pending, 0 failed; all thirteen WI-0202 tests, WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE, WI-0171-10000000_TC-INTEGRATOR-STEP and WI-0273-10000000_TC-INTEGRATOR-OFFLOAD passed), STATE validate 0, work-item validate 0, and work-item trace valid with 66 rows, 0 gaps and 0 unresolved references; the diff changes the same eight paths as before; the non-goals hold, and stage integrate is untouched apart from the shared sections the plan allows. Earlier rounds follow. Round 3 review of branch tip aba66f0b (merge base master cb966c5a). No high finding; accepted. Since the round 1 re-review of 5cdff535 the implementation, test and definition files did not change (git diff 5cdff535 HEAD lists only work-item.json and the three task records); the amendment commit a3d34fd4 and the implementer's record commit aba66f0b are the only additions. FIND-003 is resolved. The amendment of WI-0202_REQ_001_AC_001, WI-0202_REQ_004_AC_001, WI-0202_REQ_006_AC_001 and TC-UNCHANGED-AND-GATES was applied with one amendmentHistory entry each, naming WI-0171_REQ_003 and WI-0171_REQ_003_AC_001 in conflictRefs; WI-0171 is complete on master and prevails (sdlc work-item amendments lists the three histories). Each amended clause is proven by a passing test: TC-LAND-ACCEPTED asserts the tip is the merge commit for a plan without dependsOn, TC-RECORD-DEPENDENTS asserts the tip is the dependents commit whose only parent is mergeCommit, and the re-pinned WI-0171-10000000_TC-INTEGRATOR-STEP keeps its marker and title. The diff of tests/agent-definitions.test.ts changes existing expectations only in WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE (plan-integrate assertions) and WI-0171-10000000_TC-INTEGRATOR-STEP (step list); tests/claude-entry-dispatch.test.ts has no removed line. The section of .claude/agents/sdlc-integrator.md from '## Stage `integrate`' to the next level-two heading has the same md5 (8d629239bd4f57e32dae5d39698b4543) on HEAD and on cb966c5a, and master's integrator definition is unchanged since cb966c5a; sdlc-claude-entry.md, sdlc-dispatch-preview.mjs, hooks, src, schemas and SKILL.md are unchanged; the diff lists only the implementation task's ownedPaths and .docs/work-items/WI-0202/. The reviewer reran through STATE gate-run on aba66f0b: yarn typecheck 0, yarn build 0, yarn test --reporter=json 0 (1222 tests: 1221 passed, 1 pending, 0 failed; all thirteen WI-0202 tests, WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE and WI-0171-10000000_TC-INTEGRATOR-STEP passed); STATE validate 0; work-item validate 0; work-item trace 66 rows, 0 gaps, 0 unresolved. The branch is 76 commits behind master 527a7261 and does not merge cleanly: git merge-tree reports textual conflicts in tests/agent-definitions.test.ts (master added WI-0198 and WI-0119 tests; this branch appends its describe block at the same end of file) and tests/claude-entry-dispatch.test.ts (master added WI-0119-10000000_TC-ADAPTER-EQUALS-COMMAND; same append position). Master added no assertion that pins the old plan-integrate wording and master's integrator definition did not change, so the conflicts are not competing demands; the integrator rebases and, because the rebase will stop on those conflicts, records a re-review.Round 3 re-review of the rebased branch tip 77b5e3df (merge base master d7cbdeb9). One high finding, FIND-004: the decision is changes_requested, and because round 3 is the last round the item goes to the user. The integrator rebased the accepted branch (tip d2683546, merge base cb966c5a) onto d7cbdeb9 and the rebase stopped on conflicts in .claude/agents/sdlc-integrator.md, .claude/scripts/sdlc-orchestrator-state.mjs, tests/agent-definitions.test.ts and tests/claude-entry-dispatch.test.ts. Why master changed each file since cb966c5a: the integrator definition by WI-0273 (primary-gates-verify after every merge, WI-0273_REQ_007), WI-0274 and WI-0293 (the merge train, which also lands plans; its sentences survive in the merged definition) and WI-0286 (filing-target, in the draft-filing paragraph); the state script by WI-0273, WI-0228 (primary-gates within the gate-run turns), WI-0177 (gate-run signals), WI-0231 (pause and resume), WI-0213 (drop the kept re-review tip after a merge, stage integrate) and WI-0286; the two test files by WI-0286, WI-0283, WI-0267, WI-0254, WI-0231, WI-0213, WI-0145 and older work items. Competing demands: WI-0293, WI-0274, WI-0286, WI-0213, WI-0228, WI-0177 and WI-0231 do not compete with land-plan (the train lands plans under the same per-target integrator lock, so land-plan refuses with exit 2 while it runs; the others touch other commands or stages). WI-0273_REQ_007 and WI-0273_REQ_007_AC_001 (complete on master) do compete: the integrator definition must start `STATE primary-gates-verify` after the merge of stage plan-integrate. The rebase resolution moved that step into the command (startPrimaryVerification, called after the merge commit exists), and the one-line definition fix 77b5e3df keeps the sentence the pinned WI-0273 test needs; this serves WI-0273 in behavior, and the primary-gates-verify refactor keeps its output and its missing-branch error. But no WI-0202 requirement, criterion or test case names it, no test of the command observes it, and the WI-0273 definition test asserts only prose (its ordering assertion for plan-integrate is vacuous: the section no longer contains `git merge`). Removing the call fails no test. Everything else holds on 77b5e3df: the reviewer ran yarn typecheck 0, yarn build 0 and yarn test through STATE gate-run (1547 tests: 1546 passed, 1 pending, 0 failed; all thirteen WI-0202 tests, WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE, WI-0171-10000000_TC-INTEGRATOR-STEP and WI-0273-10000000_TC-INTEGRATOR-OFFLOAD passed), STATE validate 0, work-item validate 0, and work-item trace valid with 66 rows, 0 gaps and 0 unresolved references; the diff changes the same eight paths as before; the non-goals hold, and stage integrate is untouched apart from the shared sections the plan allows. Earlier rounds follow. Round 3 review of branch tip aba66f0b (merge base master cb966c5a). No high finding; accepted. Since the round 1 re-review of 5cdff535 the implementation, test and definition files did not change (git diff 5cdff535 HEAD lists only work-item.json and the three task records); the amendment commit a3d34fd4 and the implementer's record commit aba66f0b are the only additions. FIND-003 is resolved. The amendment of WI-0202_REQ_001_AC_001, WI-0202_REQ_004_AC_001, WI-0202_REQ_006_AC_001 and TC-UNCHANGED-AND-GATES was applied with one amendmentHistory entry each, naming WI-0171_REQ_003 and WI-0171_REQ_003_AC_001 in conflictRefs; WI-0171 is complete on master and prevails (sdlc work-item amendments lists the three histories). Each amended clause is proven by a passing test: TC-LAND-ACCEPTED asserts the tip is the merge commit for a plan without dependsOn, TC-RECORD-DEPENDENTS asserts the tip is the dependents commit whose only parent is mergeCommit, and the re-pinned WI-0171-10000000_TC-INTEGRATOR-STEP keeps its marker and title. The diff of tests/agent-definitions.test.ts changes existing expectations only in WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE (plan-integrate assertions) and WI-0171-10000000_TC-INTEGRATOR-STEP (step list); tests/claude-entry-dispatch.test.ts has no removed line. The section of .claude/agents/sdlc-integrator.md from '## Stage `integrate`' to the next level-two heading has the same md5 (8d629239bd4f57e32dae5d39698b4543) on HEAD and on cb966c5a, and master's integrator definition is unchanged since cb966c5a; sdlc-claude-entry.md, sdlc-dispatch-preview.mjs, hooks, src, schemas and SKILL.md are unchanged; the diff lists only the implementation task's ownedPaths and .docs/work-items/WI-0202/. The reviewer reran through STATE gate-run on aba66f0b: yarn typecheck 0, yarn build 0, yarn test --reporter=json 0 (1222 tests: 1221 passed, 1 pending, 0 failed; all thirteen WI-0202 tests, WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE and WI-0171-10000000_TC-INTEGRATOR-STEP passed); STATE validate 0; work-item validate 0; work-item trace 66 rows, 0 gaps, 0 unresolved. The branch is 76 commits behind master 527a7261 and does not merge cleanly: git merge-tree reports textual conflicts in tests/agent-definitions.test.ts (master added WI-0198 and WI-0119 tests; this branch appends its describe block at the same end of file) and tests/claude-entry-dispatch.test.ts (master added WI-0119-10000000_TC-ADAPTER-EQUALS-COMMAND; same append position). Master added no assertion that pins the old plan-integrate wording and master's integrator definition did not change, so the conflicts are not competing demands; the integrator rebases and, because the rebase will stop on those conflicts, records a re-review."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: "Satisfied. land-plan lands only what classifyRepository lists in plan-integrate with the given round and commit, uses a no-ff merge and the Overlaps, Declined findings and trailer paragraphs (configured trailer first, else --trailer, else exit 1 before anything is taken), and never rebases, pushes, tags or passes --no-verify. WI-0202_REQ_001_AC_001 as amended (tip is the merge commit, or the dependents commit whose only parent is the merge commit when the plan changes the map) holds: TC-LAND-ACCEPTED asserts parents [previous tip, planning tip] and the tip for a plan without dependsOn, TC-RECORD-DEPENDENTS the dependents case; both passed."
+      evidenceRefs: &id001
+      - WI-0202-20000000#result/implementation
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: Satisfied. acquireLock precedes the first check and releaseLock is in a finally that runs only when the lock was acquired, so exceptions release it and a refused command never removes the holder's lock. The main-checkout lock is only read. TC-LOCK-HELD compares a full snapshot (refs, HEAD, index, status, worktrees, item state, both lock owner records) before and after both refusals, and TC-LAND-ACCEPTED reads the owner record from inside the commit-msg hook.
+      evidenceRefs: *id001
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: Satisfied. Each pre-merge failure is one stderr line naming the check, exit 3 and a snapshot-identical repository (six variants over four checks, the main-checkout check in three forms). A conflict is aborted when MERGE_HEAD exists, leaving the snapshot as before (TC-MERGE-CONFLICT also asserts no MERGE_HEAD). After a landed merge the validation and every cleanup step run regardless; a failed validation and a locked worktree (git worktree lock) produce exit 3 with the merge kept, no force option anywhere, and the first failed step named.
+      evidenceRefs: *id001
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-004'
+      status: satisfied
+      summary: "Satisfied. The report has mergeCommit, overlaps, cleanup in step order with outcomes and Git errors, failure, validation and dependents, and every outcome except a usage error prints it. WI-0202_REQ_004_AC_001 as amended says mergeCommit is the tip unless the dependents step committed the map, in which case that commit is the tip and mergeCommit its only parent, which is what the code does and TC-RECORD-DEPENDENTS asserts."
+      evidenceRefs: *id001
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-005'
+      status: satisfied
+      summary: "Satisfied (round 4). Stage plan-integrate runs `STATE land-plan` as before, and its step 3 now names `STATE primary-gates-verify --primary <primary>` as what the command starts after the merge, so the definition, the command and WI-0273_REQ_007_AC_001 agree; TC-DEFINITION-RUNS-COMMAND, the WI-0076 test and the WI-0171 test pass. The assessment of the earlier rounds follows. Satisfied. Stage plan-integrate runs `STATE land-plan --work-item <ID> --round <Round> --commit <Commit> --trailer ...`, no longer contains the separate commands (the test asserts their absence), says in Exclusive lock that the stage neither takes nor releases the integrator lock, stops without a flag on exit 2 (rerunning for the main-checkout lock, as Common preconditions allow), and flags with the failure line on every other non-zero exit, with exactly one STATE flag in the stage. The WI-0076 test change replaces the single expectation that pinned the old text with two for the new wording; its marker and title are unchanged."
+      evidenceRefs: *id001
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-006'
+      status: satisfied
+      summary: "Satisfied (round 4). The start of primary-gates-verify after the merge now has the marked test case TC-STARTS-VERIFICATION (trace: 76 rows, 0 gaps, one marker per executable case); stage integrate is byte-identical to master, every changed path is owned, and typecheck, build, test and work-item validate pass. The assessment of the earlier rounds follows. Satisfied. The diff lists only the implementation task's ownedPaths and .docs/work-items/WI-0202/; stage integrate (section md5 8d629239...), the dispatcher, the dispatch script, the guard, hooks, SKILL.md, src and schemas are unchanged; every executable case has one marker (trace 66 rows, 0 gaps); the only existing expectations changed are the plan-integrate assertions of WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE and the plan-integrate step-list assertions of WI-0171-10000000_TC-INTEGRATOR-STEP, which WI-0202_REQ_006_AC_001 now names (marker and title kept); typecheck, build, test and work-item validate pass."
+      evidenceRefs: *id001
+      findingRefs: []
+    findings:
+    - id: WI-0202-30000000_FIND-001
+      severity: advisory
+      status: open
+      message: 'An unexpected exception inside the lock (for example no main checkout can be found for the repository) is thrown after the lock was taken, so the lock is released but the command prints no JSON report, although WI-0202_REQ_004_AC_001 says every outcome except a usage error prints one. Only an unreachable repository state triggers it, and the integrator would then flag the failure from the error line. Not pursued, after checking the throw sites between the lock and the report: planningOverlap and the Git helpers return error values that the command reports as a named check, and classifyRepository and mainCheckout fail only when the path is not a Git repository, which the dispatcher that started the integrator has already ruled out; the cost of the gap is a missing report on a state the integrator flags anyway.'
+      criterionRefs:
+      - '#criterion/CRIT-004'
+      affectedRefs:
+      - .claude/scripts/sdlc-orchestrator-state.mjs
+      evidenceRefs: *id001
+    - id: WI-0202-30000000_FIND-003
+      severity: required
+      status: resolved
+      message: >-
+        High (requirement criteria unmet as written; unresolved conflict with a complete work item). Conflicting
+        requirements: WI-0202_REQ_004_AC_001 ("After a successful run `mergeCommit` is the primary branch tip"),
+        WI-0202_REQ_001_AC_001 (the primary tip is the new merge commit) and WI-0202_REQ_006_AC_001 (every existing test
+        keeps its expected values apart from the plan-integrate assertions of WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE)
+        against WI-0171_REQ_003 and WI-0171_REQ_003_AC_001 (complete on master: in stage `plan-integrate`, after the merge
+        and a valid validation, the integrator runs `sdlc work-item update-dependents` and commits only
+        `.docs/work-item-dependents.json` when it changed, before the cleanup). WI-0171 is complete on the primary branch,
+        so its requirement prevails and WI-0202 amends its own wording to agree. The rework implemented WI-0171 inside the
+        command, which is right, but amended nothing: with a plan whose `dependsOn` names an existing work item (the common
+        case) the primary tip after a landing is the dependents commit and `mergeCommit` is its only parent, which makes
+        WI-0202_REQ_004_AC_001 false and WI-0202_REQ_001_AC_001 false for that plan; TC-RECORD-DEPENDENTS asserts
+        `mergeCommit` is not the tip. The rework also re-pins WI-0171-10000000_TC-INTEGRATOR-STEP in
+        tests/agent-definitions.test.ts, which WI-0202_REQ_006_AC_001 and the passCriteria of TC-UNCHANGED-AND-GATES do not
+        allow. The implementer recorded the first conflict in the implementation result and left the judgment to the
+        reviewer. Required fix, no code change: one `STATE amend-request --work-item WI-0202 --conflicts-with
+        WI-0171_REQ_003 --conflicts-with WI-0171_REQ_003_AC_001` with targets WI-0202_REQ_004_AC_001 (after a successful
+        run `mergeCommit` is the merge commit, and is the primary branch tip unless the dependents step committed the map,
+        in which case the tip is that commit and its only parent is `mergeCommit`), WI-0202_REQ_001_AC_001 (the same
+        qualification of the tip), WI-0202_REQ_006_AC_001 (and the re-pinned WI-0171-10000000_TC-INTEGRATOR-STEP, whose
+        marker and title stay) and the test case WI-0202-10000000_TC-UNCHANGED-AND-GATES (its expectedOutcome and
+        passCriteria, with the same exception). The amended criteria ask everything the request sentences ask (the report
+        names the merge commit, the overlaps and each cleanup step; the integrator runs the command), so the amendment is
+        approvable by the amendment review. Resolved in round 3: the amendment commit a3d34fd4 applied exactly this
+        wording, with amendmentHistory entries naming WI-0171_REQ_003 and WI-0171_REQ_003_AC_001 in conflictRefs.
+      criterionRefs:
+        - '#criterion/CRIT-004'
+        - '#criterion/CRIT-006'
+        - '#criterion/CRIT-001'
+      affectedRefs:
+        - .docs/work-items/WI-0202/work-item.json
+        - .docs/work-items/WI-0202/steps/WI-0202-10000000-test-strategy.yaml
+        - tests/agent-definitions.test.ts
+      evidenceRefs:
+        - WI-0202-20000000#result/implementation
+    - id: WI-0202-30000000_FIND-004
+      severity: required
+      status: resolved
+      message: >-
+        High (untested behavior that a requirement of a complete work item gives this command; missing trace).
+        WI-0273_REQ_007 and WI-0273_REQ_007_AC_001 (complete on master) require that stage `plan-integrate` of the
+        integrator definition starts `STATE primary-gates-verify --primary <primary>` once the merge commit is on the
+        primary branch, without waiting. WI-0202 moves that merge into `land-plan`, so the rebase resolution of fcb98ea7
+        made the command start the verification (startPrimaryVerification, called after the merge commit is verified)
+        and 77b5e3df rewrote the definition sentence to say the command does it. WI-0273 prevails, and the merged code
+        serves it, but WI-0202 records nothing about it: no requirement, acceptance criterion or test case of WI-0202
+        names primary-gates-verify (grep of work-item.json and the three task records), and no test of the command
+        observes it (grep of tests/claude-entry-dispatch.test.ts for primary-gates-verify finds nothing). The only
+        pinned check is WI-0273-10000000_TC-INTEGRATOR-OFFLOAD (tests/agent-definitions/WI-0273.test.ts), which asserts
+        definition prose; its ordering assertion for stage plan-integrate
+        (`planning.indexOf(VERIFY) > planning.indexOf('git merge')`) is vacuous now, because the section no longer
+        contains `git merge`, so indexOf is -1. Deleting the startPrimaryVerification call from landPlan fails no test,
+        and the background verification of the primary branch after every planning landing would stop silently, which is
+        what WI-0273_REQ_007 exists to prevent. The same kind of finding was FIND-003 in round 1 (WI-0171 folded into the
+        command) and was fixed with TC-RECORD-DEPENDENTS. Required fix: add to the WI-0202 test strategy one marked,
+        executable test case (with its coverage and its testImplementations entry) and a test, on a temporary
+        repository, showing that a landed plan logs one `primary-gates-verify` start event for the merge commit and that
+        a refusal (exit 2), a failed check and a conflicting merge log none, and that waits for the verification's end
+        before the fixture is removed (the detached process of every landing test otherwise outlives its fixture). Name
+        WI-0273_REQ_007_AC_001 as the criterion the case serves. If a criterion of WI-0202 enumerates the command's steps
+        closed-form, also send one `STATE amend-request --work-item WI-0202 --conflicts-with WI-0273_REQ_007
+        --conflicts-with WI-0273_REQ_007_AC_001` that states the command starts the verification of the new tip after the
+        merge (WI-0202_REQ_001_AC_001 names the validation, the cleanup and the planning state, not the verification);
+        otherwise the test case alone is enough.
+
+        Resolved in round 4: commit cc4de1c3 added the strategy case WI-0202-10000000_TC-STARTS-VERIFICATION (listed in COV-001, COV-002, COV-003 and the minimum required cases, with its testImplementations entry) and a marked test in tests/claude-entry-dispatch.test.ts that reads each fixture event log: one start event for the merge commit of a landed plan (also when the dependents step commits), one end event with outcome passed, and none for a held lock, a failed check or a conflicting merge. The definition names the command of the verification (3fce88e7). WI-0202 amends nothing: no criterion lists the command steps as a closed list.
+      criterionRefs:
+        - '#criterion/CRIT-005'
+        - '#criterion/CRIT-006'
+      affectedRefs:
+        - .claude/scripts/sdlc-orchestrator-state.mjs
+        - .docs/work-items/WI-0202/steps/WI-0202-10000000-test-strategy.yaml
+        - tests/claude-entry-dispatch.test.ts
+        - tests/agent-definitions/WI-0273.test.ts
+      evidenceRefs:
+        - WI-0202-20000000#result/implementation
+    - id: WI-0202-30000000_FIND-005
+      severity: advisory
+      status: resolved
+      message: >-
+        Not pursued, folded into FIND-004's fix. Every landing test of the command now starts a detached
+        `primary-gates-verify-run` in its temporary repository (HOME is temporary, so it runs no gate and passes), which
+        no test waits for and which may outlive the fixture. It writes only under the fixture's Git directory and a
+        temporary checkout of its own, which no assertion reads (the worktree assertions look for the planning branch
+        name), so it is not a nondeterministic assertion today, but the test of FIND-004 should wait for it.
+
+        Resolved in round 4: landRun returns only after every verification the command started has ended (landSettled), so no detached primary-gates-verify-run outlives its fixture.
+      criterionRefs:
+        - '#criterion/CRIT-006'
+      affectedRefs:
+        - tests/claude-entry-dispatch.test.ts
+      evidenceRefs:
+        - WI-0202-20000000#result/implementation
+    - id: WI-0202-30000000_FIND-002
+      severity: informational
+      status: open
+      message: The tests run the validation step through <checkout>/bin/cli.js, which needs a built CLI, so yarn test depends on a prior yarn build as tests/git-hooks.test.ts and others already do. A planning branch with no worktree fails the check planning-worktree, as the stage's old step 1 did. The implementer recorded both as limitations. Not pursued, because the build dependency has precedent in this suite and the missing-worktree refusal keeps the previous behaviour of the stage, so neither adds value worth a work item.
+      criterionRefs:
+      - '#criterion/CRIT-006'
+      affectedRefs: []
+      evidenceRefs: *id001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0202-20000000#result/implementation
+      claim: The diff master...HEAD changes six paths, all owned or inside .docs/work-items/WI-0202/, and leaves stage integrate, the dispatcher, the dispatch script, hooks, src, schemas and SKILL.md unchanged.
+      tier: inspection
+      source: agent
+    - id: EVID-002
+      kind: test
+      ref: .claude/.scratch/WI-0202/reviewer-r3-test-results.json
+      claim: 'The reviewer ran yarn test through STATE gate-run on aba66f0b (round 3): 1222 tests, 1221 passed, 1 pending, 0 failed, including all thirteen WI-0202 tests, WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE and WI-0171-10000000_TC-INTEGRATOR-STEP.'
+      tier: integration
+      source: host
+    - id: EVID-003
+      kind: command
+      ref: WI-0202-20000000#result/implementation
+      claim: 'yarn typecheck, yarn build (reviewer-r3-typecheck.txt, reviewer-r3-build.txt), STATE validate --work-item WI-0202 and work-item validate (reviewer-r3-wivalidate.json) exit 0 when run by the reviewer on aba66f0b; work-item trace (reviewer-r3-trace.json) reports 66 rows, 0 gaps, 0 unresolved references; this sdlc build registers no work-item merge-check command.'
+      tier: integration
+      source: host
+    - id: EVID-004
+      kind: test
+      ref: .claude/.scratch/WI-0202/reviewer-test-1.json
+      claim: 'Round 3 re-review: the reviewer ran yarn typecheck, yarn build and yarn test through STATE gate-run on 77b5e3df (merge base master d7cbdeb9): 1547 tests, 1546 passed, 1 pending, 0 failed, including all thirteen WI-0202 tests, WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE, WI-0171-10000000_TC-INTEGRATOR-STEP and WI-0273-10000000_TC-INTEGRATOR-OFFLOAD; STATE validate 0; work-item validate 0 (reviewer-wivalidate.json); work-item trace valid, 66 rows, 0 gaps, 0 unresolved (reviewer-trace.json).'
+      tier: integration
+      source: host
+    - id: EVID-005
+      kind: test
+      ref: .claude/.scratch/WI-0202/reviewer-r4-test-results.json
+      claim: 'Round 4: the reviewer ran yarn test through STATE gate-run on cc4de1c3: 1720 tests, 1719 passed, 1 pending, 0 failed, including all fourteen WI-0202 tests (TC-STARTS-VERIFICATION passed), WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE, WI-0171-10000000_TC-INTEGRATOR-STEP and WI-0273-10000000_TC-INTEGRATOR-OFFLOAD.'
+      tier: integration
+      source: host
+    - id: EVID-006
+      kind: command
+      ref: .claude/.scratch/WI-0202/reviewer-r4-trace.json
+      claim: 'Round 4: yarn typecheck (reviewer-r4-typecheck.txt) and yarn build (reviewer-r4-build.txt) exit 0 through STATE gate-run; STATE validate (reviewer-r4-statevalidate.txt) and work-item validate (reviewer-r4-wivalidate.json) exit 0; work-item trace valid, 76 rows, 0 gaps, 0 unresolved references; this sdlc build registers no work-item merge-check command (the CLI answers Unknown arguments: work-item merge-check).'
+      tier: integration
+      source: host
+    limitations:
+    - 'The gates ran on aba66f0b, whose merge base is cb966c5a, not on master 527a7261, which is 76 commits ahead. git merge-tree --write-tree master HEAD reports textual conflicts in tests/agent-definitions.test.ts (master added WI-0198 and WI-0119 tests) and tests/claude-entry-dispatch.test.ts (master added WI-0119-10000000_TC-ADAPTER-EQUALS-COMMAND), where both sides append at the end of the file; the state script merges automatically (master changed it for WI-0177, WI-0228, WI-0174 and WI-0119) and master did not change the integrator definition. The integrator rebases, reruns every gate, and records a re-review because the rebase stops on those conflicts.'
+    - The reviewer reasoned about the fail-without-change proof of TC-RECORD-DEPENDENTS, TC-DEPENDENTS-FAILS and TC-TARGET-LOCK from the implementation record and the assertions of the tests, and did not rerun them against a mutated script; the implementer's recorded fail-before runs show the new tests failing against master's script and definition.
+    - The reviewer reasoned about, and did not run, mutations of the command (for example removing the strategy-review check or the no-ff option).
+    - The tests use a commit-msg hook of the fixture as proof that Git ran hooks for the merge; they do not run the repository's own hooks, a push, or an integrator agent, and the main-checkout lock is checked, not taken, so a request filing between the check and the merge is not excluded, as before.
+    - No sdlc work-item merge-check command exists in this build, so no merge-check result is recorded.
+    - 'Re-review of 77b5e3df: the reviewer did not run a mutation that deletes the startPrimaryVerification call; it established by grep that no test mentions primary-gates-verify in tests/claude-entry-dispatch.test.ts and by reading that the only WI-0273 check of the stage is prose, with a vacuous ordering assertion. The reviewer did not run the detached verification of a landing test to its end.'
+    - 'Re-review of 77b5e3df: no sdlc work-item merge-check command is registered in this build (the CLI answers Unknown arguments: work-item merge-check), so no merge-check result is recorded.'
+    - 'Round 4: the reviewer reasoned about, and did not run, a mutation that deletes or moves the startPrimaryVerification call in landPlan; the start-count and commit assertions of TC-STARTS-VERIFICATION fail in both cases by reading. The fixture repositories have no configured gate, so the verification passes without running one: the case proves that the command starts it, not what it checks, which the WI-0273 tests cover. The gates ran on cc4de1c3 (merge base 94c6532d), not on master 261f51b8; git merge-tree reports no conflict with master, and the integrator reruns every gate after its rebase.'
+    nonClaims:
+    - This decision does not approve deployment, remote publication, or production readiness.
+    - This decision does not mutate the implementation task lifecycle beyond the status changes of this commit.
+    executionReceipt:
+      executionId: WI-0202-30000000_EXEC-REVIEW-001
+      status: succeeded

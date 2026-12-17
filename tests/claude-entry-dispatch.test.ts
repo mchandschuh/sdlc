@@ -8610,3 +8610,576 @@ describe('sdlc-claude-entry edit drafts in the approval queue (WI-0243)', () => 
     expect((await validateAgainstSchema(schemaPath, malformed)).length, 'a workItem that is not WI- and one or more digits is rejected').toBeGreaterThan(0);
   }, WAITING_TIMEOUT);
 });
+
+// WI-0202: `land-plan` lands an accepted or declined plan in one run under the integrator lock. Every case runs the
+// state script of this checkout (and its built CLI, for the validation after the merge) on a temporary repository
+// (FIX-LAND-PLAN) with a temporary HOME, no SDLC_CONFIG, and Git isolated from the user's configuration.
+
+const LAND_TIMEOUT = 180_000;
+const LAND_ITEM = 'WI-0001';
+const LAND_BRANCH = `${LAND_ITEM}-planning`;
+const LAND_TRAILER = 'Co-Authored-By: Landing Tests <landing-tests@example.invalid>';
+const LAND_OWNED = 'src/landed.ts';
+
+/** A work-item/v4 record that the CLI validates; its stepsPath names no directory, so the loose task file is not validated. */
+function landRecord(dependsOn: readonly string[] = []): string {
+  const record = {
+    schema: 'https://schemas.handschuh.dev/sdlc/work-item/v4',
+    workItemId: LAND_ITEM,
+    status: 'planned',
+    ...(dependsOn.length > 0 ? { dependsOn } : {}),
+    title: 'land fixture',
+    objective: 'Land the plan.',
+    repository: { root: '/repository', authority: 'local' },
+    context: { mergeTarget: { branch: 'master' }, branch: { name: `${LAND_ITEM}-land-fixture`, created: false, rationale: 'Isolates the change.' } },
+    request: { source: 'conversation', text: 'request', sha256: '0'.repeat(64) },
+    scope: [{ name: 'scope', description: 'The change.', reason: 'The request.' }],
+    nonGoals: [],
+    requirements: {
+      items: [{
+        id: `${LAND_ITEM}_REQ_001`, name: 'requirement', description: 'A requirement.', reason: 'The request.',
+        acceptanceCriteria: [{ id: `${LAND_ITEM}_REQ_001_AC_001`, description: 'A criterion.' }],
+      }],
+    },
+    stepsPath: `${ITEMS}/${LAND_ITEM}/plan-steps/`,
+    versionSuggestion: { impact: 'minor', rationale: 'A change.', disclaimer: 'Inferred.' },
+  };
+  return `${JSON.stringify(record, null, 2)}\n`;
+}
+
+interface LandOptions {
+  /** `revise` leaves the round returning revise; the default accepts the newest planning commit. */
+  readonly verdict?: 'accept' | 'revise';
+  /** The planning record the CLI reports invalid (the bare record of planningFixture()). */
+  readonly invalidRecord?: boolean;
+  /** A plan merged on the primary branch after the planning branch was cut, owning a path the plan owns. */
+  readonly overlap?: boolean;
+  /** A configured commitTrailer. */
+  readonly trailer?: string;
+  /** A planning commit that also changes a path outside the work item's directory. */
+  readonly outside?: boolean;
+  /** A file under the work item's directory, added on the planning branch and, differently, on the primary branch. */
+  readonly conflict?: boolean;
+  /** A planning commit made after the round, which the round does not name. */
+  readonly newer?: boolean;
+  /**
+   * The plan depends on WI-0010, which is on the primary branch, so the reverse dependency map changes after the merge:
+   * `changes` lets the dependents commit succeed, `fails` makes the repository's commit-msg hook refuse it.
+   */
+  readonly dependents?: 'changes' | 'fails';
+}
+
+interface LandFixture {
+  readonly root: string;
+  readonly worktree: string;
+  readonly home: string;
+  /** The newest planning commit the round names. */
+  readonly commit: string;
+  /** The planning commit before it. */
+  readonly earlier: string;
+}
+
+/** FIX-LAND-PLAN: the planning fixture with a linked planning worktree, a commit-msg hook and a local Git identity. */
+async function landFixture(options: LandOptions = {}): Promise<LandFixture> {
+  const { root, commit: earlier } = await planningFixture();
+  await git(root, ['config', 'user.name', 'land tests']);
+  await git(root, ['config', 'user.email', 'land-tests@example.invalid']);
+  await write(root, '.git/sdlc-orchestrator/config.json', `${JSON.stringify({ ...ROUND_LIMITS, commitTrailer: options.trailer ?? '' }, null, 2)}\n`);
+  const worktree = `${root}-${LAND_BRANCH}`;
+  temporaryDirectories.push(worktree);
+  // The primary branch already has the reverse dependency map of its work items, as the repository does, and the planning branch
+  // has that commit, so the map does not change when the plan has no dependency and a fast-forward stays possible.
+  if (options.dependents !== undefined) {
+    await write(root, `${ITEMS}/WI-0010/work-item.json`, workItem('WI-0010', 'planned'));
+    await commitAll(root, 'WI-0010 planned');
+  }
+  await execFileAsync('node', [join(scripts, '..', '..', 'bin', 'cli.js'), 'work-item', 'update-dependents'], { cwd: root, env: gitEnvironment });
+  await commitAll(root, 'the reverse dependency map');
+  await git(root, ['worktree', 'add', '--quiet', worktree, LAND_BRANCH]);
+  await git(worktree, ['merge', '--quiet', '--no-edit', 'master']);
+  if (options.invalidRecord !== true) await write(worktree, `${ITEMS}/${LAND_ITEM}/work-item.json`, landRecord(options.dependents === undefined ? [] : ['WI-0010']));
+  await write(worktree, `${ITEMS}/${LAND_ITEM}/steps/${LAND_ITEM}-20000000-implementation.yaml`, ownedTask(LAND_ITEM, 'planned', [LAND_OWNED]));
+  if (options.outside === true) await write(worktree, 'src/outside.ts', 'export const outside = true;\n');
+  if (options.conflict === true) await write(worktree, `${ITEMS}/${LAND_ITEM}/notes.md`, 'planning notes\n');
+  await commitAll(worktree, `${LAND_ITEM}: docs(planning): plan for landing`);
+  const commit = await git(worktree, ['rev-parse', 'HEAD']);
+  const findings = { workItemId: LAND_ITEM, round: 1, commit, verdict: options.verdict ?? 'accept', findings: [{ id: 'SR-1', severity: 'required' }] };
+  await write(worktree, `${ITEMS}/${LAND_ITEM}/strategy-review/round-1.json`, `${JSON.stringify(findings)}\n`);
+  await commitAll(worktree, `${LAND_ITEM}: docs(planning): strategy review round 1`);
+  if (options.newer === true) {
+    await write(worktree, `${ITEMS}/${LAND_ITEM}/steps/${LAND_ITEM}-20000000-implementation.yaml`, ownedTask(LAND_ITEM, 'active', [LAND_OWNED]));
+    await commitAll(worktree, `${LAND_ITEM}: docs(planning): plan revised after the round`);
+  }
+  if (options.overlap === true) {
+    await write(root, `${ITEMS}/WI-0010/work-item.json`, workItem('WI-0010', 'planned'));
+    await write(root, `${ITEMS}/WI-0010/steps/WI-0010-20000000-implementation.yaml`, ownedTask('WI-0010', 'planned', [LAND_OWNED]));
+    await commitAll(root, 'WI-0010 planned, owning a path of the plan');
+  }
+  if (options.conflict === true) {
+    await write(root, `${ITEMS}/${LAND_ITEM}/notes.md`, 'primary notes\n');
+    await commitAll(root, 'notes on the primary branch');
+  }
+  // The hook records that Git ran it for the merge and the owner record of the integrator lock it saw.
+  const hook = [
+    '#!/bin/sh',
+    'common="$(cd "$(git rev-parse --git-common-dir)" && pwd)"',
+    'mkdir -p "$common/hook-record"',
+    'echo ran > "$common/hook-record/ran"',
+    'if [ -f "$common/sdlc-integrator.lock/owner.json" ]; then cp "$common/sdlc-integrator.lock/owner.json" "$common/hook-record/owner.json"; fi',
+    ...(options.dependents === 'fails' ? ['if grep -q "record dependents" "$1"; then echo "the dependents commit is refused" >&2; exit 1; fi'] : []),
+    '',
+  ].join('\n');
+  await write(root, '.git/hooks/commit-msg', hook);
+  await chmod(join(root, '.git', 'hooks', 'commit-msg'), 0o755);
+  const home = await mkdtemp(join(tmpdir(), 'sdlc-land-home-'));
+  temporaryDirectories.push(home);
+  return { root, worktree, home, commit, earlier };
+}
+
+/** Runs the state script for the fixture with a temporary HOME and without the caller's SDLC_CONFIG. */
+async function landRun(fixture: LandFixture, args: readonly string[]): Promise<StateResult> {
+  const environment: NodeJS.ProcessEnv = { ...gitEnvironment, HOME: fixture.home };
+  delete environment.SDLC_CONFIG;
+  let run: StateResult;
+  try {
+    const { stdout, stderr } = await execFileAsync('node', [join(scripts, 'sdlc-orchestrator-state.mjs'), ...args, '--repository', fixture.root], { encoding: 'utf8', env: environment, maxBuffer: 16 * 1024 * 1024 });
+    run = { status: 0, stdout, stderr };
+  } catch (error) {
+    const failed = error as { code?: number; stdout?: string; stderr?: string };
+    run = { status: typeof failed.code === 'number' ? failed.code : 1, stdout: failed.stdout ?? '', stderr: failed.stderr ?? '' };
+  }
+  return landSettled(fixture, run);
+}
+
+/** The `primary-gates-verify` events of the fixture's event log with `phase`, in order. */
+async function landVerificationEvents(root: string, phase: 'start' | 'end'): Promise<Array<Record<string, unknown>>> {
+  const log = join(root, '.git', 'sdlc-orchestrator', 'events.jsonl');
+  if (!existsSync(log)) return [];
+  return (await readFile(log, 'utf8')).split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter((event) => event.type === 'primary-gates-verify' && event.phase === phase);
+}
+
+/**
+ * Returns `run` once every verification of the primary branch that the command started (a detached process) has ended, so
+ * that none outlives the fixture the test removes afterwards.
+ */
+async function landSettled(fixture: LandFixture, run: StateResult): Promise<StateResult> {
+  const deadline = Date.now() + 120_000;
+  while ((await landVerificationEvents(fixture.root, 'end')).length < (await landVerificationEvents(fixture.root, 'start')).length) {
+    if (Date.now() > deadline) throw new Error('timed out waiting for the verification of the primary branch to end');
+    await new Promise((resolveSleep) => setTimeout(resolveSleep, 25));
+  }
+  return run;
+}
+
+function landArguments(fixture: LandFixture, extra: readonly string[] = [], round = 1, commit = fixture.commit): string[] {
+  return ['land-plan', '--work-item', LAND_ITEM, '--round', String(round), '--commit', commit, ...extra];
+}
+
+interface LandReport {
+  readonly workItemId: string;
+  readonly mergeCommit: string | null;
+  readonly overlaps: ReadonlyArray<{ readonly workItemId: string; readonly paths: readonly string[] }>;
+  readonly cleanup: ReadonlyArray<{ readonly step: string; readonly outcome: string; readonly error?: string }>;
+  readonly validation: { readonly outcome: string; readonly findings: readonly string[] } | null;
+  readonly dependents: { readonly outcome: string; readonly changed: boolean; readonly commit: string | null; readonly error?: string } | null;
+  readonly refusal: { readonly lock: string; readonly holder: { readonly owner?: string } } | null;
+  readonly failure: { readonly phase: string; readonly name: string; readonly message: string } | null;
+}
+
+function landReport(run: StateResult): LandReport {
+  return JSON.parse(run.stdout) as LandReport;
+}
+
+/** Every ref, the main checkout's HEAD, index and status, the planning worktree, the item's state and the locks. */
+async function landSnapshot(fixture: LandFixture): Promise<Record<string, string | null>> {
+  const read = async (path: string): Promise<string | null> => (existsSync(path) ? readFile(path, 'utf8') : null);
+  const common = join(fixture.root, '.git');
+  return {
+    refs: await git(fixture.root, ['for-each-ref', '--format=%(refname) %(objectname)']),
+    head: await git(fixture.root, ['rev-parse', 'HEAD']),
+    branch: await git(fixture.root, ['branch', '--show-current']),
+    index: await git(fixture.root, ['ls-files', '--stage']),
+    status: await git(fixture.root, ['status', '--porcelain', '--untracked-files=all']),
+    worktrees: await git(fixture.root, ['worktree', 'list', '--porcelain']),
+    worktreeStatus: existsSync(fixture.worktree) ? await git(fixture.worktree, ['status', '--porcelain', '--untracked-files=all']) : null,
+    state: await read(join(common, 'sdlc-orchestrator', 'items', `${LAND_ITEM}.json`)),
+    integratorLock: await read(join(common, 'sdlc-integrator.lock', 'owner.json')),
+    mainCheckoutLock: await read(join(common, 'sdlc-main-checkout.lock', 'owner.json')),
+  };
+}
+
+async function landClassified(root: string): Promise<{ readonly stage: string; readonly round?: number; readonly commit?: string } | undefined> {
+  const { classifyRepository } = await preview();
+  const items = classifyRepository(root).items as ReadonlyArray<{ readonly workItemId: string; readonly stage: string; readonly round?: number; readonly commit?: string }>;
+  return items.find((item) => item.workItemId === LAND_ITEM);
+}
+
+/** The paragraphs of the message of the commit `revision`. */
+async function landParagraphs(root: string, revision: string): Promise<string[]> {
+  return (await git(root, ['log', '-1', '--format=%B', revision])).split(/\n\s*\n/u).map((paragraph) => paragraph.trim());
+}
+
+/** The commit's parents, first parent first. */
+async function landParents(root: string, revision: string): Promise<string[]> {
+  return (await git(root, ['rev-list', '--parents', '-n', '1', revision])).split(' ').slice(1);
+}
+
+function oneLineOf(run: StateResult): string {
+  const lines = run.stderr.trimEnd().split('\n');
+  expect(lines, run.stderr).toHaveLength(1);
+  return lines[0] ?? '';
+}
+
+describe('WI-0202 land-plan', () => {
+  // SDLC-TEST-CASE: WI-0202-10000000_TC-LAND-ACCEPTED
+  it('WI-0202-10000000_TC-LAND-ACCEPTED lands an accepted plan with an overlap as a no-ff merge with the prescribed message, under the integrator lock, and cleans up', async () => {
+    const fixture = await landFixture({ overlap: true });
+    const { root } = fixture;
+    expect((await state(root, ['planning', '--work-item', LAND_ITEM, '--status', 'drafting', '--tier', 'routine'])).status).toBe(0);
+    expect(await landClassified(root)).toMatchObject({ stage: 'plan-integrate', round: 1, commit: fixture.commit });
+    const previous = await git(root, ['rev-parse', 'master']);
+    const planning = await git(root, ['rev-parse', LAND_BRANCH]);
+
+    const run = await landRun(fixture, landArguments(fixture, ['--trailer', LAND_TRAILER]));
+    expect(run.status, run.stdout + run.stderr).toBe(0);
+    expect(run.stderr).toBe('');
+    const tip = await git(root, ['rev-parse', 'master']);
+    expect(await landParents(root, tip), 'a merge of the previous tip and the planning tip').toEqual([previous, planning]);
+    const paragraphs = await landParagraphs(root, tip);
+    expect(paragraphs).toHaveLength(3);
+    expect(paragraphs[0]).toBe(`Merge branch '${LAND_BRANCH}'`);
+    expect(paragraphs[1]).toMatch(/^Overlaps:/u);
+    expect(paragraphs[1]).toContain('WI-0010');
+    expect(paragraphs[1]).toContain(LAND_OWNED);
+    expect(paragraphs[2]).toBe(LAND_TRAILER);
+    expect(paragraphs.some((paragraph) => paragraph.startsWith('Declined findings:'))).toBe(false);
+
+    const report = landReport(run);
+    expect(report).toMatchObject({ workItemId: LAND_ITEM, mergeCommit: tip, failure: null, refusal: null, validation: { outcome: 'succeeded' } });
+    expect(report.dependents, 'the map did not change, so nothing was committed').toEqual({ outcome: 'succeeded', changed: false, commit: null });
+    expect(report.overlaps).toEqual([{ workItemId: 'WI-0010', paths: [LAND_OWNED] }]);
+    expect(report.cleanup.map((entry) => [entry.step, entry.outcome])).toEqual([
+      ['worktree-remove', 'succeeded'], ['branch-delete', 'succeeded'], ['worktree-prune', 'succeeded'], ['confirm', 'succeeded'], ['clear-planning-state', 'succeeded'],
+    ]);
+    expect(await git(root, ['branch', '--list', LAND_BRANCH])).toBe('');
+    expect(await git(root, ['worktree', 'list', '--porcelain'])).not.toContain(LAND_BRANCH);
+    expect(existsSync(fixture.worktree)).toBe(false);
+    const itemState = join(root, '.git', 'sdlc-orchestrator', 'items', `${LAND_ITEM}.json`);
+    expect(existsSync(itemState) ? (JSON.parse(await readFile(itemState, 'utf8')) as Record<string, unknown>).planning : undefined).toBeUndefined();
+
+    // The repository's commit-msg hook ran for the merge, so the merge did not bypass hooks, while the lock was held.
+    const record = join(root, '.git', 'hook-record');
+    expect(existsSync(join(record, 'ran')), 'the hook ran').toBe(true);
+    expect(JSON.parse(await readFile(join(record, 'owner.json'), 'utf8'))).toMatchObject({ owner: 'sdlc-integrator', workItemId: LAND_ITEM });
+    expect(existsSync(join(root, '.git', 'sdlc-integrator.lock')), 'the lock is free afterwards').toBe(false);
+    expect(await git(root, ['tag', '--list'])).toBe('');
+  }, LAND_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0202-10000000_TC-LAND-DECLINED
+  it('WI-0202-10000000_TC-LAND-DECLINED lands a declined round with a Declined findings paragraph and two parents although a fast-forward is possible, and uses the configured trailer', async () => {
+    const configured = 'Configured-Trailer: from the configuration';
+    const fixture = await landFixture({ verdict: 'revise', trailer: configured });
+    const { root } = fixture;
+    const reason = 'The findings ask for edge cases the request does not mention';
+    expect((await state(root, ['planning', '--work-item', LAND_ITEM, '--status', 'findings-declined', '--round', '1', '--reason', reason])).status).toBe(0);
+    expect(await landClassified(root)).toMatchObject({ stage: 'plan-integrate', round: 1, commit: fixture.commit });
+    const previous = await git(root, ['rev-parse', 'master']);
+    const planning = await git(root, ['rev-parse', LAND_BRANCH]);
+
+    const run = await landRun(fixture, landArguments(fixture, ['--trailer', 'Argument-Trailer: from the option']));
+    expect(run.status, run.stdout + run.stderr).toBe(0);
+    const tip = await git(root, ['rev-parse', 'master']);
+    expect(await landParents(root, tip), 'two parents although master has not moved').toEqual([previous, planning]);
+    const paragraphs = await landParagraphs(root, tip);
+    expect(paragraphs[0]).toBe(`Merge branch '${LAND_BRANCH}'`);
+    const declined = paragraphs.filter((paragraph) => paragraph.startsWith('Declined findings:'));
+    expect(declined).toHaveLength(1);
+    expect(declined[0]?.toLowerCase()).toContain('round 1');
+    expect(declined[0]).toContain(reason);
+    expect(paragraphs.some((paragraph) => paragraph.startsWith('Overlaps:'))).toBe(false);
+    expect(paragraphs.at(-1)).toBe(configured);
+    expect(paragraphs.join('\n')).not.toContain('Argument-Trailer');
+    expect(landReport(run)).toMatchObject({ mergeCommit: tip, overlaps: [], failure: null });
+  }, LAND_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0202-10000000_TC-NO-TRAILER
+  it('WI-0202-10000000_TC-NO-TRAILER refuses with exit 1 and changes nothing when neither a configured trailer nor --trailer is given', async () => {
+    const fixture = await landFixture();
+    const before = await landSnapshot(fixture);
+    const run = await landRun(fixture, landArguments(fixture));
+    expect(run.status).toBe(1);
+    expect(oneLineOf(run)).toMatch(/trailer/u);
+    expect(await landSnapshot(fixture), 'nothing changed').toEqual(before);
+    expect(existsSync(join(fixture.root, '.git', 'sdlc-integrator.lock')), 'the lock is free').toBe(false);
+  }, LAND_TIMEOUT);
+
+
+  /** The command refused before the merge: exit 3, one line naming the check, no merge, nothing changed. */
+  async function expectCheckFailed(fixture: LandFixture, args: readonly string[], check: string, before: Record<string, string | null>): Promise<void> {
+    const run = await landRun(fixture, args);
+    expect(run.status, run.stdout + run.stderr).toBe(3);
+    expect(oneLineOf(run), `the line names ${check}`).toContain(` check ${check}:`);
+    const report = landReport(run);
+    expect(report.mergeCommit).toBeNull();
+    expect(report.cleanup).toEqual([]);
+    expect(report.failure).toMatchObject({ phase: 'check', name: check });
+    expect(await landSnapshot(fixture), 'nothing changed').toEqual(before);
+    expect(existsSync(join(fixture.root, '.git', 'sdlc-integrator.lock')), 'the lock is free').toBe(false);
+  }
+
+  // SDLC-TEST-CASE: WI-0202-10000000_TC-REFUSE-UNACCEPTED
+  it('WI-0202-10000000_TC-REFUSE-UNACCEPTED refuses a plan without an accepting round for its newest planning commit or a recorded decline, exactly where the classification does not list it', async () => {
+    const variants: ReadonlyArray<{ readonly name: string; readonly options: LandOptions; readonly prepare?: (fixture: LandFixture) => Promise<void>; readonly commit?: (fixture: LandFixture) => string }> = [
+      { name: 'revise without a decline', options: { verdict: 'revise' } },
+      {
+        name: 'revise with a decline for another round', options: { verdict: 'revise' },
+        prepare: async (fixture) => { expect((await state(fixture.root, ['planning', '--work-item', LAND_ITEM, '--status', 'findings-declined', '--round', '2', '--reason', 'declined another round'])).status).toBe(0); },
+      },
+      { name: 'a commit before the newest planning commit', options: {}, commit: (fixture) => fixture.earlier },
+      { name: 'a planning commit newer than the round names', options: { newer: true } },
+    ];
+    for (const variant of variants) {
+      const fixture = await landFixture(variant.options);
+      await variant.prepare?.(fixture);
+      const commit = variant.commit?.(fixture) ?? fixture.commit;
+      const listed = await landClassified(fixture.root);
+      expect(listed?.stage === 'plan-integrate' && listed.round === 1 && listed.commit === commit, `${variant.name}: the classification does not list this round and commit`).toBe(false);
+      await expectCheckFailed(fixture, landArguments(fixture, ['--trailer', LAND_TRAILER], 1, commit), 'strategy-review', await landSnapshot(fixture));
+    }
+  }, LAND_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0202-10000000_TC-REFUSE-PRECONDITIONS
+  it('WI-0202-10000000_TC-REFUSE-PRECONDITIONS refuses every other failed check before the merge with one line and nothing changed', async () => {
+    const variants: ReadonlyArray<{ readonly check: string; readonly options: LandOptions; readonly introduce?: (fixture: LandFixture) => Promise<void> }> = [
+      {
+        check: 'request-only', options: {},
+        introduce: async ({ root }) => { await write(root, `${ITEMS}/${LAND_ITEM}/work-item.json`, workItem(LAND_ITEM, 'planned')); await commitAll(root, 'a record on the primary branch'); },
+      },
+      { check: 'planning-worktree', options: {}, introduce: async ({ worktree }) => { await write(worktree, 'uncommitted.txt', 'not committed\n'); } },
+      { check: 'planning-paths', options: { outside: true } },
+      { check: 'main-checkout', options: {}, introduce: async ({ root }) => { await write(root, `${ITEMS}/WI-0002/work-item.json`, 'modified\n'); } },
+      {
+        check: 'main-checkout', options: {},
+        introduce: async ({ root }) => { await write(root, 'staged.txt', 'staged\n'); await git(root, ['add', 'staged.txt']); },
+      },
+      { check: 'main-checkout', options: {}, introduce: async ({ root }) => { await git(root, ['switch', '--quiet', '-c', 'other-branch', 'master']); } },
+    ];
+    const names = new Set<string>();
+    for (const variant of variants) {
+      const fixture = await landFixture(variant.options);
+      await variant.introduce?.(fixture);
+      if (variant.check === 'request-only') expect(await landClassified(fixture.root), 'the classification no longer lists a plan').not.toMatchObject({ stage: 'plan-integrate' });
+      await expectCheckFailed(fixture, landArguments(fixture, ['--trailer', LAND_TRAILER]), variant.check, await landSnapshot(fixture));
+      names.add(variant.check);
+    }
+    expect([...names].sort(), 'four different checks').toEqual(['main-checkout', 'planning-paths', 'planning-worktree', 'request-only']);
+  }, LAND_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0202-10000000_TC-LOCK-HELD
+  it('WI-0202-10000000_TC-LOCK-HELD refuses with exit 2 and changes nothing while the integrator lock or the main-checkout lock is held', async () => {
+    const held = await landFixture();
+    expect((await state(held.root, ['lock', '--name', 'integrator', '--owner', 'another-agent', '--work-item', 'WI-0099'])).status).toBe(0);
+    const before = await landSnapshot(held);
+    expect(before.integratorLock).toContain('another-agent');
+    const run = await landRun(held, landArguments(held, ['--trailer', LAND_TRAILER]));
+    expect(run.status, run.stdout + run.stderr).toBe(2);
+    const line = oneLineOf(run);
+    expect(line).toContain('integrator lock');
+    expect(line).toContain('another-agent');
+    const report = landReport(run);
+    expect(report.refusal).toMatchObject({ lock: 'integrator', holder: { owner: 'another-agent' } });
+    expect(report.mergeCommit).toBeNull();
+    expect(await landSnapshot(held), 'nothing changed, the holder\'s lock and owner record included').toEqual(before);
+
+    const filing = await landFixture();
+    expect((await state(filing.root, ['lock', '--name', 'main-checkout', '--owner', 'sdlc-request-filer'])).status).toBe(0);
+    const filingBefore = await landSnapshot(filing);
+    const second = await landRun(filing, landArguments(filing, ['--trailer', LAND_TRAILER]));
+    expect(second.status, second.stdout + second.stderr).toBe(2);
+    const secondLine = oneLineOf(second);
+    expect(secondLine).toContain('main-checkout lock');
+    expect(secondLine).toContain('sdlc-request-filer');
+    expect(landReport(second).refusal).toMatchObject({ lock: 'main-checkout', holder: { owner: 'sdlc-request-filer' } });
+    expect(await landSnapshot(filing), 'nothing changed, the integrator lock is free').toEqual(filingBefore);
+    expect(filingBefore.integratorLock).toBeNull();
+  }, LAND_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0202-10000000_TC-MERGE-CONFLICT
+  it('WI-0202-10000000_TC-MERGE-CONFLICT aborts a conflicting merge, reports it, and keeps the planning branch, its worktree and the planning state', async () => {
+    const fixture = await landFixture({ conflict: true });
+    const { root } = fixture;
+    expect((await state(root, ['planning', '--work-item', LAND_ITEM, '--status', 'drafting', '--tier', 'routine'])).status).toBe(0);
+    const before = await landSnapshot(fixture);
+    const run = await landRun(fixture, landArguments(fixture, ['--trailer', LAND_TRAILER]));
+    expect(run.status, run.stdout + run.stderr).toBe(3);
+    expect(oneLineOf(run)).toContain('merge');
+    const report = landReport(run);
+    expect(report.mergeCommit).toBeNull();
+    expect(report.cleanup).toEqual([]);
+    expect(report.failure).toMatchObject({ phase: 'merge', name: 'merge' });
+    expect(await git(root, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD']).catch(() => '')).toBe('');
+    expect(await landSnapshot(fixture), 'the primary tip, the checkout, the planning branch, worktree and state are as before').toEqual(before);
+    expect(before.state).toContain('planning');
+  }, LAND_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0202-10000000_TC-VALIDATION-FAILS
+  it('WI-0202-10000000_TC-VALIDATION-FAILS keeps the merge and finishes the cleanup when the merged work item does not validate', async () => {
+    const fixture = await landFixture({ invalidRecord: true });
+    const { root } = fixture;
+    const planning = await git(root, ['rev-parse', LAND_BRANCH]);
+    const run = await landRun(fixture, landArguments(fixture, ['--trailer', LAND_TRAILER]));
+    expect(run.status, run.stdout + run.stderr).toBe(3);
+    const tip = await git(root, ['rev-parse', 'master']);
+    const report = landReport(run);
+    expect(report.mergeCommit).toBe(tip);
+    expect((await landParents(root, tip))[1]).toBe(planning);
+    expect(report.failure).toMatchObject({ phase: 'validation', name: 'validation' });
+    expect(oneLineOf(run)).toContain('validation');
+    expect(report.validation?.outcome).toBe('failed');
+    expect(report.validation?.findings.length).toBeGreaterThan(0);
+    expect(report.cleanup.map((entry) => entry.outcome)).toEqual(['succeeded', 'succeeded', 'succeeded', 'succeeded', 'succeeded']);
+    expect(await git(root, ['branch', '--list', LAND_BRANCH])).toBe('');
+    expect(await git(root, ['worktree', 'list', '--porcelain'])).not.toContain(LAND_BRANCH);
+    expect(existsSync(join(root, '.git', 'sdlc-integrator.lock'))).toBe(false);
+  }, LAND_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0202-10000000_TC-CLEANUP-FAILS
+  it('WI-0202-10000000_TC-CLEANUP-FAILS runs every later cleanup step, forces nothing and reports the Git errors when the planning worktree cannot be removed', async () => {
+    const fixture = await landFixture();
+    const { root } = fixture;
+    // A locked worktree is clean, but Git refuses to remove it without a force option.
+    await git(root, ['worktree', 'lock', fixture.worktree]);
+    const planning = await git(root, ['rev-parse', LAND_BRANCH]);
+    const run = await landRun(fixture, landArguments(fixture, ['--trailer', LAND_TRAILER]));
+    expect(run.status, run.stdout + run.stderr).toBe(3);
+    const tip = await git(root, ['rev-parse', 'master']);
+    const report = landReport(run);
+    expect(report.mergeCommit).toBe(tip);
+    expect(report.cleanup.map((entry) => entry.step)).toEqual(['worktree-remove', 'branch-delete', 'worktree-prune', 'confirm', 'clear-planning-state']);
+    const byStep = new Map(report.cleanup.map((entry) => [entry.step, entry]));
+    for (const step of ['worktree-remove', 'branch-delete']) {
+      expect(byStep.get(step)?.outcome, step).toBe('failed');
+      expect(byStep.get(step)?.error?.length ?? 0, `${step} carries Git's error`).toBeGreaterThan(0);
+    }
+    expect(byStep.get('worktree-prune')?.outcome).toBe('succeeded');
+    expect(byStep.get('confirm')).toMatchObject({ outcome: 'failed' });
+    expect(byStep.get('confirm')?.error).toContain(LAND_BRANCH);
+    expect(byStep.get('clear-planning-state')?.outcome).toBe('succeeded');
+    expect(report.failure).toMatchObject({ phase: 'cleanup', name: 'worktree-remove' });
+    expect(oneLineOf(run)).toContain('worktree-remove');
+    expect(await git(root, ['worktree', 'list', '--porcelain'])).toContain(fixture.worktree);
+    expect(await git(root, ['rev-parse', LAND_BRANCH]), 'the branch was not forced away').toBe(planning);
+    expect(existsSync(join(root, '.git', 'sdlc-integrator.lock'))).toBe(false);
+  }, LAND_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0202-10000000_TC-RECORD-DEPENDENTS
+  it('WI-0202-10000000_TC-RECORD-DEPENDENTS records the reverse dependency map in a commit of its own after the merge and the validation, and before the cleanup report', async () => {
+    const fixture = await landFixture({ dependents: 'changes' });
+    const { root } = fixture;
+    expect((await state(root, ['planning', '--work-item', LAND_ITEM, '--status', 'drafting', '--tier', 'routine'])).status).toBe(0);
+    const previous = await git(root, ['rev-parse', 'master']);
+
+    const run = await landRun(fixture, landArguments(fixture, ['--trailer', LAND_TRAILER]));
+    expect(run.status, run.stdout + run.stderr).toBe(0);
+    expect(run.stderr).toBe('');
+    const report = landReport(run);
+    const tip = await git(root, ['rev-parse', 'master']);
+    expect(report.mergeCommit, 'the merge is the first landing').not.toBe(tip);
+    expect(await landParents(root, tip), 'the dependents commit sits on the merge').toEqual([report.mergeCommit]);
+    expect(await landParents(root, report.mergeCommit ?? ''), 'the merge has the previous tip as first parent').toHaveLength(2);
+    expect((await landParents(root, report.mergeCommit ?? ''))[0]).toBe(previous);
+    expect(await landParagraphs(root, tip)).toEqual([`${LAND_ITEM}: chore(work-item): record dependents`, LAND_TRAILER]);
+    expect((await git(root, ['diff-tree', '--no-commit-id', '--name-only', '-r', tip])).split('\n'), 'only the map is committed').toEqual(['.docs/work-item-dependents.json']);
+    expect(JSON.parse(await readFile(join(root, '.docs', 'work-item-dependents.json'), 'utf8'))).toMatchObject({ dependents: { 'WI-0010': [LAND_ITEM] } });
+    expect(await git(root, ['status', '--porcelain', '--untracked-files=all'])).toBe('');
+    expect(report).toMatchObject({ failure: null, validation: { outcome: 'succeeded' }, dependents: { outcome: 'succeeded', changed: true, commit: tip } });
+    expect(report.cleanup.map((entry) => entry.outcome), 'the cleanup ran after it').toEqual(['succeeded', 'succeeded', 'succeeded', 'succeeded', 'succeeded']);
+    expect(existsSync(join(root, '.git', 'sdlc-integrator.lock')), 'the lock is free afterwards').toBe(false);
+  }, LAND_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0202-10000000_TC-DEPENDENTS-FAILS
+  it('WI-0202-10000000_TC-DEPENDENTS-FAILS puts the map back as the merge left it when its commit fails, keeps the merge, finishes the cleanup and reports the step', async () => {
+    const fixture = await landFixture({ dependents: 'fails' });
+    const { root } = fixture;
+    expect((await state(root, ['planning', '--work-item', LAND_ITEM, '--status', 'drafting', '--tier', 'routine'])).status).toBe(0);
+    const mapBefore = await readFile(join(root, '.docs', 'work-item-dependents.json'), 'utf8');
+
+    const run = await landRun(fixture, landArguments(fixture, ['--trailer', LAND_TRAILER]));
+    expect(run.status, run.stdout + run.stderr).toBe(3);
+    expect(oneLineOf(run)).toContain('record-dependents');
+    const report = landReport(run);
+    const tip = await git(root, ['rev-parse', 'master']);
+    expect(report.mergeCommit, 'the merge stays and is the primary tip').toBe(tip);
+    expect(await landParents(root, tip)).toHaveLength(2);
+    expect(report.failure).toMatchObject({ phase: 'dependents', name: 'record-dependents' });
+    expect(report.dependents).toMatchObject({ outcome: 'failed', changed: false, commit: null });
+    expect(report.dependents?.error?.length ?? 0).toBeGreaterThan(0);
+    expect(await readFile(join(root, '.docs', 'work-item-dependents.json'), 'utf8'), 'the map is as the merge left it').toBe(mapBefore);
+    expect(await git(root, ['status', '--porcelain', '--untracked-files=all']), 'no staged or modified file is left').toBe('');
+    expect(report.cleanup.map((entry) => entry.outcome), 'every cleanup step still ran').toEqual(['succeeded', 'succeeded', 'succeeded', 'succeeded', 'succeeded']);
+    expect(await git(root, ['branch', '--list', LAND_BRANCH])).toBe('');
+    expect(existsSync(join(root, '.git', 'sdlc-integrator.lock'))).toBe(false);
+  }, LAND_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0202-10000000_TC-TARGET-LOCK
+  it('WI-0202-10000000_TC-TARGET-LOCK takes and releases the integrator lock of the primary branch as a merge target, and is refused while that target\'s lock is held', async () => {
+    const held = await landFixture();
+    expect((await state(held.root, ['lock', '--name', 'integrator', '--target', 'master', '--owner', 'another-agent', '--work-item', 'WI-0099'])).status).toBe(0);
+    const before = await landSnapshot(held);
+    const refused = await landRun(held, landArguments(held, ['--trailer', LAND_TRAILER]));
+    expect(refused.status, refused.stdout + refused.stderr).toBe(2);
+    expect(oneLineOf(refused)).toContain('another-agent');
+    expect(landReport(refused).refusal).toMatchObject({ lock: 'integrator', holder: { owner: 'another-agent', workItemId: 'WI-0099' } });
+    expect(await landSnapshot(held), 'nothing changed, the holder\'s lock included').toEqual(before);
+
+    const fixture = await landFixture();
+    const run = await landRun(fixture, landArguments(fixture, ['--trailer', LAND_TRAILER]));
+    expect(run.status, run.stdout + run.stderr).toBe(0);
+    const events = (await readFile(join(fixture.root, '.git', 'sdlc-orchestrator', 'events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(events.find((event) => event.type === 'lock' && event.lock === 'integrator')).toMatchObject({ target: 'master', owner: 'sdlc-integrator' });
+    expect(events.find((event) => event.type === 'unlock' && event.lock === 'integrator')).toMatchObject({ target: 'master', owner: 'sdlc-integrator', workItemId: LAND_ITEM, released: true });
+    expect(existsSync(join(fixture.root, '.git', 'sdlc-integrator.lock')), 'the target lock is free afterwards').toBe(false);
+  }, LAND_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0202-10000000_TC-STARTS-VERIFICATION
+  it('WI-0202-10000000_TC-STARTS-VERIFICATION starts the verification of the primary branch for the merge commit of a landed plan, once, and for no refused, failed or conflicting run', async () => {
+    // A landed plan: one start event for the merge commit, whose verification ends.
+    const landed = await landFixture();
+    const run = await landRun(landed, landArguments(landed, ['--trailer', LAND_TRAILER]));
+    expect(run.status, run.stdout + run.stderr).toBe(0);
+    const merge = landReport(run).mergeCommit;
+    expect(merge).toBe(await git(landed.root, ['rev-parse', 'master']));
+    const starts = await landVerificationEvents(landed.root, 'start');
+    expect(starts, 'one verification started').toHaveLength(1);
+    expect(starts[0]).toMatchObject({ branch: 'master', commit: merge });
+    const ends = await landVerificationEvents(landed.root, 'end');
+    expect(ends, 'and ended').toHaveLength(1);
+    expect(ends[0]).toMatchObject({ branch: 'master', commit: merge, outcome: 'passed' });
+
+    // A landing whose dependents step adds a commit: the verification is of the merge commit, started once, right after the merge.
+    const recorded = await landFixture({ dependents: 'changes' });
+    const recordedRun = await landRun(recorded, landArguments(recorded, ['--trailer', LAND_TRAILER]));
+    expect(recordedRun.status, recordedRun.stdout + recordedRun.stderr).toBe(0);
+    const recordedReport = landReport(recordedRun);
+    expect(recordedReport.dependents).toMatchObject({ outcome: 'succeeded', changed: true });
+    const recordedStarts = await landVerificationEvents(recorded.root, 'start');
+    expect(recordedStarts).toHaveLength(1);
+    expect(recordedStarts[0]).toMatchObject({ branch: 'master', commit: recordedReport.mergeCommit });
+    expect(await landVerificationEvents(recorded.root, 'end')).toHaveLength(1);
+
+    // No merge commit, no verification: a held lock (exit 2), a failed check (exit 3) and a conflicting merge (exit 3).
+    const held = await landFixture();
+    expect((await state(held.root, ['lock', '--name', 'integrator', '--target', 'master', '--owner', 'another-agent', '--work-item', 'WI-0099'])).status).toBe(0);
+    expect((await landRun(held, landArguments(held, ['--trailer', LAND_TRAILER]))).status).toBe(2);
+    const outside = await landFixture({ outside: true });
+    expect((await landRun(outside, landArguments(outside, ['--trailer', LAND_TRAILER]))).status).toBe(3);
+    const conflicting = await landFixture({ conflict: true });
+    const conflict = await landRun(conflicting, landArguments(conflicting, ['--trailer', LAND_TRAILER]));
+    expect(conflict.status, conflict.stdout + conflict.stderr).toBe(3);
+    expect(landReport(conflict).failure).toMatchObject({ phase: 'merge' });
+    for (const fixture of [held, outside, conflicting]) {
+      expect(await landVerificationEvents(fixture.root, 'start'), 'no verification started without a merge commit').toEqual([]);
+    }
+  }, LAND_TIMEOUT * 2);
+});

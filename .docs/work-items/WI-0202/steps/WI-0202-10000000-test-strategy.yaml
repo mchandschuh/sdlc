@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -481,6 +481,74 @@ task:
         fixtureRefs:
           - FIX-LAND-PLAN
         limitations: []
+      - id: WI-0202-10000000_TC-RECORD-DEPENDENTS
+        title: records the reverse dependency map in a commit of its own after the merge and the validation, and before the cleanup report
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: positive case for WI-0202_REQ_001_AC_001 after the rebase onto master, where plan-integrate gained step 5, `sdlc work-item update-dependents` and a commit of only `.docs/work-item-dependents.json` (WI-0171) between the validation and the cleanup, which the command must perform in that order."
+        procedure:
+          executionMode: executable
+          target: "`land-plan` through `landRun()` on a temporary repository"
+          steps:
+            - Set up FIX-LAND-PLAN with an accepting round and a planning record that depends on a work item (`dependsOn`) which is on the primary branch, so the map the merge leaves lacks the dependent, and run `land-plan` with `--trailer`.
+        expectedOutcome: The merge lands, the validation passes, one further commit records the map, and the cleanup runs.
+        passCriteria: "The command exits 0 with nothing on standard error. The primary tip is a commit with exactly one parent, the report's `mergeCommit`, which has two parents, the first being the previous primary tip. The tip's message is the subject `<ID>: chore(work-item): record dependents` and the trailer as the last paragraph; it changes only `.docs/work-item-dependents.json`, which now lists the work item under its dependency; the main checkout's status is clean. The report's `dependents` is succeeded with `changed` true and `commit` equal to the tip, `failure` is null, and every `cleanup` entry succeeded. When the map does not change (the accepted-plan case), the report's `dependents` is succeeded with `changed` false and `commit` null, and nothing is committed."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-LAND-PLAN
+        limitations: []
+      - id: WI-0202-10000000_TC-DEPENDENTS-FAILS
+        title: puts the map back as the merge left it when its commit fails, keeps the merge, finishes the cleanup and reports the step
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: negative case for WI-0202_REQ_003_AC_003 and the new step 5 of plan-integrate: a failed dependents command or commit restores the map, never reverts the merge and does not stop the cleanup."
+        procedure:
+          executionMode: executable
+          target: "`land-plan` through `landRun()` on a temporary repository"
+          steps:
+            - Set up FIX-LAND-PLAN as in TC-RECORD-DEPENDENTS with a `commit-msg` hook that refuses the dependents commit, and run `land-plan`.
+        expectedOutcome: The merge stays, the map is as the merge left it, every cleanup step runs, and the report names the step.
+        passCriteria: "The command exits 3 with one line on standard error naming `record-dependents`; the primary tip is the merge commit named in `mergeCommit`; the report's `failure` has phase `dependents` and name `record-dependents`, `dependents` is failed with an error; the map file has the bytes it had after the merge, and `git status --porcelain` prints nothing; every `cleanup` entry succeeded, the planning branch and worktree are gone, and the integrator lock is free."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-LAND-PLAN
+        limitations: []
+      - id: WI-0202-10000000_TC-TARGET-LOCK
+        title: takes and releases the integrator lock of the primary branch as a merge target, and is refused while that target's lock is held
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: positive and negative case for WI-0202_REQ_002_AC_001 and WI-0202_REQ_002_AC_002 after the rebase onto master, where the integrator lock is one lock per merge target (`--target`, WI-0262)."
+        procedure:
+          executionMode: executable
+          target: "`land-plan` through `landRun()` and `lock --target` through `state()` on temporary repositories"
+          steps:
+            - Set up FIX-LAND-PLAN, take the lock with `lock --name integrator --target master --owner <another owner>`, record the snapshot, and run `land-plan`.
+            - In a second fixture run `land-plan` and read the fixture's event log.
+        expectedOutcome: The held target lock refuses the command with nothing changed; a landing takes and releases the lock of the target `master`.
+        passCriteria: "The first run exits 2, names the holder in its one line and its report, and the snapshot is identical before and after. In the second run the event log has a `lock` event for the integrator lock with target `master` and owner `sdlc-integrator`, and an `unlock` event with target `master`, that owner, the work item and `released` true; the lock directory is gone."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-LAND-PLAN
+        limitations: []
+      - id: WI-0202-10000000_TC-STARTS-VERIFICATION
+        title: starts the verification of the primary branch for the merge commit of a landed plan, once, and for no refused, failed or conflicting run
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: positive and negative case for WI-0273_REQ_007 and WI-0273_REQ_007_AC_001 (complete on the primary branch), which have stage `plan-integrate` start `STATE primary-gates-verify --primary <primary>` once the merge commit is on the primary branch, without waiting. WI-0202 moves that merge into `land-plan`, so the command starts the verification (WI-0202_REQ_001_AC_001: a landed plan). The case is listed under WI-0202_REQ_001_AC_001 for the landing and WI-0202_REQ_003_AC_001, WI-0202_REQ_003_AC_002 and WI-0202_REQ_002_AC_002 for the runs that must not start it."
+        procedure:
+          executionMode: executable
+          target: "`land-plan` through `landRun()` on temporary repositories, reading each fixture's orchestrator event log"
+          steps:
+            - Set up FIX-LAND-PLAN with an accepting round, run `land-plan` with `--trailer`, and wait until every verification the command started has ended (the detached process of `primary-gates-verify-run`, which ends with a `primary-gates-verify` event of phase `end`).
+            - Repeat with a plan whose `dependsOn` makes the dependents step commit the reverse dependency map.
+            - Run `land-plan` on three further fixtures that land nothing, one while the integrator lock of the primary branch is held by another owner, one whose planning branch changes a path outside the work item's directory, and one whose planning branch conflicts with the primary branch.
+        expectedOutcome: A landed plan logs exactly one `primary-gates-verify` start event for its merge commit on the primary branch, and that verification ends; a refused, failed-check or conflicting run logs none.
+        passCriteria: "In the first run the command exits 0 and the event log holds exactly one `primary-gates-verify` event of phase `start`, with branch `master` and commit equal to the report's `mergeCommit` (the primary tip), and exactly one of phase `end` with that branch and commit and outcome `passed`. In the second run, in which the dependents commit is the primary tip, the one start event names the report's `mergeCommit`. In the three other runs the exit statuses are 2, 3 and 3 (the conflicting run's report names the failed phase `merge`), and the event log of each fixture holds no `primary-gates-verify` start event. The helper that runs the command returns only after every started verification has ended, so none outlives its fixture."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-LAND-PLAN
+        limitations:
+          - The fixture's repository has no configured gate, so the verification passes without running one; the case proves that the command starts the verification, not what it checks, which WI-0273's own tests cover.
       - id: WI-0202-10000000_TC-DEFINITION-RUNS-COMMAND
         title: the integrator's plan-integrate stage runs land-plan, takes no lock itself, stops on a refusal and flags a failure, and the Exclusive lock section exempts that stage
         type: unit
@@ -508,8 +576,8 @@ task:
           steps:
             - "Run `git diff --name-only master...HEAD`, `git diff master...HEAD -- .claude/agents/sdlc-integrator.md tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts`, and compare the `## Stage `integrate`` section of the integrator definition with master's."
             - Run `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0202 --json` after the final edit.
-        expectedOutcome: Only owned paths and WI-0202 records change; stage `integrate` is unchanged; existing tests keep their expected values apart from the named WI-0076 assertions; every command exits 0.
-        passCriteria: "The diff lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0202/, and neither .claude/agents/sdlc-claude-entry.md nor .claude/scripts/sdlc-dispatch-preview.mjs; the `## Stage `integrate`` section is byte-identical to master's; the test-file diffs remove no test and change no existing `expect` call or expected literal except the plan-integrate assertions of WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE, whose marker and title stay; all four commands exit 0 in one run after the final edit, with the test counts recorded in a verification.tests entry of the implementation result."
+        expectedOutcome: "Only owned paths and WI-0202 records change; stage `integrate` is unchanged; existing tests keep their expected values apart from the named WI-0076 assertions and the re-pinned WI-0171-10000000_TC-INTEGRATOR-STEP assertions; every command exits 0."
+        passCriteria: "The diff lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0202/, and neither .claude/agents/sdlc-claude-entry.md nor .claude/scripts/sdlc-dispatch-preview.mjs; the `## Stage `integrate`` section is byte-identical to master's; the test-file diffs remove no test and change no existing `expect` call or expected literal except the plan-integrate assertions of WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE and the assertions of WI-0171-10000000_TC-INTEGRATOR-STEP that pin the plan-integrate step list (re-pinned to the command that replaces the steps, keeping WI-0171_REQ_003), whose markers and titles stay; all four commands exit 0 in one run after the final edit, with the test counts recorded in a verification.tests entry of the implementation result."
         evidenceTier: cli-audit
         fixtureRefs:
           - FIX-QUALITY-GATES
@@ -548,6 +616,8 @@ task:
           - WI-0202-10000000_TC-LAND-DECLINED
           - WI-0202-10000000_TC-NO-TRAILER
           - WI-0202-10000000_TC-REFUSE-UNACCEPTED
+          - WI-0202-10000000_TC-RECORD-DEPENDENTS
+          - WI-0202-10000000_TC-STARTS-VERIFICATION
         rationale: The accepted and declined landings prove the merge, its message, `--no-ff` and the trailer; the trailer refusal and the four unaccepted variants prove that nothing else lands and that the command agrees with the classification.
       - id: COV-002
         requirementRefs:
@@ -564,6 +634,8 @@ task:
           - WI-0202-10000000_TC-REFUSE-PRECONDITIONS
           - WI-0202-10000000_TC-MERGE-CONFLICT
           - WI-0202-10000000_TC-VALIDATION-FAILS
+          - WI-0202-10000000_TC-TARGET-LOCK
+          - WI-0202-10000000_TC-STARTS-VERIFICATION
         rationale: The `commit-msg` hook observes the lock at merge time; every failure case checks that the lock is free afterwards; the held-lock case proves the refusal changes nothing.
       - id: COV-003
         requirementRefs:
@@ -584,7 +656,9 @@ task:
           - WI-0202-10000000_TC-MERGE-CONFLICT
           - WI-0202-10000000_TC-VALIDATION-FAILS
           - WI-0202-10000000_TC-CLEANUP-FAILS
+          - WI-0202-10000000_TC-DEPENDENTS-FAILS
           - WI-0202-10000000_TC-LAND-ACCEPTED
+          - WI-0202-10000000_TC-STARTS-VERIFICATION
         rationale: Each failure point (before, at and after the merge, and inside the cleanup) has a case that checks its outcome and the report; the accepted landing checks the report on success.
       - id: COV-004
         requirementRefs:
@@ -610,6 +684,10 @@ task:
       - WI-0202-10000000_TC-MERGE-CONFLICT
       - WI-0202-10000000_TC-VALIDATION-FAILS
       - WI-0202-10000000_TC-CLEANUP-FAILS
+      - WI-0202-10000000_TC-RECORD-DEPENDENTS
+      - WI-0202-10000000_TC-DEPENDENTS-FAILS
+      - WI-0202-10000000_TC-TARGET-LOCK
+      - WI-0202-10000000_TC-STARTS-VERIFICATION
       - WI-0202-10000000_TC-DEFINITION-RUNS-COMMAND
       - WI-0202-10000000_TC-UNCHANGED-AND-GATES
     recommendedTestCaseRefs: []
