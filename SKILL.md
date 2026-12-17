@@ -156,6 +156,7 @@ The current command registry exposes these families:
 | `work-item evidence-check` | Read-only: `--work-item <ID> [--json]`: read the work item's records on the branch it runs on (HEAD) and that branch's Git history, and report, each with its path and a remediation, `open-finding-on-accepted-review` (the latest review result, the result of the review task that has a result and the highest `orderKey`, has the decision `accepted` and a finding with status `open`), `criterion-not-evaluated` (an acceptance criterion the latest review result does not name, as a whole identifier, in an evaluation summary or in a review criterion an evaluation references), `evidence-stale` (an implementation or review record with a result is older than a later commit that changes a path outside `.docs/work-items/<ID>/`) and `trace-gap` (the gap count of `work-item trace`, not recomputed). It exits 0 without and 1 with a finding, and a missing, malformed, unknown or request-only work item is one line on stderr and exit 1; `--json` emits `cli-work-item-evidence-check/v1`. It only reports: it decides no transition and is no gate, so its exit status is no condition for finishing a task or accepting a review. |
 | `work-item summary` | Print, read-only and wrapped to 120 characters per line, `<id>: <title>`, `Status: <status>` (`withdrawn` for a request-only work item whose front matter has `status: withdrawn`, otherwise `written`, followed by the lines of its `acceptance` decision when it records one: `Decision:`, `Reason:`, `Clauses:` when present, `Guidelines version:`, `Decided by:`, `Decided at:`), `Objective: <objective>` from `work-item.json`, a table of the task records under its `stepsPath` with each task's type, `task.status`, and title in `task list` order (or `Tasks: none`), and the request; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. A record without `status`, `objective`, or `stepsPath`, or an unreadable task record, fails the command. `--json` emits the same information as `cli-work-item-summary/v2`, with the unwrapped request and, for a request that records a decision, its optional `acceptance` mapping. |
 | `work-item amendments` | Read-only: for each requirement and acceptance criterion of one work item (`--work-item <ID> [--json]`), print its `amendmentHistory`, the requirements of other work items whose `amends` names it (with that work item's status, the kind and the reason), the requirements and criteria whose `amendmentHistory` names it in `conflictRefs`, and whether it is in force or which requirement of a complete work item the code and tests follow instead, then the `amends` links the work item's own requirements declare. Every agent that reads requirements runs it (section 6, "Amending requirements"). A missing or request-only work item exits 1. `--json` emits `cli-work-item-amendments/v1`. |
+| `work-item paths-check` | Read-only report: `--work-item <ID> [--json]`. Lists `git diff --name-status <primary>...<context branch>` of committed Git objects and reports, for each changed path, the tasks that own it, the `forbiddenFileWrites` entries that contain it, the scope approval that granted it, and whether it is a lifecycle file; exit 0 without a finding and 1 with one or when the work item cannot be checked. It is a report only, not `work-item merge-check` (section 2, "Checking the paths of a context branch"). `--json` emits `cli-work-item-paths-check/v1`. |
 | `work-item data` | Read-only: print the value at an exact `--path` of one work item's `work-item.json`. |
 | `work-item validate` | Validate one complete work item, its references, tasks, payloads, and dependency graph. |
 | `work-item start` | Commit `status: active` and `context.branch.created: true` to the merge target, create the context branch at that commit, and add a dedicated worktree for it; the current checkout stays put. |
@@ -239,6 +240,46 @@ node ./bin/cli.js ref resolve --ref '<reference>' --depth 1
 The examples use placeholders; replace them with identifiers and references that
 exist in the selected repository. `ref migrate-*` commands are not read-only:
 review their JSON reports, inspect the diff, and commit only the intended paths.
+
+### Checking the paths of a context branch
+
+`sdlc work-item paths-check --work-item <ID> [--json]` compares the paths that the context branch of a work item changes
+with the boundary of the work item. It reads committed Git objects only (never the working tree, the index or the checked-out
+branch), changes no ref, index, file or worktree, and is a report only: no hook, gate, merge train or dispatch rule runs it, and
+its exit status is not a condition of a merge. It is not `work-item merge-check`: it reports no status, review decision,
+dependency or release impact and reads no content of a changed file. The `sdlc-reviewer` runs it for its check that every changed
+path is inside ownedPaths and weighs each path it reports, and the `sdlc-integrator` reads it where it reads the branch diff.
+
+- **What it reads.** The primary branch is `master`, otherwise `main`; the context branch is the `context.branch.name` of the
+  work item's `work-item.json` there. The changed paths are those of `git diff --name-status <primary>...<context branch>` with
+  rename detection on, so a file the primary branch changed after the branch was cut and a change that is only in the checkout
+  are not listed; a renamed file is two paths, `renamed-from` (the old) and `renamed-to` (the new), each checked. The task
+  records under `.docs/work-items/<ID>/steps/` and the `work-item.json` (its non-goals) are read at the merge base of the two
+  branches, so the branch cannot widen its own boundary by editing them.
+- **Ownership.** A task owns a path when an `ownedPaths` entry of its record at the merge base, or an entry that a commit of the
+  context branch with the subject `<ID>: scope: extend ownedPaths of <taskUid>` added to that task's record (an entry its
+  parent's record lacks), equals the path or contains it at a `/` boundary (`src/a` covers `src/a/b.ts`, not `src/ab.ts`). A
+  task record changed by a commit with any other subject owns nothing more. The matching is the one `STATE scope-check` uses,
+  `ownedPathCovers`, `pathsOverlap`, `normalizePath` and `collectOwnedPaths` exported by
+  `.claude/scripts/sdlc-dispatch-preview.mjs`, which `scopeRequestCheck` calls too: there is one rule for what an entry covers.
+- **Forbidden paths and grants.** Each `forbiddenFileWrites` entry of the work item's non-goals that overlaps the path is reported
+  with the non-goal and the entry as written, also when a task owns the path. A forbidden path is granted, and no finding, only
+  when one approval commit added exactly that path to the `ownedPaths` of its task and its message names the path and every
+  entry that holds it (the grant rule of section 6); the grant covers that path, not the rest of the entry and not a directory
+  above it. The report gives the commit and the task.
+- **Lifecycle files.** The work item's own `.docs/work-items/<ID>/work-item.json` and the files under its `steps/` directory are
+  written by every stage, and the command checks no content, so they are reported as lifecycle files and give no finding, whatever
+  the ownedPaths and the non-goals say. Another file of that directory and a path under another work item's directory are
+  checked like any path.
+- **Findings and exit status.** A path that no task owns is a finding `not-owned`; a forbidden path without a grant is a finding
+  `forbidden` with the non-goal and the entry (and the owning tasks). Text and `--json` name the same paths, tasks, non-goals and
+  entries. Exit 0 when there is no finding and 1 otherwise. A work item that cannot be checked (a missing, malformed or repeated
+  `--work-item`, no `work-item.json` on the primary branch, no context branch named in it, or a context branch that does not
+  exist) is one line on standard error, nothing on standard output and exit 1.
+- **The report.** `--json` emits `cli-work-item-paths-check/v1` (`schemas/sdlc-cli-work-item-paths-check/v1/`): `schema`,
+  `workItemId`, `primaryBranch`, `contextBranch`, `mergeBase`, `paths` (each `path`, `change`, `owners`, `lifecycle`, `forbidden`
+  as `{ nonGoal, entry }` and `granted` as `{ commit, task }` or null), `findings` (each `path`, `kind`, `tasks`, `nonGoal`,
+  `entry`) and `valid`.
 
 ### Reading record data
 

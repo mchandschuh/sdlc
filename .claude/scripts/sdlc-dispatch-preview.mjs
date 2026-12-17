@@ -243,7 +243,11 @@ function tasksAt(objects, ref, workItemId) {
   return tasks;
 }
 
-function collectOwnedPaths(value, found) {
+/**
+ * Adds to `found` every `ownedPaths` entry anywhere in `value` (a task envelope), without trailing slashes. The one
+ * reading of a task's ownedPaths: `scopeRequestCheck`, `planningOverlap` and `sdlc work-item paths-check` use it.
+ */
+export function collectOwnedPaths(value, found) {
   if (Array.isArray(value)) {
     for (const entry of value) collectOwnedPaths(entry, found);
   } else if (typeof value === 'object' && value !== null) {
@@ -267,8 +271,17 @@ function ownedPaths(objects, ref, workItemId, types = ['implementation']) {
   return [...found];
 }
 
-function pathsOverlap(left, right) {
+/** Whether two paths are equal or one lies below the other at a `/` boundary (`src/a` and `src/a/b.ts`, not `src/ab.ts`). */
+export function pathsOverlap(left, right) {
   return left === right || left.startsWith(`${right}/`) || right.startsWith(`${left}/`);
+}
+
+/**
+ * Whether the ownedPaths entry `entry` covers `path`: the path equals the entry or lies below it at a `/` boundary.
+ * Both are normalized (`normalizePath`). The one comparison `scopeRequestCheck` and `sdlc work-item paths-check` share.
+ */
+export function ownedPathCovers(entry, path) {
+  return entry === path || path.startsWith(`${entry}/`);
 }
 
 /**
@@ -302,7 +315,8 @@ export function planningOverlap(root, primary, workItemId) {
 
 const SCOPE_TASK_TYPES = ['implementation', 'rework'];
 
-function normalizePath(path) {
+/** A repository-relative path without a leading `./` and without trailing slashes. */
+export function normalizePath(path) {
   return path.replace(/^\.\//u, '').replace(/\/+$/u, '');
 }
 
@@ -351,7 +365,7 @@ export function scopeRequestCheck(root, primary, workItemId, taskUid, paths) {
     }
     if (requested.includes(path)) continue;
     requested.push(path);
-    if ([...owned].some((entry) => entry === path || path.startsWith(`${entry}/`))) problems.push(`${path} is already inside the ownedPaths of ${taskUid}`);
+    if ([...owned].some((entry) => ownedPathCovers(entry, path))) problems.push(`${path} is already inside the ownedPaths of ${taskUid}`);
     for (const entry of forbiddenReads) {
       if (pathsOverlap(path, entry.path)) problems.push(`${path} overlaps ${entry.path}, a forbiddenFileReads path of non-goal "${entry.goal}"; a path a non-goal forbids reading is never requested`);
     }

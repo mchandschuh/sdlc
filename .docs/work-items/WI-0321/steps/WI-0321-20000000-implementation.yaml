@@ -90,7 +90,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -205,4 +205,170 @@ task:
     - 'Edit .claude/agents/sdlc-reviewer.md: in the bullet that requires every changed path to be inside ownedPaths, tell the reviewer to run `sdlc work-item paths-check --work-item <ID>` and weigh each path it reports, keeping the sentences about forbidden paths and grants. Edit .claude/agents/sdlc-integrator.md: where it reads `git diff <primary>...<branch>` name the command as a report to read, and say its exit status is not a condition of the merge. Add to SKILL.md section 2 the command table row and a passage with what the SKILL-LISTING case lists.'
     - 'Write the three new test files, one `// SDLC-TEST-CASE: <id>` marker per test, each marker naming the test case of the strategy WI-0321-10000000 that the test proves: tests/work-item-paths-check.test.ts (OWNERSHIP, UNOWNED, APPROVAL-ONLY, FORBIDDEN, GRANT, RENAME, LIFECYCLE, FAILURES-AND-READ-ONLY, JSON-SCHEMA), tests/claude-entry-dispatch/WI-0321.test.ts (SHARED-MATCHING) and tests/agent-definitions/WI-0321.test.ts (DEFINITIONS). The tests use temporary repositories, isolated Git configuration and the package schemas, the helpers of tests/support/claude-entry-dispatch.ts and tests/support/agent-definitions.ts where they fit, and read no .docs data of this repository. HELP-AND-FIXTURES, SKILL-LISTING and SCOPE-AND-GATES take no marker: record their command runs and inspection in the implementation result. The entries added to tests/command-discovery.test.ts, tests/collection-list-removal.test.ts and tests/fixtures/cli-help/work-item.txt get no marker.'
     - 'Before finishing run the new tests against the unchanged production files and record that they fail, run `sdlc work-item paths-check --work-item WI-0321` on the context branch (it must exit 0: the ownedPaths and the lifecycle rule cover the branch), `sdlc work-item trace --work-item WI-0321` (it must exit 0), and every gate; commit with the subject `WI-0321: feat(work-item): add work-item paths-check`.'
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: 'Adds `sdlc work-item paths-check --work-item <ID> [--json]`, a read-only report of the paths that a work item''s context branch changes (git diff --name-status primary...context, a rename as two paths) against its boundary: the tasks whose ownedPaths (task records at the merge base plus the entries added by `<ID>: scope: extend ownedPaths of <taskUid>` commits) cover each path, the non-goals'' forbiddenFileWrites entries that contain it, the approval commit that granted exactly that path, and whether it is a lifecycle file (the work item''s work-item.json and the files under its steps directory, no finding). The ownedPaths and forbiddenFileWrites matching is one implementation exported by sdlc-dispatch-preview.mjs and called by scopeRequestCheck and the command. Exit 0 without a finding, 1 with one or for a target that cannot be checked; closed response schema cli-work-item-paths-check/v1; help, golden help, characterization rows, SKILL.md text and the reviewer and integrator passages.'
+      changes:
+      - id: WI-0321-20000000_CHANGE-001
+        type: production-code
+        summary: '.claude/scripts/sdlc-dispatch-preview.mjs: the matching that scopeRequestCheck used inline is now exported once: `collectOwnedPaths`, `pathsOverlap` and `normalizePath` are exported as they were, and the new `ownedPathCovers(entry, path)` (equal, or the path lies below the entry at a / boundary) replaces the inline comparison in scopeRequestCheck. No result of scopeRequestCheck, planningOverlap or any state-script command changes (the unchanged results are pinned by TC-SHARED-MATCHING and the full suite); sdlc-orchestrator-state.mjs and sdlc-orchestrator-lib.mjs are not edited.'
+        objectiveRefs:
+        - WI-0321-20000000_OBJ-002
+        paths:
+        - .claude/scripts/sdlc-dispatch-preview.mjs
+      - id: WI-0321-20000000_CHANGE-002
+        type: production-code
+        summary: 'src/core/work-item-paths-check.ts: reportWorkItemPathsCheck reads committed Git objects with read-only Git commands (primary branch master, otherwise main; context.branch.name from the work item on it; the merge base gives the task records, whose ownedPaths it reads with the shared collectOwnedPaths, and the non-goals; `git diff --name-status -z -M primary...context` gives the paths, a rename as renamed-from and renamed-to). Approval commits of merge-base..context with the subject `<ID>: scope: extend ownedPaths of <taskUid>` contribute the ownedPaths entries their task record has and the parent lacks. Ownership, forbidden entries, grant (an approval commit that added exactly the path and whose message names the path and every entry that holds it), lifecycle files and findings are computed with the shared ownedPathCovers and pathsOverlap, which the module loads from the preview script with createRequire as work-item-dispatch-agents.ts loads the orchestrator library. formatWorkItemPathsCheck prints one line per path (a finding line names the path, change, tasks, non-goal and entry) and a summary line. A work item that cannot be checked is a one-line DiscoveryError.'
+        objectiveRefs:
+        - WI-0321-20000000_OBJ-001
+        - WI-0321-20000000_OBJ-002
+        - WI-0321-20000000_OBJ-003
+        paths:
+        - src/core/work-item-paths-check.ts
+      - id: WI-0321-20000000_CHANGE-003
+        type: production-code
+        summary: 'src/cli/commands/work-item/paths-check.command.ts: the command module with help metadata (--work-item required, --json, two examples, exit statuses 0 and 1), refusals of a repeated, missing or malformed --work-item as one DiscoveryError line each, and exit status 0 or 1 from `valid`.'
+        objectiveRefs:
+        - WI-0321-20000000_OBJ-003
+        - WI-0321-20000000_OBJ-004
+        paths:
+        - src/cli/commands/work-item/paths-check.command.ts
+      - id: WI-0321-20000000_CHANGE-004
+        type: schema
+        summary: New closed response schema cli-work-item-paths-check/v1 (schema, workItemId, primaryBranch, contextBranch, mergeBase, paths, findings, valid) with $defs CheckedPath, ForbiddenHit, Grant and Finding, each with examples.
+        objectiveRefs:
+        - WI-0321-20000000_OBJ-004
+        paths:
+        - schemas/sdlc-cli-work-item-paths-check/v1/sdlc-cli-work-item-paths-check.schema.json
+      - id: WI-0321-20000000_CHANGE-005
+        type: documentation
+        summary: '.claude/agents/sdlc-reviewer.md: the ownership bullet of the review criteria now tells the reviewer to run `sdlc work-item paths-check --work-item <ID>` and weigh each path it reports, as a read-only report whose exit status is not a merge gate. .claude/agents/sdlc-integrator.md: the escalation passage that reads `git diff <primary>...<branch>` names the command as a report to read with the diff, whose exit status is not a condition of the merge. No line of either definition is removed.'
+        objectiveRefs:
+        - WI-0321-20000000_OBJ-005
+        paths:
+        - .claude/agents/sdlc-reviewer.md
+        - .claude/agents/sdlc-integrator.md
+      - id: WI-0321-20000000_CHANGE-006
+        type: documentation
+        summary: 'SKILL.md: a section 2 command-table row for `work-item paths-check` and the subsection "Checking the paths of a context branch" (what it reads, ownership and the approval-commit rule, forbidden paths and grants, lifecycle files, findings and exit statuses, the report), each statement as the implementation has it.'
+        objectiveRefs:
+        - WI-0321-20000000_OBJ-004
+        paths:
+        - SKILL.md
+      - id: WI-0321-20000000_CHANGE-007
+        type: test-code
+        summary: New golden help tests/fixtures/cli-help/work-item-paths-check.txt and its line in tests/fixtures/cli-help/work-item.txt; the contribution file tests/support/cli-command-fixtures/work-item-paths-check.json (rows on the abandonable fixture, parser entry, captured literals; tests/support/cli-command-fixture.ts is not edited); the command module added to the pinned lists of tests/command-discovery.test.ts and tests/collection-list-removal.test.ts (list entries, no marker); and the three marked test files tests/work-item-paths-check.test.ts, tests/claude-entry-dispatch/WI-0321.test.ts and tests/agent-definitions/WI-0321.test.ts.
+        objectiveRefs:
+        - WI-0321-20000000_OBJ-001
+        - WI-0321-20000000_OBJ-002
+        - WI-0321-20000000_OBJ-003
+        - WI-0321-20000000_OBJ-004
+        - WI-0321-20000000_OBJ-005
+        paths:
+        - tests/fixtures/cli-help/work-item-paths-check.txt
+        - tests/fixtures/cli-help/work-item.txt
+        - tests/support/cli-command-fixtures/work-item-paths-check.json
+        - tests/command-discovery.test.ts
+        - tests/collection-list-removal.test.ts
+        - tests/work-item-paths-check.test.ts
+        - tests/claude-entry-dispatch/WI-0321.test.ts
+        - tests/agent-definitions/WI-0321.test.ts
+      testImplementations:
+      - testCaseRef: WI-0321-10000000#test-case/WI-0321-10000000_TC-OWNERSHIP
+        path: tests/work-item-paths-check.test.ts
+        selector: WI-0321-10000000_TC-OWNERSHIP lists every changed path with its owning tasks, a rename as two paths, from the committed branches
+        traceMarker: '// SDLC-TEST-CASE: WI-0321-10000000_TC-OWNERSHIP'
+      - testCaseRef: WI-0321-10000000#test-case/WI-0321-10000000_TC-UNOWNED
+        path: tests/work-item-paths-check.test.ts
+        selector: WI-0321-10000000_TC-UNOWNED exits 1 and names a changed path that no task owns
+        traceMarker: '// SDLC-TEST-CASE: WI-0321-10000000_TC-UNOWNED'
+      - testCaseRef: WI-0321-10000000#test-case/WI-0321-10000000_TC-APPROVAL-ONLY
+        path: tests/work-item-paths-check.test.ts
+        selector: WI-0321-10000000_TC-APPROVAL-ONLY lets only a scope approval commit add to the ownership; an edit of a task record by any other commit does not
+        traceMarker: '// SDLC-TEST-CASE: WI-0321-10000000_TC-APPROVAL-ONLY'
+      - testCaseRef: WI-0321-10000000#test-case/WI-0321-10000000_TC-FORBIDDEN
+        path: tests/work-item-paths-check.test.ts
+        selector: WI-0321-10000000_TC-FORBIDDEN reports a path inside a forbiddenFileWrites entry as a finding that names the non-goal and the entry, also when a task owns it
+        traceMarker: '// SDLC-TEST-CASE: WI-0321-10000000_TC-FORBIDDEN'
+      - testCaseRef: WI-0321-10000000#test-case/WI-0321-10000000_TC-GRANT
+        path: tests/work-item-paths-check.test.ts
+        selector: WI-0321-10000000_TC-GRANT grants a forbidden path only for exactly the path an approval commit added and named
+        traceMarker: '// SDLC-TEST-CASE: WI-0321-10000000_TC-GRANT'
+      - testCaseRef: WI-0321-10000000#test-case/WI-0321-10000000_TC-RENAME
+        path: tests/work-item-paths-check.test.ts
+        selector: WI-0321-10000000_TC-RENAME checks both sides of a rename
+        traceMarker: '// SDLC-TEST-CASE: WI-0321-10000000_TC-RENAME'
+      - testCaseRef: WI-0321-10000000#test-case/WI-0321-10000000_TC-LIFECYCLE
+        path: tests/work-item-paths-check.test.ts
+        selector: WI-0321-10000000_TC-LIFECYCLE gives no finding for the work item's work-item.json and task records, and checks every other file
+        traceMarker: '// SDLC-TEST-CASE: WI-0321-10000000_TC-LIFECYCLE'
+      - testCaseRef: WI-0321-10000000#test-case/WI-0321-10000000_TC-FAILURES-AND-READ-ONLY
+        path: tests/work-item-paths-check.test.ts
+        selector: WI-0321-10000000_TC-FAILURES-AND-READ-ONLY refuses a target it cannot check and never changes the repository
+        traceMarker: '// SDLC-TEST-CASE: WI-0321-10000000_TC-FAILURES-AND-READ-ONLY'
+      - testCaseRef: WI-0321-10000000#test-case/WI-0321-10000000_TC-SHARED-MATCHING
+        path: tests/claude-entry-dispatch/WI-0321.test.ts
+        selector: WI-0321-10000000_TC-SHARED-MATCHING has paths-check and scopeRequestCheck decide what an entry covers and overlaps the same way
+        traceMarker: '// SDLC-TEST-CASE: WI-0321-10000000_TC-SHARED-MATCHING'
+      - testCaseRef: WI-0321-10000000#test-case/WI-0321-10000000_TC-JSON-SCHEMA
+        path: tests/work-item-paths-check.test.ts
+        selector: WI-0321-10000000_TC-JSON-SCHEMA validates the --json reports against the closed response schema
+        traceMarker: '// SDLC-TEST-CASE: WI-0321-10000000_TC-JSON-SCHEMA'
+      - testCaseRef: WI-0321-10000000#test-case/WI-0321-10000000_TC-DEFINITIONS
+        path: tests/agent-definitions/WI-0321.test.ts
+        selector: WI-0321-10000000_TC-DEFINITIONS has the reviewer and the integrator name paths-check for the ownership step as a report only
+        traceMarker: '// SDLC-TEST-CASE: WI-0321-10000000_TC-DEFINITIONS'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0321-20000000_OBJ-001
+      - WI-0321-20000000_OBJ-002
+      - WI-0321-20000000_OBJ-003
+      - WI-0321-20000000_OBJ-004
+      - WI-0321-20000000_OBJ-005
+      tests:
+      - id: WI-0321-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0321-10000000#test-case/WI-0321-10000000_TC-OWNERSHIP
+        - WI-0321-10000000#test-case/WI-0321-10000000_TC-UNOWNED
+        - WI-0321-10000000#test-case/WI-0321-10000000_TC-APPROVAL-ONLY
+        - WI-0321-10000000#test-case/WI-0321-10000000_TC-FORBIDDEN
+        - WI-0321-10000000#test-case/WI-0321-10000000_TC-GRANT
+        - WI-0321-10000000#test-case/WI-0321-10000000_TC-RENAME
+        - WI-0321-10000000#test-case/WI-0321-10000000_TC-LIFECYCLE
+        - WI-0321-10000000#test-case/WI-0321-10000000_TC-FAILURES-AND-READ-ONLY
+        - WI-0321-10000000#test-case/WI-0321-10000000_TC-SHARED-MATCHING
+        - WI-0321-10000000#test-case/WI-0321-10000000_TC-JSON-SCHEMA
+        - WI-0321-10000000#test-case/WI-0321-10000000_TC-DEFINITIONS
+        command: yarn vitest run tests/work-item-paths-check.test.ts tests/claude-entry-dispatch/WI-0321.test.ts tests/agent-definitions/WI-0321.test.ts
+        status: passed
+        result: 'All 11 WI-0321 tests pass (9 in tests/work-item-paths-check.test.ts, 1 in tests/claude-entry-dispatch/WI-0321.test.ts, 1 in tests/agent-definitions/WI-0321.test.ts) and the complete suite passed (EXEC-003). Fail-without-change proof: the three files copied into a scratch copy of the base commit (git archive of HEAD before the change, built) all fail, 11 of 11 (output in .claude/.scratch/WI-0321/implementer-fail-without-change.txt of the worktree): the ten command tests fail because `work-item paths-check` does not exist, TC-SHARED-MATCHING because the preview script exports no ownedPathCovers or pathsOverlap, TC-DEFINITIONS because neither definition names the command. None passes either way. The scopeRequestCheck assertions of TC-SHARED-MATCHING (problems and forbidden for nine paths) come after its export assertions, so the base fails before reaching them; that scopeRequestCheck keeps its results for every input is proven by the existing tests of the scope-request and scope-check commands in the complete suite, which pass unchanged.'
+      - id: WI-0321-20000000_EXEC-002
+        type: operational
+        testCaseRefs:
+        - WI-0321-10000000#test-case/WI-0321-10000000_TC-HELP-AND-FIXTURES
+        command: yarn vitest run tests/cli-help.test.ts tests/cli-command-behavior.test.ts tests/command-discovery.test.ts tests/collection-list-removal.test.ts
+        status: passed
+        result: 4 files, 43 tests, exit 0 (also inside the complete suite, EXEC-003). tests/fixtures/cli-help/work-item-paths-check.txt shows `--work-item <work-item>` (Required), `--json`, two examples and exit statuses 0 and 1; tests/fixtures/cli-help/work-item.txt has the `work-item paths-check` line; tests/support/cli-command-fixtures/work-item-paths-check.json holds six rows, the parser entry and the captured literals; tests/support/cli-command-fixture.ts is unchanged.
+      - id: WI-0321-20000000_EXEC-003
+        type: operational
+        testCaseRefs:
+        - WI-0321-10000000#test-case/WI-0321-10000000_TC-SCOPE-AND-GATES
+        command: yarn typecheck; yarn build; yarn test; HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name "*.schema.json" -print | sort); node ./bin/cli.js work-item validate --work-item WI-0321 --json; node ./bin/cli.js work-item paths-check --work-item WI-0321; node ./bin/cli.js work-item trace --work-item WI-0321
+        status: passed
+        result: 'Each gate ran after the final source edit through STATE gate-run (logs .claude/.scratch/WI-0321/implementer-gate-*.txt): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (136 files passed, 1771 tests passed, 1 skipped); schema-validate of every schema exit 0 (114 PASS, no FAIL). After the commit, `node ./bin/cli.js work-item paths-check --work-item WI-0321` exit 0 ("17 changed paths on WI-0321-paths-check against master; every one is owned, a lifecycle file, or granted; no finding."), `node ./bin/cli.js work-item trace --work-item WI-0321` exit 0, `node ./bin/cli.js work-item validate --work-item WI-0321 --json` exit 0 (valid true, no findings), `sdlc hook precommit testCase` no findings. Diff scope: git diff --name-only master...HEAD lists only paths of the implementation task''s ownedPaths and the three task records of WI-0321 and none of the non-goals'' forbiddenFileWrites; the only changes to existing test files are the module entry of the two pinned lists and the group-listing line of tests/fixtures/cli-help/work-item.txt; the preview diff replaces the inline owned-entry comparison with ownedPathCovers and adds exports, and src/core/work-item-paths-check.ts holds no second copy of the comparison; the two definitions only add the passage that names paths-check.'
+      - id: WI-0321-20000000_EXEC-004
+        type: inspection
+        testCaseRefs:
+        - WI-0321-10000000#test-case/WI-0321-10000000_TC-SKILL-LISTING
+        command: 'Read SKILL.md section 2: the command table row for `work-item paths-check` and the subsection "Checking the paths of a context branch".'
+        status: passed
+        result: The row lists the command with its options, the report per path, exit statuses and the response schema; the subsection states the merge-base reading of the task records and non-goals, the approval-commit rule, the grant reading, the shared matching with STATE scope-check, the lifecycle rule, the findings and exit statuses 0 and 1 and the report members; each statement was checked against src/core/work-item-paths-check.ts and tests/work-item-paths-check.test.ts. Inspection proves the text, not that readers follow it.
+    limitations:
+    - 'Strategy additions: none; every case of the strategy is used as planned. TC-GRANT carries two scenarios in its one marked test (the four-path grant and a variant that exits 0), and TC-RENAME three repositories, so each case keeps one marker.'
+    - 'Choices the plan left open, for the reviewer: (1) a forbidden path is granted only when one approval commit added exactly that path and its message names the path and EVERY forbiddenFileWrites entry that holds it (as written or without the trailing slash), as whole paths (a longer path that contains it does not count); a path inside two non-goals'' entries needs both named. (2) The task records are read from the merge base, so a branch cannot widen its own boundary by editing a record outside an approval commit; a task that exists only on the branch (not at the merge base) is accepted for an approval commit when its record at that commit has the uid. (3) The text report prints one line per changed path (not only findings), each with its change, so a reader sees renamed-from and renamed-to and the granted ones; finding lines are the ones with "not inside the ownedPaths" or "inside the forbiddenFileWrites entry". (4) A missing --work-item is one stderr line (the plan and criterion say one line), not the usage block that other commands print.'
+    - 'Not proven: renames that Git reports as copies (status C) are treated as added paths, and no test creates one; a merge commit on the context branch is not special-cased (its first parent is used for an approval commit); the glob matching of WI-0316 is not here by design, so a glob entry in forbiddenFileWrites is matched as a literal path, as scopeRequestCheck does today.'
+    - WI-0316 (planned) amends WI-0321_REQ_003 for glob entries; this branch keeps the current matching and the shared function is where that change will land.
+    - 'Evidence tier: integration (temporary repositories, the CLI run in process through main) plus the cli-audit of the help and characterization tests; nothing was run against a remote, a hosted service or a real agent.'
