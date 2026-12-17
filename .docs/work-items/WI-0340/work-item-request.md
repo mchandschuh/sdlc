@@ -3,6 +3,9 @@ title: Make sdlc release check work in any repository, with release settings and
 priority: urgent
 authoredBy: sdlc-claude-entry (owner's roadmap and request of 2026-12-17)
 fromRepository: vector
+dependsOn:
+  - WI-0216
+  - WI-0338
 ---
 
 
