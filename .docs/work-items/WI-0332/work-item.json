@@ -1,0 +1,215 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0332",
+  "status": "planned",
+  "title": "Model policy: contract and resolver (modelPolicy file, layers, precedence, configuration keys)",
+  "type": "feature",
+  "priority": "medium",
+  "authoredBy": "personalpt owner (via Claude Code)",
+  "fromRepository": "personalpt",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "moderate"
+  },
+  "objective": "Add the model-policy contract and its resolver, the first of five model-policy requests (WI-0332 to WI-0336): the Markdown front-matter policy file with its published schema model-policy/v1 and a validator built on the `yaml` package, which checks the roles, rules, aliases, the optional function and every `when` condition at load time; a resolver that selects exactly one complete policy from the committed explicit `modelPolicy`, the committed `.sdlc/model-policy.md`, the per-user repository and user `modelPolicy`, or the built-in policy, reading repository-relative files only at one primary-branch commit and refusing unsafe paths and invalid policies without falling through to a lower source; and the configuration keys `modelPolicy` and `modelFunction` (`timeoutMs` 2000, `maxTimeoutMs` 10000) with their defaults, schema and validation. The contract is documented in SKILL.md, the score schema and the scoring guide. Nothing in dispatch consults the policy yet: rule evaluation, the context, the function and the dispatch integration are WI-0333 to WI-0336.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0332-model-policy-contract",
+      "created": false,
+      "rationale": "Isolates the model-policy schema, validator, resolver, configuration keys and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## What is wanted\n\nAdd the policy contract and its resolver for planner and implementer model selection:\n\n- the Markdown front-matter policy file, its schema `https://schemas.handschuh.dev/sdlc/model-policy/v1` and its semantic validation with the existing YAML parser;\n- the layers and precedence that select exactly one complete policy (committed explicit setting, committed conventional `.sdlc/model-policy.md`, per-user repository setting, user setting, built-in);\n- the path rules for policy files and the trust rule for a policy's module (the module is not loaded here; request D loads it);\n- the configuration keys `modelPolicy`, `modelFunction.timeoutMs` (default 2000) and `modelFunction.maxTimeoutMs` (default 10000), defaults in `config/defaults.json` and validation through the existing configuration validation.\n\nNothing in dispatch changes in this request. The resolver returns a validated policy or a refusal.\n\n## Why\n\nEvery later request reads the policy this one resolves and validates. Fixing the contract and the precedence first keeps the others from each deciding them.\n\n## Design\n\n### Current facts (from the repository and the bundle, as read in earlier research)\n\n- `planner.model` is read only to compare with `upgradeModel`; a plain planner start carries no model, so `sonnet` from the definition runs. The stronger model's artefacts agree: `planner.model` is reported as unused and must not be activated silently.\n- The score record (`work-item-score/v1`) has `complexity`, `risk`, `levelOfEffort` (levels `routine|moderate|high`, each with a rationale) and custom keys matching `^[a-z][A-Za-z0-9]*$`. Its schema text says custom keys change no model; this request changes that text, and SKILL.md with it.\n- `work-item.json` has `complexity.{planning,implementation,testing}` (planner ratings). These are distinct from the score's `complexity`; the context keeps the two apart.\n- Planner size tiers (SKILL.md): `routine` at most 3 requirements and 8 test cases; `moderate` at most 6 and 15.\n- Planner stages read the planning branch; implementer stages (`implement`, `rework`, `resume`) read the primary branch.\n- The `yaml` package is already a dependency, so front matter uses the existing parser.\n\n### Proposal\n\n### 4.1 Policy file\n\nMarkdown with YAML front matter. The schema is `https://schemas.handschuh.dev/sdlc/model-policy/v1`. The body is free text and is not read.\n\n    ---\n    schema: https://schemas.handschuh.dev/sdlc/model-policy/v1\n    roles:\n      planner:\n        default: null              # alias or null; null = no model on the start entry\n        upgrade: opus             # alias or null; planner only; used when an upgrade applies\n        rules:                    # ordered; first match wins; may be empty\n          - name: routine-by-score\n            when:\n              score.scores.complexity.level: routine\n              score.scores.levelOfEffort.level: routine\n            model: haiku\n          - name: risky-area\n            when:\n              score.scores.risk.level: high\n            model: opus\n      implementer:\n        default: null\n        rules:\n          - name: routine-by-score\n            when:\n              score.scores.complexity.level: routine\n              score.scores.levelOfEffort.level: routine\n            model: haiku\n    function:                     # optional, top-level\n      module: .sdlc/model-policy.mjs\n      export: selectModel\n      timeoutMs: 5000             # optional; when absent the configured modelFunction.timeoutMs applies\n    ---\n\nRules: `name` unique within a role, `model` an alias or `null`, `when` required (an empty `when` is true). A file must give both roles. Unknown keys, duplicate YAML keys, YAML tags or aliases, and malformed types are refused.\n\n### 4.2 `when`\n\n- Typed leaves: `score.scores.<key>.level`, `planning.tier`, `planning.complexity.{planning,implementation,testing}`, `planning.{requirements,testCases,acceptanceCriteria,tasks,strategyRounds}.count`, `planning.upgraded`, `role`, `stage`, `round`.\n- A scalar is strict typed equality; a non-empty list is membership; `{min, max}` are inclusive finite numeric bounds; `{not: scalar}` is typed inequality; `{exists: true|false}` tests a non-null leaf.\n- Entries in one `when` are ANDed. `any`, `all` and `not` are reserved over nested `when` blocks, to four levels of nesting.\n- Missing or null leaves fail equality, membership, bounds and `not`. `exists: false` holds.\n\n### 4.3 Resolution, per candidate start entry\n\n1. For an upgraded planner (the existing predicate: planner-requested upgrade, or the failed-round threshold), a present `upgrade` (alias or null) is chosen before any rule. A missing `upgrade` falls through to rules.\n2. Otherwise the first rule whose `when` holds gives the model.\n3. Otherwise `default`.\n4. If a `function` is declared, it runs once for the entry, after steps 1 to 3, and receives the declarative decision. `undefined` keeps it; `{model, reason}` replaces it. It may override an upgrade, including with `null`.\n\n### 4.4 The function\n\n- Export `selectModel(context, decision)`; sync or async. `context` is deep-frozen; `decision` is `{model, source, rule, reason}`.\n- Return `undefined`, or exactly `{model, reason}` with `model` an alias or `null`, and `reason` a non-empty trimmed string up to 512 characters with no control characters.\n- `context.read(path)` is asynchronous and read-only. It returns `Promise<string|undefined>` for a repository-relative UTF-8 regular Git blob at the pinned stage commit. Absolute paths, parent traversal, symlinks, directories, submodules, binary files and paths outside the repository are rejected. Other work items' records are excluded.\n- The function runs in a worker with a budget. The budget is `function.timeoutMs` when the policy sets it, otherwise `modelFunction.timeoutMs` from configuration (default 2000). Either value must be an integer from 1 to `modelFunction.maxTimeoutMs` (default 10000); otherwise the policy or configuration is refused at load time. Reads count against the budget. No timeout value is written in code.\n- The module is pure by contract: no external I/O, writes, clock, randomness or background work. Workers do not enforce filesystem or network isolation, and the request must say so plainly: this is trusted code running in the owner's account, not a sandbox.\n- Self-contained ESM. Only Node built-ins may be imported, and only as the purity rule allows.\n\n### 4.5 Context (`model-selection-context/v1`)\n\nRole, stage, round (non-negative), work-item metadata and request, the full validated score record or null, the planning object or null, the primary and planning branch names, the pinned source and trusted-policy commits, the non-secret configuration projection (aliases and upgrade settings), and `read`. Missing stage data is `null`; a dynamic score key that is absent resolves as missing.\n\nCounts and provenance (from the stronger model's counting rules): each count carries its source path, schema version and commit; duplicate IDs or malformed arrays are invalid, not counted; a missing or not-yet-defined record is `null`.\n\n### 4.6 Decision evidence\n\nEach eligible candidate start, including `model: null` delegation, gets a `modelDecision` in `sdlc work-item dispatch agents --json` and a concise text line:\n\n    \"modelDecision\": {\n      \"schema\": \"model-decision/v1\",\n      \"model\": \"haiku\" | null,\n      \"source\": \"upgrade\" | \"rule\" | \"default\" | \"function\",\n      \"rule\": \"routine-by-score\" | null,\n      \"reason\": \"...\",\n      \"inputs\": { \"score.scores.complexity.level\": \"routine\", ... },\n      \"provenance\": { \"policySource\": \"...\", \"policyDigest\": \"...\", \"moduleDigest\": \"...\" | null, \"contextDigest\": \"...\", \"sourceCommit\": \"...\", \"policyCommit\": \"...\" }\n    }\n\n`inputs` holds only allowlisted scalar leaves that were evaluated or read, with `null` for missing observations. Request text, score rationales, file contents, raw configuration and unfiltered exception text are never recorded. A function's reason is public-safe by contract, and the request says that arbitrary trusted text cannot be guaranteed secret-free.\n\n### 4.7 Lifecycle\n\n- Policy and module are resolved and compiled into one immutable snapshot per dispatch classification. A launch consumes its classification's decision and does not re-evaluate.\n- A valid change applies to the next classification, including in running sessions; it never changes entries already launched.\n- If the selected policy becomes invalid, the last valid snapshot stays in force for that repository and session, and a `config-invalid` attention entry carries the diagnostics. There is no silent fall-through to a lower layer.\n- With no valid snapshot at cold start, planner and implementer starts are blocked; other roles are unaffected.\n\n### 4.8 Compatibility\n\n- With no policy file, the built-in policy applies: planner and implementer `default: null`, the WI-0294 rule for `routine` complexity and `routine` levelOfEffort giving `haiku`, and `upgrade` from `planner.upgradeModel`. Golden outputs from the current build must match in effective model, agent definition, eligibility and delegation. Additive metadata and text explanations are allowed.\n- Legacy `planner.model` and `planner.upgradeModel` keep their historical behaviour without a policy file. With an explicit policy, the legacy model keys cannot override it, and a diagnostic names the replacement path (`roles.planner.default`, `roles.planner.upgrade`).\n- Invalid-record behaviour changes on purpose (fail closed). It is a tested correction, not compatibility.\n\nThis is the first request; the other four depend on it.\n\n## Requirements in this request\n\n### REQ_001 policy-authority\n\nProvide versioned repository-configurable model selection for planner and implementer starts through Markdown YAML front matter at modelPolicy. Resolve a complete policy, never merge rules or roles. A committed explicit setting wins, then a committed conventional .sdlc/model-policy.md, then per-user repository setting, then user setting, then the built-in policy. Resolve committed paths relative to the repository root at the trusted primary commit; user paths may be repository-relative or absolute under explicit user control. No per-item override.\n\n### REQ_002 policy-contract\n\nDefine and publish https://schemas.handschuh.dev/sdlc/model-policy/v1 JSON Schema plus semantic validation using the existing YAML front-matter parser. The document has schema URI, roles.planner and roles.implementer; each role requires default (alias or null) and ordered rules (possibly empty); planner alone permits optional upgrade (alias or null). Each rule requires unique name, when and model (alias or null). An optional top-level function has module, export and optional timeoutMs. Model aliases are sonnet, opus, haiku, fable. Reject duplicate YAML keys, unsupported tags/aliases, unknown properties and malformed types. Document the contract and register schemas in the existing validation tooling.\n\n## Acceptance criteria\n\n- **REQ_001_AC_001.** With no explicit setting or committed conventional policy, the built-in policy is selected; with each supported layer populated separately, that layer is selected; when all layers are populated, committed explicit > committed conventional > per-user repository > user > built-in determines the sole complete policy.\n- **REQ_001_AC_002.** A selected file replaces the entire built-in policy, requires both roles, and ignores Markdown body content. extends, per-work-item modelPolicy overrides, and attempts by user layers to override an applicable committed policy do not alter the team decision; unsupported keys are rejected, not silently merged.\n- **REQ_001_AC_003.** Committed policy paths are relative regular tracked files; user paths may also be absolute regular files. Reject parent traversal segments, directory paths, symlinks including ancestor components, and path escapes. The resolver never reads policy code from an untrusted planning or work-item ref.\n- **REQ_002_AC_001.** Valid front matter including null defaults/models, empty rules, planner upgrade and top-level function parses and validates against the registered schema; missing roles or defaults, invalid alias, duplicate rule name within a role, role-level function, implementer upgrade, unknown key, missing schema URI, duplicate YAML key, unsupported tags/aliases and malformed YAML are rejected with file and offending key/rule when applicable.\n- **REQ_002_AC_002.** Unknown context paths, nonconforming custom score keys, unsupported operators, mixed or empty equality lists, incompatible operand types, nonfinite or reversed range bounds, empty any/all arrays and nesting deeper than four logical levels fail at load time with the rule name and path/operator. Valid custom score level paths are accepted even if currently absent.\n- **REQ_002_AC_003.** The published schema, policy examples, score schema documentation and dispatch schema agree with the runtime: custom score levels and planning metrics can affect selection; risk-first examples cannot accidentally select the cheaper routine rule before high risk.\n\n## Test cases (proposals; the planner writes the concrete cases)\n\nThe strategy gave one case per acceptance criterion. Titles were generic; the planner must make each case concrete with its own fixture data and assertions. Inspection cases need a named checklist.\n\n- **TC-001-001** (component, evidence component): With no explicit setting or committed conventional policy, the built-in policy is selected; with each supported layer populated separately, that layer is selected; when all layers are populated, committed explicit > committed conventional > per-user repository > user > built-in determines the sole complete policy. Fixtures: FIX-001.\n- **TC-001-002** (component, evidence component): A selected file replaces the entire built-in policy, requires both roles, and ignores Markdown body content. extends, per-work-item modelPolicy overrides, and attempts by user layers to override an applicable committed policy do not alter the team decision; unsupported keys are rejected, not silently merged. Fixtures: FIX-001.\n- **TC-001-003** (integration, evidence integration): Committed policy paths are relative regular tracked files; user paths may also be absolute regular files. Reject parent traversal segments, directory paths, symlinks including ancestor components, and path escapes. The resolver never reads policy code from an untrusted planning or work-item ref. Fixtures: FIX-001.\n- **TC-002-001** (component, evidence component): Valid front matter including null defaults/models, empty rules, planner upgrade and top-level function parses and validates against the registered schema; missing roles or defaults, invalid alias, duplicate rule name within a role, role-level function, implementer upgrade, unknown key, missing schema URI, duplicate YAML key, unsupported tags/aliases and malformed YAML are rejected with file and offending key/rule when applicable. Fixtures: FIX-002.\n- **TC-002-002** (unit, evidence unit): Unknown context paths, nonconforming custom score keys, unsupported operators, mixed or empty equality lists, incompatible operand types, nonfinite or reversed range bounds, empty any/all arrays and nesting deeper than four logical levels fail at load time with the rule name and path/operator. Valid custom score level paths are accepted even if currently absent. Fixtures: FIX-002.\n- **TC-002-003** (inspection, evidence inspection): The published schema, policy examples, score schema documentation and dispatch schema agree with the runtime: custom score levels and planning metrics can affect selection; risk-first examples cannot accidentally select the cheaper routine rule before high risk. Fixtures: FIX-002.\n\n## Fixtures\n\n\n\nEvery test uses temporary repositories and sdlc homes, deterministic records and fake launch and provider boundaries. No test runs a real agent, uses provider credentials, or reads the owner's configuration.\n\n## Out of scope\n\n- Do not implement or claim a sandbox for arbitrary malicious extension code.\n- Do not change other agent model selection or agent definition selection.\n- No extends, per-item policy overrides, queue-wide analysis, cost/token budgets, or policy editing UI/commands that do not already exist.\n- Do not run real agents or providers as part of testing or access owner configuration.\n\n- Evaluating rules, building the context, running a function, and any change to dispatch output (requests B to E).\n- Adding the `modelPolicy` key to the committed team file of any repository. Registering the key is in scope; setting it anywhere is not.\n- The `sdlc config set`, `get` and `unset` commands, which are a separate feature.\n\n## How we know it is done\n\n- Every acceptance criterion above holds, and each listed test case has a passing test or a documented inspection.\n- The gates pass: `yarn typecheck`, `yarn build`, `yarn test`, `yarn test:integration`.\n- Every public schema this request adds or changes validates its fixtures.\n- Any documentation of behaviour this request changes (SKILL.md, README, schemas' descriptions) is corrected in the same change.\n- The resolver's output for each layer combination is checked by the test cases listed above, and the schema for `model-policy/v1` is published and validates its fixtures.\n",
+    "sha256": "5424b2807a278b6281ab72b20cddc380a04460890f450dfd9e34c6eae1aa1b11"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "policy-schema-and-validator",
+      "description": "Add schemas/model-policy/v1/model-policy.schema.json and, in the new module src/core/model-policy.ts, the parser and validator of the policy front matter (the `yaml` package, duplicate keys, tags and aliases refused) with the load-time checks of `when`.",
+      "reason": "Request, REQ_002 and \"What is wanted\", first bullet."
+    },
+    {
+      "name": "policy-resolver",
+      "description": "In src/core/model-policy.ts, `resolveModelPolicy`: the five sources and their precedence, the path rules, reading committed and repository-relative files from one primary-branch commit, the built-in policy, and the refusal without fall-through.",
+      "reason": "Request, REQ_001 and \"What is wanted\", second and third bullets."
+    },
+    {
+      "name": "configuration-keys",
+      "description": "Add `modelPolicy` (team policy key) and `modelFunction` (machine-scope) to config/defaults.json, sdlc-config/v2 and the checks of .claude/scripts/sdlc-configuration.mjs, and the timeout bound of a policy's `function.timeoutMs` to the resolver.",
+      "reason": "Request, \"What is wanted\", fourth bullet, and design 4.4."
+    },
+    {
+      "name": "documentation",
+      "description": "Document the contract in SKILL.md (section 7, \"Orchestrator configuration\"), list `modelPolicy` among the team policy keys where SKILL.md, README.md, `sdlc config show --help` and the help of scripts/launch.mjs list them, and correct the custom-key statement of the score schema, SKILL.md and .docs/work-item-scoring.md.",
+      "reason": "Request, REQ_002 (\"Document the contract\"), \"Current facts\" on the score schema text, and \"How we know it is done\" on documentation."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in the new file tests/model-policy/WI-0332.test.ts, built on the helpers of tests/support/configuration-layers.ts, and the re-pins of the tests that pin the configuration keys.",
+      "reason": "Repository test policy: every work item adds its own test file."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "dispatch-unchanged",
+      "description": "Do not evaluate rules, build the stage context, run a function, or change the dispatch classification, the dispatch preview, the dispatch-agents output or schema, or the model any agent starts with; do not change agent definitions.",
+      "reason": "Request: \"Nothing in dispatch changes in this request\"; out of scope: \"Evaluating rules, building the context, running a function, and any change to dispatch output (requests B to E)\", \"Do not change other agent model selection or agent definition selection.\"",
+      "forbiddenFileWrites": [
+        "src/core/work-item-dispatch-agents.ts",
+        ".claude/scripts/sdlc-dispatch-preview.mjs",
+        ".claude/scripts/sdlc-orchestrator-lib.mjs",
+        "schemas/sdlc-cli-work-item-dispatch-agents/",
+        ".claude/agents/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-committed-setting",
+      "description": "Do not set `modelPolicy` in, or add a policy file to, the committed team configuration of any repository, this one included.",
+      "reason": "Out of scope: \"Adding the `modelPolicy` key to the committed team file of any repository. Registering the key is in scope; setting it anywhere is not.\"",
+      "forbiddenFileWrites": [
+        ".sdlc/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-module-loading-or-sandbox",
+      "description": "Do not read, resolve, import or run the module a policy's `function` names, and do not implement or claim a sandbox for extension code (WI-0335 loads and runs it).",
+      "reason": "Request: \"the trust rule for a policy's module (the module is not loaded here; request D loads it)\"; out of scope: \"Do not implement or claim a sandbox for arbitrary malicious extension code.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-extends-overrides-or-editing",
+      "description": "Add no `extends`, per-work-item policy override, queue-wide analysis, cost or token budget, or policy editing command, and no `sdlc config set`, `get` or `unset` command.",
+      "reason": "Out of scope: \"No extends, per-item policy overrides, queue-wide analysis, cost/token budgets, or policy editing UI/commands that do not already exist\"; \"The `sdlc config set`, `get` and `unset` commands, which are a separate feature.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data or orchestrator state, the user's HOME, configuration or sdlc home, or the network, and run no real agent or provider; they use temporary repositories and sdlc homes.",
+      "reason": "Request, \"Fixtures\" and out of scope: \"Do not run real agents or providers as part of testing or access owner configuration.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0332_REQ_001",
+        "name": "policy-authority",
+        "description": "A resolver, `resolveModelPolicy` exported from the new module src/core/model-policy.ts, selects exactly one complete model policy for planner and implementer model selection for a repository, from the Markdown front-matter policy file a layer names, and never merges rules or roles of two sources. It looks at the sources one by one, not at the merged configuration value of `modelPolicy`, in this order: the committed explicit setting (`modelPolicy` in `.sdlc/config.json` committed on the primary branch), the committed conventional file `.sdlc/model-policy.md`, the per-user repository setting (`modelPolicy` in `<sdlc home>/repositories/<slug>-<id8>/config.json`), the user setting (`modelPolicy` in `<sdlc home>/config.json`), then the built-in policy. Committed paths, and every repository-relative path, are read from one primary-branch commit; a user layer may also name an absolute file. The resolver takes no work item as input, reads no policy from a planning or context branch or a working tree, and does not read or load the module of a policy's `function` (WI-0335 does). It returns the selected policy with its source, or a refusal; nothing in dispatch calls it yet.",
+        "reason": "Request, REQ_001: \"Provide versioned repository-configurable model selection for planner and implementer starts through Markdown YAML front matter at modelPolicy. Resolve a complete policy, never merge rules or roles. A committed explicit setting wins, then a committed conventional .sdlc/model-policy.md, then per-user repository setting, then user setting, then the built-in policy. Resolve committed paths relative to the repository root at the trusted primary commit; user paths may be repository-relative or absolute under explicit user control. No per-item override.\" \"What is wanted\": \"the layers and precedence that select exactly one complete policy\", \"the path rules for policy files and the trust rule for a policy's module (the module is not loaded here; request D loads it)\", \"The resolver returns a validated policy or a refusal.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0332_REQ_001_AC_001",
+            "description": "In a temporary repository with a temporary sdlc home: with no `modelPolicy` in any layer and no committed `.sdlc/model-policy.md`, `resolveModelPolicy` selects the built-in policy (source `built-in`), a complete model-policy/v1 policy that the validator of REQ_002 accepts. With only one source populated, each naming a valid policy file, it selects that file, with source `committed-explicit`, `committed-conventional`, `user-repository` or `user`. With all four populated, each naming a different valid file, it selects the committed explicit file, and removing the selected source one at a time selects the next in the order committed explicit, committed conventional, per-user repository, user, built-in; in particular a user or per-user repository `modelPolicy` is not selected while `.sdlc/model-policy.md` is committed and the committed `.sdlc/config.json` sets no `modelPolicy`. `modelPolicy` set in the `SDLC_CONFIG` layer is not a source: the resolver refuses with a problem that names that layer's file and `modelPolicy`."
+          },
+          {
+            "id": "WI-0332_REQ_001_AC_002",
+            "description": "A selected file replaces the entire built-in policy: the resolved policy is the file's front matter as written, with nothing of the built-in policy or of another source merged in (a file whose implementer `rules` is empty resolves with an empty implementer `rules`), and a file without `roles.planner` or without `roles.implementer` is refused. The Markdown body below the closing `---` line, also when it holds another `---` block or YAML-like lines, does not change the result. An `extends` key and every other key the contract does not define, at any level, is refused with a problem naming the file and the key, not ignored or merged. A `modelPolicy` in a work item's request front matter (`workItemOverrides`) or a policy file under a work item's directory on the primary branch does not change the selection, and a `modelPolicy` in the user or per-user repository file does not change it while a committed source applies."
+          },
+          {
+            "id": "WI-0332_REQ_001_AC_003",
+            "description": "A repository-relative path, from any layer, names a regular file tracked at the primary-branch commit the resolver reads (`master`, otherwise `main`), and the resolver reads its content from that commit and names the commit in its result; an absolute path is accepted only from the user and per-user repository files and names a regular file on disk. The resolver refuses, naming the layer's file, `modelPolicy` and the path: an absolute path in the committed `.sdlc/config.json`, a path with a `..` segment, a path that names a directory, a path not tracked at that commit, a tracked symbolic link or a path below a tracked symbolic link (also when the symbolic link is `.sdlc/model-policy.md`), and an absolute path that is, or passes through, a symbolic link or names a directory. A policy file or `.sdlc/config.json` that differs only on a `<ID>-planning` branch, on a work item's context branch, in the index or in the working tree does not change the selection or the policy."
+          },
+          {
+            "id": "WI-0332_REQ_001_AC_004",
+            "description": "When the selected source fails (its file is missing at the commit or on disk, a path rule refuses it, or its front matter is invalid), the resolver returns a refusal that names the source, the file and each problem, and no policy; it never selects a lower source or the built-in policy instead."
+          }
+        ]
+      },
+      {
+        "id": "WI-0332_REQ_002",
+        "name": "policy-contract",
+        "description": "The schema schemas/model-policy/v1/model-policy.schema.json (`https://schemas.handschuh.dev/sdlc/model-policy/v1`) describes the policy front matter, and a validator in src/core/model-policy.ts parses the front matter with the `yaml` package and checks it against the schema and the semantic rules: the `schema` URI; `roles.planner` and `roles.implementer`, each with a required `default` (an alias or null) and ordered `rules` (possibly empty), and, for the planner alone, an optional `upgrade` (an alias or null); each rule with a `name` unique in its role, a `when` and a `model` (an alias or null); an optional top-level `function` with `module`, `export` and an optional `timeoutMs`. The aliases are `sonnet`, `opus`, `haiku` and `fable`. The `when` condition is checked at load time against the leaves and operators of the request's design 4.2. The contract is documented, and the published examples and texts agree with the validator.",
+        "reason": "Request, REQ_002: \"Define and publish https://schemas.handschuh.dev/sdlc/model-policy/v1 JSON Schema plus semantic validation using the existing YAML front-matter parser. ... Reject duplicate YAML keys, unsupported tags/aliases, unknown properties and malformed types. Document the contract and register schemas in the existing validation tooling.\" \"What is wanted\": \"the Markdown front-matter policy file, its schema ... and its semantic validation with the existing YAML parser\". Design 4.2 lists the `when` leaves and operators. \"Why\"/\"Current facts\": the score schema text says custom keys change no model, and \"this request changes that text, and SKILL.md with it.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0332_REQ_002_AC_001",
+            "description": "Valid front matter, including a null `default` and a null rule `model`, empty `rules`, a planner `upgrade` and a top-level `function` (`module`, `export`, `timeoutMs`), passes the validator and validates against the registered schema with the repository's schema validation. Each of these is rejected by the validator with a problem that names the file and, when there is one, the offending key or rule: a missing `roles.planner`, `roles.implementer` or role `default`, an alias outside the four (for example `gpt-4`) as a `default`, `upgrade` or rule `model`, two rules of one role with the same `name` (the same name in the two roles is accepted), a `function` inside a role, an `upgrade` under the implementer, an unknown key at the top level, in a role and in a rule, a missing `schema` URI, a duplicate YAML key, a YAML tag, an anchor or alias, malformed YAML, and a document without front matter."
+          },
+          {
+            "id": "WI-0332_REQ_002_AC_002",
+            "description": "At load time the validator refuses, with a problem that names the rule and the offending path or operator: an unknown context path (for example `score.complexity.level` or `planning.owner`), a custom score key that does not match `^[a-z][A-Za-z0-9]*$` (for example `score.scores.Risk.level`), an unsupported operator (for example `{gt: 1}`), an empty list and a list mixing types, an operand whose type does not fit the leaf (a string for a count or `round`, a number for a level, a non-boolean for `planning.upgraded` or `exists`), a bound that is not a finite number (`.inf`, `.nan`), a `min` greater than its `max`, an empty `any` or `all` list, and `any`, `all` and `not` nested deeper than four logical levels. It accepts each leaf of design 4.2 with each operator that fits it, an empty `when`, four levels of nesting, and `score.scores.<key>.level` for a valid custom key that no score record holds."
+          },
+          {
+            "id": "WI-0332_REQ_002_AC_003",
+            "description": "Every example policy published in the schema's `examples` and in SKILL.md passes the validator; together they include a rule on a custom score key's level and a rule on a `planning.*.count` leaf; and in every published example that has a rule testing `score.scores.risk.level` and a rule selecting a model for `routine` complexity or level of effort, the risk rule comes first. The description of `scores` in schemas/work-item-score/v1/work-item-score.schema.json, SKILL.md and .docs/work-item-scoring.md no longer say that no custom key changes a model; they say that a model-policy/v1 rule may test a custom score key's level and planning counts. SKILL.md documents the policy file, the schema, the sources and their precedence, the path rules, the trust rule for the module (the resolver never takes a policy, and so never its module, from a planning or context branch, the index or a working tree, and neither reads nor loads the module), the configuration keys, and that no dispatch consults a policy yet; schemas/sdlc-cli-work-item-dispatch-agents/v1/ is unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0332_REQ_003",
+        "name": "configuration-keys",
+        "description": "The orchestrator configuration gains `modelPolicy` (a path, or null for no setting; default null) and `modelFunction` with `timeoutMs` (default 2000) and `maxTimeoutMs` (default 10000), with their defaults in config/defaults.json, their description in sdlc-config/v2, and their checks in the existing configuration validation of .claude/scripts/sdlc-configuration.mjs. `modelPolicy` is a team policy key, so the committed `.sdlc/config.json` may set it; `modelFunction` is machine-scope. A timeout must be an integer from 1 to `modelFunction.maxTimeoutMs`: an invalid configuration, or a policy whose `function.timeoutMs` is outside that range, is refused at load time.",
+        "reason": "Request, \"What is wanted\": \"the configuration keys `modelPolicy`, `modelFunction.timeoutMs` (default 2000) and `modelFunction.maxTimeoutMs` (default 10000), defaults in `config/defaults.json` and validation through the existing configuration validation.\" Design 4.4: \"Either value must be an integer from 1 to `modelFunction.maxTimeoutMs` (default 10000); otherwise the policy or configuration is refused at load time.\" REQ_001: \"A committed explicit setting wins\", so `modelPolicy` must be accepted in the committed file. Out of scope: \"Adding the `modelPolicy` key to the committed team file of any repository. Registering the key is in scope; setting it anywhere is not.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0332_REQ_003_AC_001",
+            "description": "config/defaults.json sets `\"modelPolicy\": null` and `\"modelFunction\": {\"timeoutMs\": 2000, \"maxTimeoutMs\": 10000}`, and `sdlc config show` in a repository with no other layer prints `/modelPolicy = null`, `/modelFunction/timeoutMs = 2000` and `/modelFunction/maxTimeoutMs = 10000`. sdlc-config/v2 describes both keys (`modelFunction` closed) and the configuration validation accepts a non-empty string or null `modelPolicy` and integer timeouts with 1 <= `timeoutMs` <= `maxTimeoutMs`; it rejects, with a problem naming the file and the key, a `modelPolicy` that is empty or not a string, a `timeoutMs` of 0, of 2.5 or above `maxTimeoutMs`, a `maxTimeoutMs` of 0, and an unknown `modelFunction` member. A `.sdlc/config.json` committed on the primary branch that sets `modelPolicy` makes `sdlc config show --origin` exit 0 and report it with the origin `repository`; one that sets `modelFunction` makes it exit 1 naming the file and `modelFunction`, which the per-user repository file may set."
+          },
+          {
+            "id": "WI-0332_REQ_003_AC_002",
+            "description": "With `modelFunction.maxTimeoutMs` 10000, a selected policy whose `function.timeoutMs` is 10000 resolves, and one whose `function.timeoutMs` is 0, 10001 or 1.5 is refused with a problem that names the file and `function.timeoutMs`; with `maxTimeoutMs` set to 3000 in the user file, `function.timeoutMs` 5000 is refused."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0283_REQ_001",
+            "kind": "amends",
+            "reason": "sdlc-config/v2 gains the team policy key `modelPolicy` and the machine-scope key `modelFunction` (`timeoutMs`, `maxTimeoutMs`); config/defaults.json holds their values (`null`, 2000 and 10000). The test that pins the list of policy keys and the characterization of `sdlc config show` that pins the printed defaults are re-pinned."
+          },
+          {
+            "ref": "WI-0294_REQ_002",
+            "kind": "amends",
+            "reason": "Only the re-pin WI-0294_REQ_002 made of WI-0099_REQ_002_AC_001 is amended: the configuration printed for a stored session also gains the default keys `modelPolicy: null` and `modelFunction: {timeoutMs: 2000, maxTimeoutMs: 10000}`, so the WI-0099 test that compares the printed configuration is re-pinned again. The scoring behavior of WI-0294_REQ_002 is unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0332_REQ_004",
+        "name": "dispatch-unchanged",
+        "description": "Nothing in dispatch changes: the dispatch classification and preview, the dispatch-agents response schema, the agent definitions and the models they start with stay as they are, no repository's committed team file sets `modelPolicy`, existing tests change only where they re-pin a value the new keys change, and the quality gates pass.",
+        "reason": "Request, \"What is wanted\": \"Nothing in dispatch changes in this request.\" Out of scope: \"Evaluating rules, building the context, running a function, and any change to dispatch output (requests B to E)\", \"Do not change other agent model selection or agent definition selection\", \"Adding the `modelPolicy` key to the committed team file of any repository.\" \"How we know it is done\": the gates pass. This is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0332_REQ_004_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists no path of src/core/work-item-dispatch-agents.ts, .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs, schemas/sdlc-cli-work-item-dispatch-agents/, .claude/agents/ or .sdlc/; every existing test file it lists changes only by re-pinning an expected value that the new keys or the changed help text change (as planned: tests/configuration-layers.test.ts, tests/claude-entry-dispatch.test.ts, tests/support/cli-command-fixtures/config-show.json and tests/fixtures/cli-help/config-show.txt), with no marker added, moved or removed; `yarn typecheck`, `yarn build`, `yarn test`, the schema gate documented in SKILL.md section 8 (`schema-validate --root schemas` over every `*.schema.json`, the new model-policy/v1 schema included) and `node ./bin/cli.js work-item validate --work-item WI-0332 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0332/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a published schema (model-policy/v1), a policy validator and resolver module, and two orchestrator configuration keys with neutral defaults (`modelPolicy` null, `modelFunction` timeouts); no CLI command, option or dispatch output changes, and with no policy set every model selection is as before.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
