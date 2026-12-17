@@ -3104,7 +3104,7 @@ layer file):
   the lower layers' values: the committed file's `gates` replace the user
   files' `gates`, and `--gate` replaces them all.
 - The committed `.sdlc/config.json` holds the team policy keys only: `gates`,
-  `reviewRounds`, `strategyRounds`, `stewardEvery`, `stabilityImproverEvery`,
+  `worktreePreparation`, `reviewRounds`, `strategyRounds`, `stewardEvery`, `stabilityImproverEvery`,
   `staleLock`, `acceptance`, `scoring` and `modelPolicy`. A machine-scope key there (`caps`, `urgentCaps`,
   `planner`, `advisor`, `gateConcurrency`, `commitTrailer`, `schemaRegistryRoot`,
   `repositoryRoot`, `repositories`, `sdlcSourceRepository`, `modelFunction`) is rejected with a message naming the file
@@ -3181,6 +3181,26 @@ layer file):
   classified `score` and `sdlc-work-item-scorer` scores it before the planner runs (section 5);
   with `"off"` it is planned as before. It is a team policy key, like `acceptance`, and there is
   no `launch.mjs` option for it.
+- `worktreePreparation` (WI-0318) is `[]` by default and an array of non-empty command lines in any layer that may
+  set it (the committed file included; the sdlc repository's own value is the user's to set); any other value
+  (a string, `[1]`, `[""]`) is a rejected value that names the file and the key. It says how the worktree of a
+  started work item is prepared for the gates, for example an offline installation of the packages from the
+  lockfile. The implementer runs `STATE prepare-worktree --work-item <ID>` in the worktree as soon as
+  `sdlc work-item start` (or its own `git worktree add`) has created it, outside the main-checkout lock: the step
+  runs the commands of the work item's configuration (the one `STATE config --work-item <ID>` prints) in
+  order, through the shell, with the worktree's root as the working directory, once per worktree, and logs one
+  `worktree-prepare` event with each command, its duration and its exit status. It records its outcome in the
+  worktree's own Git directory, so a prepared worktree starts nothing and a worktree added again is prepared
+  again; with `[]` it starts nothing and logs nothing. A command that exits with a status other than 0 ends the
+  preparation with exit status 3 and one line that names the command and its exit status, and while the latest
+  preparation of a worktree failed, `STATE gate-run` started there runs no gate (exit status 1, one line naming the
+  command and its exit status, no `gate-start` event), so a missing installation is never recorded as a failed
+  gate; a later successful run lifts the refusal. The step runs only in the context worktree of the work item
+  (any other worktree, a planning worktree and the main checkout included, is refused with exit status 1), links
+  nothing, and runs the commands from the worktree's own files, so a branch that changes the dependency manifest or
+  the lockfile is prepared from them. `sdlc work-item start`, `primary-gates`, worktrees that exist without
+  a preparation record, and planning worktrees are unchanged: `gate-run` never runs a preparation command. While
+  the setting is not empty, an agent prepares a worktree in no other way.
 - `staleLock` (WI-0324) is `"needs-user"` by default and accepts `"needs-user"` and
   `"release-integrator-when-clean"` in any layer that may set it (the committed file included); any other
   value is a rejected value that names the file and the key. With `"needs-user"` the dispatcher asks the user

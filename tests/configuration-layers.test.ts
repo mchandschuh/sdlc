@@ -69,7 +69,7 @@ describe('WI-0283 configuration schema, defaults and CLI layers', { timeout: TIM
       expect((await configProblems(document)).length, label).toBeGreaterThan(0);
     }
 
-    const policy = { schema: CONFIG_V2, gates: ['npm test'], reviewRounds: 4, strategyRounds: 2, stewardEvery: 6, stabilityImproverEvery: 7, staleLock: 'needs-user', acceptance: 'on', scoring: 'on', modelPolicy: '.sdlc/model-policy.md' };
+    const policy = { schema: CONFIG_V2, gates: ['npm test'], worktreePreparation: ['yarn install'], reviewRounds: 4, strategyRounds: 2, stewardEvery: 6, stabilityImproverEvery: 7, staleLock: 'needs-user', acceptance: 'on', scoring: 'on', modelPolicy: '.sdlc/model-policy.md' };
     expect(Object.keys(policy).filter((key) => key !== 'schema').sort()).toEqual([...POLICY_KEYS].sort());
     expect(await committedFileProblems(policy), 'the seven policy keys').toEqual([]);
     for (const [label, extra] of [
