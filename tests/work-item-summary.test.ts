@@ -561,13 +561,18 @@ describe('work-item list and summary front-matter requests', { timeout: 60_000 }
     const plain = await summary(withdrawn, 'WI-0001');
     expect(plain.code).toBe(0);
     expect(plain.stderr).toBe('');
-    expect(plain.stdout).toEqual(['WI-0001: Withdrawn request', 'Status: written', '', 'Tasks: none', '', 'Withdrawn body line.']);
+    expect(plain.stdout).toEqual(['WI-0001: Withdrawn request', 'Status: withdrawn', '', 'Tasks: none', '', 'Withdrawn body line.']);
     const json = await summary(withdrawn, 'WI-0001', true);
     expect(json.code).toBe(0);
     expect(json.stderr).toBe('');
     const reference = await summary(written, 'WI-0001', true);
     expect(reference.code).toBe(0);
-    expect(JSON.parse(json.stdout.join('\n'))).toEqual(JSON.parse(reference.stdout.join('\n')));
+    // WI-0307: the status of a withdrawn request is withdrawn; every other member equals the one without the key.
+    const { status: withdrawnStatus, ...withdrawnRest } = JSON.parse(json.stdout.join('\n')) as Record<string, unknown>;
+    const { status: writtenStatus, ...writtenRest } = JSON.parse(reference.stdout.join('\n')) as Record<string, unknown>;
+    expect(withdrawnStatus).toBe('withdrawn');
+    expect(writtenStatus).toBe('written');
+    expect(withdrawnRest).toEqual(writtenRest);
 
     for (const status of ['written', 'deferred']) {
       const root = await createRepository();
