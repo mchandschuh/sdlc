@@ -1,0 +1,58 @@
+{
+  "workItemId": "WI-0335",
+  "round": 1,
+  "commit": "3159c7992e18f2c3a868230605bbc88c404ad234",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 6,
+      "subject": "WI-0335_REQ_004_AC_001 / WI-0335-10000000_TC-SCOPE-AND-GATES",
+      "problem": "The criterion says no file outside tests/ imports src/core/model-function-module.ts, src/core/model-function.ts or src/core/model-repository-read.ts, and the case's step 2 and pass criteria search the files outside tests/ for an import of the three modules and require none. The plan itself requires such an import: REQ_002 says the host-side read function \"defaults to the one of WI-0335_REQ_003\", and implementation step 4 makes the default `readRepositoryText`, so src/core/model-function.ts (outside tests/) must import src/core/model-repository-read.ts. The criterion and the case cannot pass as written; an implementer must violate one of them. The request only forbids a runtime caller (dispatch calling the function, request E), not the modules using each other.",
+      "fix": "Reword the criterion in work-item.json (REQ_004_AC_001), the passCriteria and step 2 of TC-SCOPE-AND-GATES, and the matching sentence of the implementation task (final step and objective OBJ-004 if it repeats it) so that the search excludes the three new files themselves: for example \"no file outside tests/ and outside src/core/model-function-module.ts, src/core/model-function.ts and src/core/model-repository-read.ts imports any of the three (src/core/model-function.ts importing src/core/model-repository-read.ts for the default read is allowed)\". Remove nothing else; no test case is added."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0335-10000000_TC-TIMEOUT-ENFORCED",
+      "problem": "The pass criteria require a measured call time of \"at least 300 ms\" and \"well below the 5 s test limit\". A Node timer can fire a millisecond early against a wall-clock measurement, and the upper bound depends on host load, so the case can fail without a defect.",
+      "fix": "Assert the lower bound with a small tolerance (for example at least 250 ms, measured with performance.now) or drop it, and keep the upper bound only as the vitest test timeout; the code, the live worker count 0 and the empty scratch directory remain the pass criteria."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0335-10000000_TC-FUNCTION-INVALID-RETURN",
+      "problem": "The case returns a function (also from a Promise) and expects `invalid-return`. A function cannot be structured-cloned, so a worker that posts the raw return throws DataCloneError in the worker, which would surface as function-threw or worker-failed. The implementation step says the host validates the outcome but does not say how a non-cloneable return reaches the host.",
+      "fix": "In the worker-runner implementation step, add one sentence: the worker posts a tagged description of a return it cannot clone (or catches the clone error and posts it as an invalid return), so the host reports `invalid-return` for a function return."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0335-10000000_TC-BUDGET-RESOLUTION",
+      "problem": "The pass criteria require the live worker count to be \"never above 0 during the call\" for a `timeout-invalid` run. A refusal made before any await leaves no moment to observe, so the clause cannot be asserted as stated and adds nothing beyond the count being 0 afterwards and the scratch directory being empty.",
+      "fix": "Drop \"never above 0 during the call\"; keep live worker count 0 after the call, nothing created in the scratch directory and no read made."
+    }
+  ],
+  "checklist": {
+    "1": "pass",
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": ["SR-1", "SR-3"],
+    "7": "pass",
+    "8": ["SR-2", "SR-4"],
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "Worker behavior claims (terminate() ending a top-level loop, process.exit() in an eval worker, import() of a file URL) rest on the planner's probe on Node 24; I did not re-run it.",
+    "WI-0332 and WI-0333 are not complete on master (active and planned), so src/core/model-policy.ts, src/core/model-selection-context.ts, the model-selection-context/v1 schema and the SKILL.md model-policy passage do not exist yet; the plan marks them as arriving from the dependencies and I checked only that they are named that way.",
+    "The test-strategy and implementation records were checked with task validate and work-item validate (valid); the trace gaps are the expected ones for an unimplemented plan."
+  ]
+}

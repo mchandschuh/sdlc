@@ -1,0 +1,114 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0335
+taskUid: WI-0335-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0335-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the module pinning, the worker runner and the repository reader of the trusted model function
+objective: Independently review the WI-0335 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0335/work-item.json
+  - .docs/work-items/WI-0335/steps/WI-0335-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0335/steps/WI-0335-20000000-implementation.yaml
+  - schemas/sdlc-task-test-strategy/v1/sdlc-task-test-strategy.schema.json
+  informational:
+  - .docs/work-items/WI-0332/work-item.json
+  - .docs/work-items/WI-0333/work-item.json
+  - .claude/scripts/sdlc-orchestrator-state.mjs
+  - tests/support/claude-entry-dispatch.ts
+dependsOn:
+- WI-0335-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0335/steps/WI-0335-30000000-review.yaml
+  commitSubject: 'WI-0335: review(model-policy): inspect the trusted model function'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0335
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the module pinning, the worker runner, the repository reader, the documentation, the new test file and traceability, and confirm that nothing in dispatch or the siblings changes.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0335-20000000
+      result:
+        ref: WI-0335-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: '`resolveModelFunctionModule` reads a module only at the trusted commit or, for a user policy, a regular user-owned file below the sdlc home, snapshots its bytes and refuses traversal, revision-qualified paths, links and ancestors, non-regular files, unapproved locations and committed references to user-owned modules with a stable code; SKILL.md says the function is trusted code and not a sandbox with no isolation, and states the module, call, budget, read and error-code rules.'
+      purpose: Verify WI-0335_REQ_001.
+      required: true
+      evidenceRefs:
+      - WI-0335-20000000#result/implementation
+    - id: CRIT-002
+      statement: '`runModelFunction` runs the function once in a worker under one budget that covers startup, initialisation, the call and reads, with frozen inputs, validates the return exactly, gives a stable refusal with no decision and no fallback for every failure, never leaks exception text, and always terminates the worker and removes its directory; no module runs in the host process.'
+      purpose: Verify WI-0335_REQ_002.
+      required: true
+      evidenceRefs:
+      - WI-0335-20000000#result/implementation
+    - id: CRIT-003
+      statement: '`readRepositoryText` reads UTF-8 regular blobs at the pinned commit through Git object access without a shell, returns `undefined` for a missing path, refuses unsafe path forms, other work items'' records, links and ancestors, directories, submodules and non-text blobs with a stable code, and logs no content; `context.read` is established inside the worker.'
+      purpose: Verify WI-0335_REQ_003.
+      required: true
+      evidenceRefs:
+      - WI-0335-20000000#result/implementation
+    - id: CRIT-004
+      statement: No dispatch, orchestrator-library, agent, policy, context, configuration or schema file and no existing test changes; no code outside tests/ and outside the three new files imports them; the diff stays within ownedPaths and the work item's records; each executable WI-0335 case has exactly one marker; the tests use only temporary repositories, a temporary sdlc home and pure fixture modules and leave no worker; and the gates pass.
+      purpose: Verify WI-0335_REQ_004, the non-goals, tests, and traceability.
+      required: true
+      evidenceRefs:
+      - WI-0335-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0335-20000000#result/implementation
+      purpose: Inspect the production, documentation and test changes.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0335/steps/WI-0335-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
