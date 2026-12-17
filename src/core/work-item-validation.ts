@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
-import { cp, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, cp, lstat, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { delimiter, extname, isAbsolute, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -293,8 +293,24 @@ async function validateTaskPayload(
 
   const relaxedRegistry = join(temporaryDirectory, `${taskUid}-schemas`);
   await cp(schemasDirectory, relaxedRegistry, { recursive: true });
+  await makeOwnerWritable(relaxedRegistry);
   await writeFile(join(relaxedRegistry, schemaPath), relaxed);
   return validateDocument(relaxedRegistry, schemaPath, documentPath, cwd);
+}
+
+/**
+ * Makes every directory and file below `path`, and `path` itself, readable and writable by the owner. A copy keeps the
+ * modes of the registry it was copied from, so a read-only registry (an installed bundle's, for one) would make the
+ * rewrite of the relaxed schema fail, and the temporary directory that holds the copy could not be removed afterwards.
+ */
+async function makeOwnerWritable(path: string): Promise<void> {
+  const info = await lstat(path);
+  if (info.isDirectory()) {
+    await chmod(path, (info.mode & 0o777) | 0o700);
+    for (const entry of await readdir(path)) await makeOwnerWritable(join(path, entry));
+  } else if (info.isFile()) {
+    await chmod(path, (info.mode & 0o777) | 0o600);
+  }
 }
 
 /** The text of a task schema that does not require `result` and accepts any value for it. */
