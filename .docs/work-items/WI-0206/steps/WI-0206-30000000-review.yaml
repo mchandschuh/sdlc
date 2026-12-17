@@ -55,7 +55,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -101,4 +101,80 @@ task:
         ref: .docs/work-items/WI-0206/steps/WI-0206-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of WI-0206 at branch tip 2b298c2f (WI-0206-question-write-commands, merge base 493fa567; master has since moved on, the branch refresher rebases it). No high finding. `sdlc question ask`, `answer`, `resolve` and `withdraw` (src/core/human-question-write.ts and the four command modules) meet WI-0206_REQ_001 to REQ_007 and follow .docs/human-questions-design.md. Each command finds the main checkout (first entry of git worktree list), takes the orchestrator's main-checkout lock through acquireLock of .claude/scripts/sdlc-orchestrator-lib.mjs with the owner sdlc-question-<command>, reads the primary-branch tip, validates the entry against human-question/v1 before writing, commits only the entry file with Git.commitToBranch (isolated index, compare-and-swap on the tip read), re-reads and retries a moved tip (four attempts in all), rolls a commit that could not be staged back with update-ref, and releases the lock in a finally block; a held lock is MainCheckoutLockHeldError and exit status 2 with one line naming the holder. The agent and stage lists equal the enums of human-question/v1 (compared). Gates run by the reviewer through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, `yarn test --reporter=json --outputFile=.claude/.scratch/WI-0206/reviewer-test-results.json` exit 0 with 1718 tests (1717 passed, 0 failed, 1 skipped, the pre-existing WI-0056 live-data guard; the 12 tests of tests/question-write-commands.test.ts passed), and the schema-validate gate over every schemas/**/*.schema.json exit 0. Outside gate-run: `work-item validate --work-item WI-0206 --json` valid, `STATE validate --work-item WI-0206` exit 0, `sdlc hook precommit testCase` clean, `sdlc work-item trace --work-item WI-0206` 46 rows, 0 gaps, 0 unresolved references. A smoke run of the built CLI in a temporary repository (ask, ask with a repeated key, answer, resolve, withdraw of a resolved entry) printed the lines the design and SKILL.md describe, left the lock free and the working tree clean. Two lesser findings, not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Met by the code. REQ_001: parseAskOptions checks the agent, stage, round, priority, options (label before the first =, closed list of nine kinds with their parameters, parseAction), --allow-other with --other-action, --recommend with --because naming an existing option, --blocks against --no-blocks, before anything is read or written; askQuestion allocates one more than the highest HQ-*.json file name on the tip (valid or not), applies the defaults (priority from work-item.json, else the request front matter, else medium; blocks from --work-item; null round and work item), returns an existing open or answered entry for the key without writing, and re-runs this on each attempt's tip. REQ_002 and REQ_003: entryInState reads the entry on the attempt's tip and refuses a wrong state with one line; answer copies the option's action or otherAction, by user, via, answeredAt, and changes no other field (object spread); resolve and withdraw add resolution and withdrawal only. REQ_004: attemptCommit writes the file in the main checkout, refuses a main checkout with a local change to that path, commits with expectedParent, restores the file and reports a moved tip, rolls back a CommittedButNotStagedError with a compare-and-swap update-ref, and removes a file or directory it created when the branch is not checked out. REQ_005: the lock is taken before the first read and released in finally. REQ_006: help metadata, goldens, characterization rows with an exit 2 row on the new inbox-locked fixture kind (granted by the scope request commit 81a89470), and SKILL.md (compared statement by statement with the code: options, id allocation, key rule, nine kinds, transitions, subjects, retry, lock, exit 2, output lines, four response schemas with their paths). The four response schemas are closed objects with schema, question and commit (null only for ask). Non-goals hold: git diff --name-only master...HEAD lists no path under .claude/, scripts/, bin/, src/core/work-item-new.ts, src/cli/commands/work-item/, the read commands, schemas/human-question/ or the design."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0206-30000000_FIND-001"
+          - "#finding/WI-0206-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Met. `work-item trace` reports 0 gaps: each of the twelve executable cases has one testImplementations entry and one marker directly above an `it` whose title begins with the id (tests/question-write-commands.test.ts), and all twelve passed in the reviewer's suite run. TC-HELP-AND-CHARACTERIZATION, TC-SKILL-DOCUMENTATION and TC-SCOPE-AND-GATES are operational or inspection cases with verification entries (EXEC-002 to EXEC-004), reproduced here: the cli-help and cli-command-behavior tests passed inside the full run, SKILL.md was compared with the code, and the scope diff and gates were run. The recorded fail-without-change run (.claude/.scratch/WI-0206/implementer-proof-without-change.txt) shows 12 of 12 failing against the base commit; by reasoning the tests would also fail on these mutations: a retry limit other than four (TC-MOVED-TIP counts four commitToBranch calls), a lock taken after the read or not released (the same test reads owner.json during each commit and checks the lock directory after each run), writing in the invoking worktree instead of the main checkout (TC-MAIN-CHECKOUT compares the linked worktree's HEAD, index and status), dropping the rollback (TC-ROLLBACK compares master, the index and the status with an index.lock held), and a changed field in answer or resolve (the tests compare every other field to the entry before). The diff of existing tests is only the pinned-list entries (command-discovery, collection-list-removal), the re-pinned goldens question.txt and root.txt, and the RowFixture value with its fixture of tests/support/cli-command-fixture.ts. Every changed path except the test-strategy record (defined to awaiting-review) and the priority change made before the work began (work-item.json and work-item-request.md, commit c75282fc) is in the implementation task's ownedPaths. The tests use temporary repositories only; no live .docs data, orchestrator lock, HOME or network."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+    findings:
+      - id: WI-0206-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. human-question-write.ts loads the orchestrator library with createRequire(import.meta.url)(...) of an ES module, which Node supports without a flag only from 22.12, while package.json engines says >=22. src/core/work-item-dispatch-agents.ts already loads the same library the same way, so this work item adds no new requirement on the runtime, and the repository runs Node 24."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/human-question-write.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0206-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The main-checkout lock is released in a finally block, so a command killed by SIGINT or SIGTERM, or by a crash between taking and releasing it, leaves the lock held until the dispatcher's stale-lock handling or a user unlock removes it. Every other holder of this lock (work-item start, steward filings) has the same property, the window is the seconds of one commit, and a signal handler here would be a different design from the library's."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/human-question-write.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0206-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at 2b298c2f (30 paths): src/core/human-question-write.ts, the four command modules, human-questions.ts, help.ts, the four response schemas, the goldens, the characterization contribution files, the fixture kind, the pinned-list edits, SKILL.md, the tests and the task records, against work-item.json, the test strategy and .docs/human-questions-design.md (Where the entries live, Layout, States, Commands)."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: .claude/.scratch/WI-0206/reviewer-test-results.json
+        claim: "Through `STATE gate-run --work-item WI-0206 --agent sdlc-reviewer`: yarn typecheck exit 0, yarn build exit 0, `yarn test --reporter=json --outputFile=.claude/.scratch/WI-0206/reviewer-test-results.json` exit 0 with 1718 tests, 1717 passed, 0 failed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, pre-existing); the 12 tests of tests/question-write-commands.test.ts passed; the schema-validate gate over every schemas/**/*.schema.json with HOME set to a missing directory and SDLC_CONFIG unset exit 0. Outside gate-run: `work-item validate --work-item WI-0206 --json` valid with 0 pending references, `STATE validate --work-item WI-0206` exit 0, `sdlc hook precommit testCase` reports no staged marker changes, and `sdlc work-item trace --work-item WI-0206` 46 rows, 0 gaps, 0 unresolved references. `sdlc work-item merge-check` is not registered in this build."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: bin/cli.js
+        claim: "Smoke run of the built bin/cli.js in a temporary repository outside the worktree (identity from environment variables): `question ask --no-blocks` exit 0 and HQ-0001 committed; `ask --key k1 --json` and a repeated `ask --key k1` returned the existing id with exit 0 and no new commit; `answer --option A` printed `Answered HQ-0001 with A (continue). Carried out by: the next agent started for the work item.`; `resolve` printed the new state; `withdraw` of the resolved entry exited 1 with one line and changed nothing; the log held one commit per write with the design's subjects, `git status` was clean and no lock was left."
+        tier: integration
+        source: agent
+    limitations:
+      - "`sdlc work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - "The reviewer ran no mutation of the production code; the mutation checks are by reasoning from the assertions and from the recorded fail-without-change run."
+      - "The branch is based on master 493fa567 and master has since moved; the review covers tip 2b298c2f only. Only master is exercised as the primary branch in the tests; the main fallback was read in code, not run. The loading of the orchestrator library was exercised on Node 24 only."
+    nonClaims:
+      - "This review does not approve deployment or publication. Integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0206-30000000_EXEC-REVIEW-R1
+      status: succeeded
