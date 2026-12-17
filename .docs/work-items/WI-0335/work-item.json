@@ -1,0 +1,207 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0335",
+  "status": "planned",
+  "title": "Model policy: trusted function worker, module pinning and mediated repository read",
+  "type": "feature",
+  "priority": "medium",
+  "authoredBy": "personalpt owner (via Claude Code)",
+  "fromRepository": "personalpt",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Add the trusted function of the model policy, the fourth of five model-policy requests (WI-0332 to WI-0336): a resolver in the new module src/core/model-function-module.ts that pins a policy's `function.module` (a repository-relative `.mjs` path read from the trusted primary commit for every policy, or an absolute user-owned `.mjs` file below the sdlc home for a user policy) and snapshots its immutable bytes, refusing traversal, revision-qualified paths, symbolic links and ancestors, non-regular files and unapproved locations with stable codes; a runner in src/core/model-function.ts that runs `selectModel` once in a worker thread with a deep-frozen context and decision under one lifetime budget (the policy's `function.timeoutMs`, else `modelFunction.timeoutMs`, at most `modelFunction.maxTimeoutMs`), validates the return (`undefined`, or exactly `{model, reason}`), terminates the worker and removes its temporary directory, and turns every failure into a refusal with a stable code and no decision; the host side of `context.read` in src/core/model-repository-read.ts, an asynchronous read-only reader of UTF-8 regular Git blobs at the pinned stage commit that excludes other work items' records and refuses unsafe paths; and the documentation in SKILL.md that says this is trusted owner-account code and not a sandbox. Nothing in dispatch calls the function yet: the call per candidate, `needs-user` with no launch, and the decision evidence are WI-0336, and the policy resolver (WI-0332) and the context builder (WI-0333) are not changed.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0335-trusted-model-function",
+      "created": false,
+      "rationale": "Isolates the module pinning, the worker runner, the repository reader, their documentation and their tests from master until the gates and review pass."
+    }
+  },
+  "dependsOn": [
+    "WI-0332",
+    "WI-0333"
+  ],
+  "request": {
+    "source": "conversation",
+    "text": "\n## What is wanted\n\nRun the optional policy function safely and deterministically, with the read capability it may use:\n\n- resolve and pin the module (committed policies: repository-relative `.mjs` at the trusted primary commit; user policies: a user-owned `.mjs` under the sdlc home), materialise its immutable bytes for the snapshot, and reject traversal, symlink ancestors, non-regular files and unapproved roots;\n- run `selectModel` in a worker with the budget from `function.timeoutMs` or `modelFunction.timeoutMs` (configuration, bounded by `modelFunction.maxTimeoutMs`), and validate its return: `undefined`, or exactly `{model, reason}`;\n- every failure (invalid return, missing export, initialisation error, rejection, throw, timeout, worker failure) gives a stable error code and no start;\n- `context.read(path)`: asynchronous, read-only, for UTF-8 regular Git blobs at the pinned stage commit, excluding other work items' records.\n\nThis is trusted owner-account code, not a sandbox. The worker does not isolate the filesystem or the network, and the request says so.\n\n## Why\n\nThe function is the part of the policy that can do arbitrary analysis, so its loading, budget, failure handling and read access are specified and tested before dispatch calls it.\n\n## Design\n\n_The design is in request A; see the reference in the dependency note above._\n\nThis request depends on request A (policy contract and resolver), `WI-0332`, and request B (stage context), which it reads from. The shared design (policy file, `when` operators, resolution order, the function, context, decision evidence, lifecycle and compatibility) is in `.docs/work-items/WI-0332/work-item-request.md` on master, section \"Design\". Read it before planning; it is not repeated here. This request changes only what is listed below.\n\n## Requirements in this request\n\n### REQ_007 trusted-extension\n\nSupport one optional top-level trusted ESM function for both roles; module is a repository-root-relative .mjs path pinned to the trusted primary commit for team policies, or explicitly user-owned .mjs under sdlc home for user policies (repository modules still pinned to trusted primary). Reject traversal, symlink ancestors, nonregular files and unauthorized roots. Materialize immutable module bytes for the selected policy snapshot. V1 requires self-contained module source (no repository-relative/third-party imports or dynamic imports by contract; Node built-ins permitted subject to purity); document that this is trusted owner-account code, not a sandbox, and that workers do not enforce filesystem/network isolation. Require pure, deterministic behavior using supplied inputs and mediated reads; no external I/O, writes, clock, randomness or spawned background work. No promise to prevent intentional violations by trusted code.\n\n### REQ_008 function-execution\n\nInvoke the exported selectModel-style function once per applicable candidate start entry during a dispatch classification, after declarative selection. Accept synchronous or Promise-returning function; await its result within a worker lifetime budget. Pass a read-only/deep-frozen data context and declarative decision {model,source,rule,reason}; the read capability is established inside the worker or via an explicit request protocol, not structured-cloned as a function. Return undefined to keep the decision or exactly {model,reason} (alias/null, nonempty trimmed public-safe reason up to 512 characters without control characters). Invalid returns, missing exports, initialization errors, rejection, throw, timeout and worker failure yield needs-user with stable error code and no start/fallback. Timeout defaults to 2000ms, configurable via timeoutMs integer 1..10000 inclusive. Budget includes worker startup, module initialization, function execution and pending mediated reads; terminate worker and clean resources on success or failure.\n\n### REQ_009 mediated-repository-read\n\nOffer context.read(path) as an asynchronous read-only capability returning Promise<string|undefined> for repository-relative UTF-8 regular Git blobs at the pinned stage commit. Missing path returns undefined; absolute paths, parent traversal, symlinks or symlink ancestors, directories, submodules, invalid UTF-8/binary files and paths outside the repo are rejected. Resolve through immutable Git tree/blob access rather than checkout or shell interpolation. Other work-item records outside the current item are excluded from the capability; ordinary repository source files remain available. No external source is read by the host through this capability. Include reads in the extension time budget; do not log contents.\n\n## Acceptance criteria\n\n- **REQ_007_AC_001.** The selected function module is resolved and snapshotted from the trusted primary commit or explicitly configured sdlc-home location as allowed by policy ownership; work-item ref variants, traversal, symlink ancestry, absolute unapproved module locations and committed references to user-owned modules are rejected or ignored according to provenance rules.\n- **REQ_007_AC_002.** Documentation identifies executable policies as trusted code, explains self-contained module and purity constraints, and expressly states that arbitrary writes/network access are not prevented by workers. The supported test harness uses pure fixture modules and never relies on a worker for security isolation.\n- **REQ_008_AC_001.** A synchronous or asynchronous valid function can preserve (undefined) or replace the declarative decision with any supported alias or null and a valid reason; it receives immutable context and decision. The function is invoked exactly once per candidate within one classification and not again when launching that classified entry.\n- **REQ_008_AC_002.** Invalid alias, missing/blank/oversized/control-character reason, extra or missing return properties, null instead of object, wrong return types, missing export, import/initialization failure, throw, rejected promise and worker exit produce needs-user, an actionable stable error code and zero launches, without silent fallback.\n- **REQ_008_AC_003.** Default 2000ms and configurable integer timeout range are enforced across startup, top-level module initialization, invocation and pending reads. A hanging module or function, unresolved Promise or blocked mediated read is terminated; worker and temporary resources are cleaned; unrelated candidates can still complete. Invalid timeout settings fail policy validation.\n- **REQ_009_AC_001.** A valid relative text blob resolves at the pinned stage ref, not from the mutable working tree or another branch; missing file returns undefined; source files and current-item records can be read. A branch tip advance after classification starts does not alter reads.\n- **REQ_009_AC_002.** Absolute paths, traversal, symlink/ancestor, directory, submodule, binary/invalid UTF-8, other-item record and outside-repository paths are rejected, including platform-specific path separators/drive/UNC forms and NUL. Git arguments are not shell-interpolated. No outside content is returned.\n\n## Test cases (proposals; the planner writes the concrete cases)\n\nThe strategy gave one case per acceptance criterion. Titles were generic; the planner must make each case concrete with its own fixture data and assertions. Inspection cases need a named checklist.\n\n- **TC-007-001** (integration, evidence integration): The selected function module is resolved and snapshotted from the trusted primary commit or explicitly configured sdlc-home location as allowed by policy ownership; work-item ref variants, traversal, symlink ancestry, absolute unapproved module locations and committed references to user-owned modules are rejected or ignored according to provenance rules. Fixtures: FIX-007.\n- **TC-007-002** (inspection, evidence inspection): Documentation identifies executable policies as trusted code, explains self-contained module and purity constraints, and expressly states that arbitrary writes/network access are not prevented by workers. The supported test harness uses pure fixture modules and never relies on a worker for security isolation. Fixtures: FIX-007.\n- **TC-008-001** (integration, evidence integration): A synchronous or asynchronous valid function can preserve (undefined) or replace the declarative decision with any supported alias or null and a valid reason; it receives immutable context and decision. The function is invoked exactly once per candidate within one classification and not again when launching that classified entry. Fixtures: FIX-008.\n- **TC-008-002** (component, evidence component): Invalid alias, missing/blank/oversized/control-character reason, extra or missing return properties, null instead of object, wrong return types, missing export, import/initialization failure, throw, rejected promise and worker exit produce needs-user, an actionable stable error code and zero launches, without silent fallback. Fixtures: FIX-008.\n- **TC-008-003** (integration, evidence integration): Default 2000ms and configurable integer timeout range are enforced across startup, top-level module initialization, invocation and pending reads. A hanging module or function, unresolved Promise or blocked mediated read is terminated; worker and temporary resources are cleaned; unrelated candidates can still complete. Invalid timeout settings fail policy validation. Fixtures: FIX-008.\n- **TC-009-001** (integration, evidence integration): A valid relative text blob resolves at the pinned stage ref, not from the mutable working tree or another branch; missing file returns undefined; source files and current-item records can be read. A branch tip advance after classification starts does not alter reads. Fixtures: FIX-009.\n- **TC-009-002** (integration, evidence integration): Absolute paths, traversal, symlink/ancestor, directory, submodule, binary/invalid UTF-8, other-item record and outside-repository paths are rejected, including platform-specific path separators/drive/UNC forms and NUL. Git arguments are not shell-interpolated. No outside content is returned. Fixtures: FIX-009.\n\n## Fixtures\n\n\n\nEvery test uses temporary repositories and sdlc homes, deterministic records and fake launch and provider boundaries. No test runs a real agent, uses provider credentials, or reads the owner's configuration.\n\n## Out of scope\n\n- Do not implement or claim a sandbox for arbitrary malicious extension code.\n- Do not change other agent model selection or agent definition selection.\n- No extends, per-item policy overrides, queue-wide analysis, cost/token budgets, or policy editing UI/commands that do not already exist.\n- Do not run real agents or providers as part of testing or access owner configuration.\n\n- Calling the function from dispatch (request E), or deciding what the function should return.\n- A sandbox for malicious code. The documentation must not claim one.\n- Repository-relative or third-party imports inside the module.\n\n## How we know it is done\n\n- Every acceptance criterion above holds, and each listed test case has a passing test or a documented inspection.\n- The gates pass: `yarn typecheck`, `yarn build`, `yarn test`, `yarn test:integration`.\n- Every public schema this request adds or changes validates its fixtures.\n- Any documentation of behaviour this request changes (SKILL.md, README, schemas' descriptions) is corrected in the same change.\n- No test or fixture leaves a worker running, writes outside its temporary directories, or reaches the network; the timeout case terminates the worker.\n",
+    "sha256": "f69cd86ceaea18828118b3b0b4a24e57f13b0123202bee78141e0a061a987446"
+  },
+  "scope": [
+    {
+      "name": "module-pinning",
+      "description": "In the new module src/core/model-function-module.ts, `resolveModelFunctionModule`: the location rules by policy source, the trusted-commit read, the path and symbolic-link refusals with stable codes, and the immutable snapshot.",
+      "reason": "Request, REQ_007 and \"What is wanted\", first bullet."
+    },
+    {
+      "name": "function-runner",
+      "description": "In the new module src/core/model-function.ts, the worker runner `runModelFunction`, the budget resolution, the return validation, the stable failure codes, the termination of the worker and the removal of its temporary directory.",
+      "reason": "Request, REQ_008 and \"What is wanted\", second and third bullets."
+    },
+    {
+      "name": "repository-read",
+      "description": "In the new module src/core/model-repository-read.ts, `readRepositoryText`, the host side of `context.read`, and its wiring into the worker as an asynchronous, frozen `context.read`.",
+      "reason": "Request, REQ_009 and \"What is wanted\", fourth bullet."
+    },
+    {
+      "name": "documentation",
+      "description": "In SKILL.md, the trusted-function passage of the model-policy section: trusted code and not a sandbox, no isolation of files or network, self-contained and pure modules, the pinning rules, the call, the budget, `context.read` and the error codes.",
+      "reason": "Request, REQ_007 acceptance criterion 2 and \"How we know it is done\": documentation of the behaviour this request adds."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in the new file tests/model-policy/WI-0335.test.ts, beside the WI-0332 and WI-0333 files, built on temporary Git repositories, a temporary sdlc home and pure fixture modules.",
+      "reason": "Repository test policy: every work item adds its own test file."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "dispatch-unchanged",
+      "description": "Do not call the runner, the resolver or the reader from the dispatch classification, the dispatch preview or any other runtime code, and do not change the dispatch-agents output or schema, the orchestrator library, the agent definitions or the model any agent starts with (WI-0336).",
+      "reason": "Request, out of scope: \"Calling the function from dispatch (request E)\", \"Do not change other agent model selection or agent definition selection.\"",
+      "forbiddenFileWrites": [
+        "src/core/work-item-dispatch-agents.ts",
+        "src/core/work-item-dispatch.ts",
+        ".claude/scripts/sdlc-dispatch-preview.mjs",
+        ".claude/scripts/sdlc-orchestrator-lib.mjs",
+        "schemas/sdlc-cli-work-item-dispatch-agents/",
+        ".claude/agents/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "siblings-and-schemas-unchanged",
+      "description": "Do not change the policy resolver or the stage-context builder, the configuration keys and their validation, or any schema: no schema is added or changed, and the timeout keys of WI-0332 are used as they are.",
+      "reason": "Request: \"This request changes only what is listed below\" (REQ_007 to REQ_009); the policy contract, the configuration keys and the context are requests A and B (WI-0332, WI-0333).",
+      "forbiddenFileWrites": [
+        "src/core/model-policy.ts",
+        "src/core/model-selection-context.ts",
+        "schemas/",
+        ".claude/scripts/sdlc-configuration.mjs",
+        "config/defaults.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-sandbox-and-no-imports",
+      "description": "Implement and claim no sandbox for extension code, no filesystem or network isolation in the worker, and no support for repository-relative, third-party or dynamic imports inside a module; the documentation says so plainly.",
+      "reason": "Out of scope: \"Do not implement or claim a sandbox for arbitrary malicious extension code.\", \"A sandbox for malicious code. The documentation must not claim one.\", \"Repository-relative or third-party imports inside the module.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-extends-overrides-or-editing",
+      "description": "Add no `extends`, per-work-item policy override, queue-wide analysis, cost or token budget, or policy editing command.",
+      "reason": "Out of scope: \"No extends, per-item policy overrides, queue-wide analysis, cost/token budgets, or policy editing UI/commands that do not already exist.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data or orchestrator state, the user's HOME, configuration or sdlc home, or the network, and run no real agent or provider; they use temporary repositories, a temporary sdlc home and pure fixture modules, and leave no worker running.",
+      "reason": "Request, \"Fixtures\" and out of scope: \"Do not run real agents or providers as part of testing or access owner configuration.\"; \"No test or fixture leaves a worker running, writes outside its temporary directories, or reaches the network\".",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0335_REQ_001",
+        "name": "trusted-module",
+        "description": "A resolver, `resolveModelFunctionModule` exported from the new module src/core/model-function-module.ts, takes the resolved policy of WI-0332 (its source, `committed-explicit`, `committed-conventional`, `user-repository`, `user` or `built-in`, and its optional top-level `function` with `module`, `export` and `timeoutMs`), the repository root, the sdlc home and the trusted primary-branch commit the policy was resolved at (the tip of the primary branch, `master` otherwise `main`, resolved once when none is given), and returns either an immutable snapshot of the function's module or a refusal. The module path is a `.mjs` path. A policy of a committed source (`committed-explicit`, `committed-conventional`) may name only a repository-relative path, which is read as a regular tracked file from the trusted commit. A policy of a user source (`user-repository`, `user`) may name a repository-relative path, read from the trusted commit in the same way, or an absolute path of a user-owned file below the sdlc home (`SDLC_HOME` when set and not empty, otherwise `~/.sdlc`, as the caller passes it) that is a regular file with no symbolic link at it or at any ancestor below the sdlc home. The snapshot holds the module's bytes, their sha256, the location kind (`committed` with the commit, or `user-owned` with no commit), the export name and the declared `timeoutMs`; the bytes that are run are the snapshot's, so a later change to the working tree, the index, another branch, a `<ID>-planning` or context branch, or the user-owned file does not change a snapshot already taken. A refusal is a value, not a thrown error: `ok: false` with a stable `code` from module-path-invalid, module-location-unapproved, module-missing, module-not-regular, the offending path and a message built only from those values. The resolver is not part of `resolveModelPolicy` (WI-0332) and the module is never read or loaded by it or by `buildModelSelectionContext` (WI-0333). No import of another file is resolved: v1 modules are self-contained by contract.",
+        "reason": "Request, REQ_007: \"Support one optional top-level trusted ESM function for both roles; module is a repository-root-relative .mjs path pinned to the trusted primary commit for team policies, or explicitly user-owned .mjs under sdlc home for user policies (repository modules still pinned to trusted primary). Reject traversal, symlink ancestors, nonregular files and unauthorized roots. Materialize immutable module bytes for the selected policy snapshot. V1 requires self-contained module source ... document that this is trusted owner-account code, not a sandbox, and that workers do not enforce filesystem/network isolation. Require pure, deterministic behavior ... No promise to prevent intentional violations by trusted code.\" \"What is wanted\", first bullet: \"resolve and pin the module (committed policies: repository-relative `.mjs` at the trusted primary commit; user policies: a user-owned `.mjs` under the sdlc home), materialise its immutable bytes for the snapshot, and reject traversal, symlink ancestors, non-regular files and unapproved roots\". The sibling plans leave the module to this item: WI-0332 \"the module is not loaded here; request D loads it\", WI-0333 \"`context.read` is not part of the context (WI-0335)\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0335_REQ_001_AC_001",
+            "description": "In a temporary repository with a temporary sdlc home: for a policy of source `committed-explicit` or `committed-conventional` whose `function.module` is a repository-relative `.mjs` path, the snapshot holds exactly the bytes of that path at the trusted primary commit, with their sha256, the kind `committed` and that commit, also when the same path holds other bytes on a `<ID>-planning` branch, on a work item's context branch, in the index and in the working tree, and also when a user-owned file of the same name exists below the sdlc home. For a policy of source `user` or `user-repository`, a repository-relative module path resolves in the same way from the trusted commit, and an absolute path of a regular user-owned `.mjs` file below the sdlc home resolves to a snapshot of its bytes with the kind `user-owned` and no commit. A snapshot taken before a commit to the primary branch, an edit of the working tree or an edit of the user-owned file keeps its original bytes and sha256, and a function run from it (WI-0335_REQ_002) executes those bytes. The snapshot carries the declared `export` and `timeoutMs`."
+          },
+          {
+            "id": "WI-0335_REQ_001_AC_002",
+            "description": "Each of these gives a refusal with the stated `code`, no snapshot and no read of any other location: a path with a `..` segment, a path that is not `.mjs`, a path holding a NUL, and a path that carries a revision (`<ID>-planning:.sdlc/model-policy.mjs`, a work-item ref variant, also when that branch holds such a file) give `module-path-invalid`; an absolute path in a policy of a committed source, including a path to an existing user-owned module below the sdlc home (a committed reference to a user-owned module), and an absolute path of a user policy that is not below the sdlc home, give `module-location-unapproved`; a repository-relative path that is not tracked at the trusted commit (also when a planning branch or the working tree holds it), a user-owned path that does not exist, give `module-missing`; a tracked symbolic link, a path below a tracked symbolic link, a directory, a submodule entry, and a user-owned path that is, or passes below the sdlc home through, a symbolic link or names a directory, give `module-not-regular`."
+          },
+          {
+            "id": "WI-0335_REQ_001_AC_003",
+            "description": "SKILL.md documents, in the model-policy passage of section 7, \"Orchestrator configuration\" (the passage WI-0332 adds), the trusted function: that a policy's `function` module is trusted code of the owner's account and not a sandbox, and that workers do not enforce filesystem or network isolation, so arbitrary writes and network access are not prevented; that a module is self-contained (no repository-relative, third-party or dynamic imports; Node built-ins only as the purity rule allows) and pure and deterministic (no external I/O, writes, clock, randomness or spawned background work), with no promise to stop a deliberate violation; where a module may live and how it is pinned (the rules of AC_001 and AC_002); the call, the return, the budget, `context.read` and the stable error codes of WI-0335_REQ_002 and WI-0335_REQ_003; and that no dispatch calls the function yet (WI-0336). The tests of this work item use pure fixture modules and no test relies on a worker for isolation."
+          }
+        ]
+      },
+      {
+        "id": "WI-0335_REQ_002",
+        "name": "function-execution",
+        "description": "`runModelFunction`, exported from the new module src/core/model-function.ts, runs the selected function once per call for one candidate start entry and is asynchronous and returns a Promise of a value, never a thrown error: `{ ok: true, result }` with `result` `undefined` (keep the declarative decision) or exactly `{ model, reason }`, or `{ ok: false, code, message }` with no `result`. It takes the snapshot of WI-0335_REQ_001, the repository root (the context holds no path), a JSON context of model-selection-context/v1 (WI-0333) and the declarative decision `{ model, source, rule, reason }`, the `modelFunction` configuration (`timeoutMs`, `maxTimeoutMs`) and an optional host-side read function that defaults to the one of WI-0335_REQ_003. It materialises the snapshot's bytes in a private temporary directory, starts a worker thread, imports the module there, calls the named export with a deep-frozen copy of the context, to which a frozen asynchronous `read` is added inside the worker and not cloned from the host, and a deep-frozen decision, awaits the result of a synchronous or Promise-returning function, validates it in the host, then terminates the worker and removes the temporary directory whatever the outcome. The return is valid when it is `undefined`, or an object with exactly the own properties `model` (`sonnet`, `opus`, `haiku`, `fable` or `null`) and `reason` (a string with no control characters whose trimmed form is non-empty and at most 512 characters, returned trimmed). A refusal's `code` is stable and from timeout-invalid, export-missing, module-init-failed, function-threw, function-rejected, invalid-return, timeout, worker-failed, its message is built only from the code and the module's declared path and never holds exception text, and nothing falls back to the declarative decision or any other model. The budget is the snapshot's `timeoutMs` when it declares one, otherwise `modelFunction.timeoutMs` (2000 in the shipped defaults), an integer from 1 to `modelFunction.maxTimeoutMs` (10000 in the shipped defaults), otherwise `timeout-invalid` and no worker is started; it starts before the worker does and covers startup, module initialisation, the call and every pending read, and when it ends the worker is terminated. Dispatch does not call the function here: mapping a refusal to `needs-user` with no launch, and calling the function once per candidate of a classification, are WI-0336.",
+        "reason": "Request, REQ_008: \"Invoke the exported selectModel-style function once per applicable candidate start entry ... Accept synchronous or Promise-returning function; await its result within a worker lifetime budget. Pass a read-only/deep-frozen data context and declarative decision {model,source,rule,reason}; the read capability is established inside the worker or via an explicit request protocol, not structured-cloned as a function. Return undefined to keep the decision or exactly {model,reason} (alias/null, nonempty trimmed public-safe reason up to 512 characters without control characters). Invalid returns, missing exports, initialization errors, rejection, throw, timeout and worker failure yield needs-user with stable error code and no start/fallback. Timeout defaults to 2000ms, configurable via timeoutMs integer 1..10000 inclusive. Budget includes worker startup, module initialization, function execution and pending mediated reads; terminate worker and clean resources on success or failure.\" \"What is wanted\", second and third bullets. Out of scope: \"Calling the function from dispatch (request E)\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0335_REQ_002_AC_001",
+            "description": "A function module that returns `undefined` (synchronously or from a Promise), and ones that return `{model, reason}` for each of `sonnet`, `opus`, `haiku`, `fable` and `null` with a valid reason (synchronously or from a Promise), give `ok: true` with `result` `undefined` or exactly that object. The function receives a context whose own members equal the one passed (with `read` added) and a decision equal to the one passed, both deep-frozen (an assignment to either throws in the module), and `context.read` is a frozen function. A run calls the function exactly once: a function that reads once through `context.read` makes exactly one host-side read."
+          },
+          {
+            "id": "WI-0335_REQ_002_AC_002",
+            "description": "Each of these gives `ok: false`, no `result` and the stated stable `code`, so that a caller has no model to start with and nothing falls back to the declarative decision: a return with a model outside the four aliases (including `Opus`, `gpt-4` and a number), a missing, blank, 513-character or control-character (tab or newline inside) `reason`, a missing `model` or `reason` property, an extra property, `null`, an array, a string, a number or a function instead of an object, a non-string `reason`, and a Promise that resolves to any of them give `invalid-return`; a module without the named export, or whose export is not a function, gives `export-missing`; a module that throws at top level, imports a file that does not exist or has a syntax error gives `module-init-failed`; a function that throws (also a value that is not an Error) gives `function-threw`; a function whose Promise rejects gives `function-rejected`; and a module that ends its own worker thread gives `worker-failed`. A reason of exactly 512 characters is valid, and one with leading and trailing spaces is returned trimmed. The same defect gives the same `code` and message on every run, and a thrown or rejected value's text never appears in the refusal. A run's worker and temporary directory are gone after each of them."
+          },
+          {
+            "id": "WI-0335_REQ_002_AC_003",
+            "description": "With the shipped defaults the budget of a snapshot that declares no `timeoutMs` is 2000, a declared `timeoutMs` takes precedence over `modelFunction.timeoutMs`, and 1 and `maxTimeoutMs` are accepted while 0, a negative number, 1.5, a string, NaN and a value above `modelFunction.maxTimeoutMs` (also a declared one above a configured `maxTimeoutMs` of 3000) give `timeout-invalid` with no worker started and no temporary directory made. A module that never finishes loading (a top-level infinite loop, and a top-level Promise that never resolves), a function that never returns, a function whose Promise never resolves, and a function waiting on a `context.read` that never completes each give `timeout` once the budget has passed; two reads that each take less than the budget but together take more give `timeout`, so reads are part of the one budget; and in each case the worker is terminated and its temporary directory removed before the call returns (the test observes no live worker and an empty scratch directory). A run that hangs does not delay or fail a concurrent run of another candidate, which completes with its own result."
+          }
+        ]
+      },
+      {
+        "id": "WI-0335_REQ_003",
+        "name": "mediated-repository-read",
+        "description": "`readRepositoryText`, exported from the new module src/core/model-repository-read.ts and the host side of `context.read`, reads one repository-relative path as UTF-8 text from the Git object database at a pinned commit, never from a working tree, the index or a branch name: `context.read(path)` is asynchronous and read-only, and resolves to the text of a regular blob (a tree entry of mode 100644 or 100755), or to `undefined` when the path does not exist at the commit. The commit is the one the stage context pins (`source.commit`) and is read once; the current work item is the one the context names. A path is refused, by rejecting with an error whose `code` is stable and from read-path-invalid, read-excluded, read-not-regular, read-not-text, when it is not a canonical repository-relative path (empty, absolute, holding a backslash, a drive or UNC form or a NUL, or having a `..`, `.` or empty segment, a trailing slash included: `read-path-invalid`), when it lies below `.docs/work-items/` outside the current work item's own directory (`read-excluded`: the records of other work items; the current item's records and ordinary repository files stay readable), when it or an ancestor is a symbolic link, or it names a directory or a submodule entry (`read-not-regular`), or when the blob is not valid UTF-8 or holds a NUL byte (`read-not-text`). Git runs with an argument vector and no shell, so a path is never interpreted by a shell or as an option or a pattern. The read counts against the budget of WI-0335_REQ_002 and no content is logged.",
+        "reason": "Request, REQ_009: \"Offer context.read(path) as an asynchronous read-only capability returning Promise<string|undefined> for repository-relative UTF-8 regular Git blobs at the pinned stage commit. Missing path returns undefined; absolute paths, parent traversal, symlinks or symlink ancestors, directories, submodules, invalid UTF-8/binary files and paths outside the repo are rejected. Resolve through immutable Git tree/blob access rather than checkout or shell interpolation. Other work-item records outside the current item are excluded from the capability; ordinary repository source files remain available. No external source is read by the host through this capability. Include reads in the extension time budget; do not log contents.\" \"What is wanted\", fourth bullet.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0335_REQ_003_AC_001",
+            "description": "In a temporary repository: `context.read` of a repository-relative text path returns the exact text (multi-byte characters and an empty file, which gives the empty string, included) of the blob at the pinned commit, also when a later commit on the same branch, another branch or the working tree holds other content, and a branch tip advanced after the reader was created does not change what it returns; a path that does not exist at the commit gives `undefined`; an ordinary source file, a file whose name holds spaces or shell metacharacters and a record of the current work item can be read. Through a function run it works as in the host: the function receives the text, and the host reader is called once per `context.read` call."
+          },
+          {
+            "id": "WI-0335_REQ_003_AC_002",
+            "description": "Each of these rejects with the stated `code` and returns no content: an absolute path (`/etc/passwd`, and an absolute path of a file inside the repository), `..`, `src/../x`, `./src/a.ts`, a path with an empty segment or a trailing slash, an empty path, a path with a NUL, a backslash path (`src\\a.ts`, `..\\x`), a drive path (`C:\\x`, `C:/x`) and a UNC path (`\\\\server\\share\\x`, `//server/share/x`) give `read-path-invalid`; a record below `.docs/work-items/` of another work item (its work-item.json, request and a task record) gives `read-excluded`, while the same kinds of record of the current work item are read; a tracked symbolic link (also one that points outside the repository), a file below a tracked symbolic link, a directory and a submodule entry give `read-not-regular`; and a binary file (a NUL byte) and a file that is not valid UTF-8 give `read-not-text`. A path holding shell syntax (`$(touch SIDE)`, `;touch SIDE`), a leading `-` or a glob character (`*.md`) is neither run nor expanded: it reads the blob of that exact name or gives `undefined`, and no side-effect file is created. Through a function run, the rejection reaches the function as an error with the same `code`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0335_REQ_004",
+        "name": "dispatch-unchanged",
+        "description": "Existing behavior is otherwise unchanged: dispatch, the model any agent starts with, the policy resolver, the stage-context builder, the configuration keys and every schema stay as they are, no code outside tests/ and outside the new modules themselves imports the new modules, no existing test changes, and the quality gates pass.",
+        "reason": "Request, \"What is wanted\": \"The function is the part of the policy that can do arbitrary analysis, so its loading, budget, failure handling and read access are specified and tested before dispatch calls it.\" Out of scope: \"Calling the function from dispatch (request E)\", \"Do not change other agent model selection or agent definition selection.\" \"How we know it is done\": the gates pass. This is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0335_REQ_004_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists no path of src/core/work-item-dispatch-agents.ts, src/core/work-item-dispatch.ts, .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs, .claude/scripts/sdlc-configuration.mjs, config/defaults.json, src/core/model-policy.ts, src/core/model-selection-context.ts, schemas/ (any schema) or .claude/agents/, and no test file that exists on master; no file outside tests/ and outside src/core/model-function-module.ts, src/core/model-function.ts and src/core/model-repository-read.ts imports any of the three (src/core/model-function.ts importing src/core/model-repository-read.ts for the default read is allowed); and `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 (`schema-validate --root schemas` over every `*.schema.json`) and `node ./bin/cli.js work-item validate --work-item WI-0335 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0335/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds three internal modules and documentation; no command, option, dispatch output, schema or record changes, and nothing calls the modules yet.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
