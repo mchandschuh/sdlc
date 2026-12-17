@@ -1,6 +1,6 @@
 ---
 title: Add the sdlc question ask, answer, resolve and withdraw commands
-priority: medium
+priority: urgent
 ---
 
 ## Observed need
