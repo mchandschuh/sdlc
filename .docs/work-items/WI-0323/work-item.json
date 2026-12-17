@@ -1,0 +1,233 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0323",
+  "status": "planned",
+  "title": "Add sdlc work-item proof-check: report the marked tests that pass without the work item's production change",
+  "priority": "medium",
+  "authoredBy": "sdlc-implementer WI-0168",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "high",
+    "testing": "moderate"
+  },
+  "type": "feature",
+  "objective": "Add `sdlc work-item proof-check --work-item <ID> [--json]`, a read-only report that gives the reviewer the fail-without-change proof as a fact: for every executable test case with a testImplementations entry in the implementation result recorded on the context branch, it runs the recorded test by its recorded path and selector in a temporary detached worktree at the branch tip in which the branch's other changes are restored to their merge-base content, and reports `fails`, `passes-without-change` or `not-run` with a reason; it also reports the test titles the tip lacks in the test files the branch changes (`removed-tests`) and the test cases whose recorded test count fell. It exits 0 whenever the report was produced and 1 when it could not run, changes nothing in the checkout, removes its worktree on every path out, has a closed response schema, follows the command help standard, is listed in SKILL.md, and is named by the implementer and reviewer definitions. Wiring the report into hooks, the `implemented` transition or the integrator, judging a test's quality, and changes to `work-item trace` are not part of it.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0323-proof-check",
+      "created": false,
+      "rationale": "Isolates the proof-check command, its response schema, the help and documentation changes and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nRepository: sdlc. Found by WI-0168 (research of the reliability failure modes of automated SDLC systems). Its report,\n`.docs/work-items/WI-0168/reliability-failure-modes.md` (on branch `WI-0168-reliability-guardrails` until WI-0168 is\nmerged), names this need as failure mode FM-01 \"Verification that cannot fail\".\n\nAn agent that writes the code also writes the tests that are meant to show the code works, and nothing runs those\ntests against the code as it was before the change. Evidence:\n\n- `.claude/agents/sdlc-implementer.md` (Implement) tells the implementer to \"show that the new tests fail without the\n  production change, and record that proof: which tests fail, and which pass either way and why\". The proof is prose\n  in the implementation result. `.claude/agents/sdlc-reviewer.md` tells the reviewer to \"check the recorded\n  fail-without-change proof, and spot-check\" it by hand. No command runs it.\n- `.docs/process-reviews/2026-11-29.md`, issue \"Required strategy findings: a test case that a wrong implementation\n  passes\": 4 of the 6 required strategy findings of that window (for example WI-0141 SR-1: a definition that keeps the\n  old form beside the new one passes the case), and the same issue in a later window (8 of 11 over two windows). Each\n  cost another planner run and strategy round.\n- The same file, issue \"Tests were deleted to make the suite pass\": commit 42944f4 removed four dispatch tests instead\n  of pinning their round limits, and the suite was green.\n- WI-0155 (active) reports a marker that is not directly above its test; its request shows `sdlc work-item trace` exiting\n  0 with 207 rows and 0 gaps for a branch whose reviewer found a required defect. It checks where a marker sits, not\n  whether the test can fail.\n\n## Required behavior\n\n- `sdlc work-item proof-check --work-item <ID> [--json]` reads the work item's context branch and the primary branch\n  and, without changing the checkout it runs in, reports for every executable test case that has a\n  `testImplementations` entry in the implementation result whether the recorded test fails when the work item's\n  production change is absent.\n  - It builds a temporary detached worktree at the branch tip and restores to their merge-base content every path the\n    branch changed that is neither a recorded test path nor under `.docs/work-items/<ID>/`.\n  - It runs each recorded test by its recorded path and selector, with a time limit, and reports one of: `fails`\n    (the expected result), `passes-without-change`, or `not-run` with the reason (the path or selector does not\n    exist, the run timed out, the dependencies are missing).\n  - It reports the test titles that the merge base has in the test files the branch changes and the tip lacks\n    (`removed-tests`), and the test cases whose recorded test count at the tip is lower than at the merge base for the\n    same path.\n  - It removes the temporary worktree on every path out, and reports the commands it ran with their exit codes.\n- The report names, for each test case, the test case reference, path, selector and result, and a summary count per\n  result. `--json` has a response schema; the human output is one line per test case and a summary.\n- The exit status is 0 when the report was produced, whatever it found, and 1 when it could not run (no such work item,\n  no context branch, the temporary worktree could not be made). A `passes-without-change` is not an error: the\n  implementer already records which tests pass either way and why, and the reviewer judges it. The report gives the\n  reviewer the fact instead of leaving it to a spot check.\n- The command follows the command help standard (help metadata, golden help file, characterization rows) and is listed\n  in SKILL.md. The sdlc-implementer and sdlc-reviewer definitions name it as the way to produce and to check the\n  fail-without-change proof.\n\n## Scope limits\n\n- A report only. It is not wired into a Git hook, the implementer's \"implemented\" transition or the integrator; that\n  is the later request that wires the reliability checks after agents have used the commands across several work items\n  (draft key `WI-0168-implementer-wire-reliability-checks`).\n- It does not judge whether a test is meaningful, does not run mutation testing, and does not change\n  `sdlc work-item trace` or WI-0155's marker-position check.\n- It runs only the recorded tests of the work item, never the whole suite, and uses only local Git and the repository's\n  own test runner; no network, no provider.\n- Keep the output of this work item to a medium size, at most 6 requirements and 15 test cases (the planner's\n  `moderate` budget). When planning finds it larger, the planner splits it into additional work items instead of\n  producing a large one.\n",
+    "sha256": "f0dfd7ba1a858037525dc810ad4aeaf40357c4e197a5792f02da74beb9effe7d"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "proof-check-command",
+      "description": "Add src/cli/commands/work-item/proof-check.command.ts and src/core/work-item-proof-check.ts for `sdlc work-item proof-check --work-item <ID> [--json]`: read the context branch named by the work item's work-item.json on the primary branch, its test-strategy and implementation records and its test files from Git (never from the checkout's working tree); build the temporary detached worktree in the system temporary directory, restore merge-base content, link the repository's installed dependencies as the state script's prepareCheckout does, run each recorded test with the repository's own runner (vitest) by path and selector under a time limit that the report function takes as a parameter and the command sets to a default, compute removed-tests and the test counts with findTestDeclarations, and remove the worktree on every path out.",
+      "reason": "Request, \"Required behavior\", first and third bullets."
+    },
+    {
+      "name": "response-schema",
+      "description": "Add the closed response schema schemas/sdlc-cli-work-item-proof-check/v1/sdlc-cli-work-item-proof-check.schema.json.",
+      "reason": "Request, \"Required behavior\", second bullet: \"`--json` has a response schema\"."
+    },
+    {
+      "name": "help-rows-and-documentation",
+      "description": "Add the help metadata, the golden help file tests/fixtures/cli-help/work-item-proof-check.txt and the row of tests/fixtures/cli-help/work-item.txt, the contribution file tests/support/cli-command-fixtures/work-item-proof-check.json (its success row reuses the existing fixture-repository kind `abandonable`), the entries of the pinned command-module lists, and the SKILL.md text.",
+      "reason": "Request, \"Required behavior\", fourth bullet: \"The command follows the command help standard ... and is listed in SKILL.md.\""
+    },
+    {
+      "name": "agent-definitions",
+      "description": "Name the command in .claude/agents/sdlc-implementer.md (Implement) as the way to produce the fail-without-change proof and in .claude/agents/sdlc-reviewer.md (review criteria) as the way to check it, next to the existing sentences.",
+      "reason": "Request, \"Required behavior\", fourth bullet: \"The sdlc-implementer and sdlc-reviewer definitions name it as the way to produce and to check the fail-without-change proof.\""
+    },
+    {
+      "name": "tests",
+      "description": "Add tests/work-item-proof-check.test.ts (temporary repositories, the repository's own vitest linked into them) and tests/agent-definitions/WI-0323.test.ts.",
+      "reason": "Every requirement needs a test that fails when it is violated."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "report-only-no-wiring",
+      "description": "The command is a report. It is not wired into a Git hook, the implementer's `implemented` transition, the integrator or the dispatch classification, and no agent guard rule, state-script command or orchestrator configuration key is added for it.",
+      "reason": "Request, \"Scope limits\", first bullet: \"A report only. It is not wired into a Git hook, the implementer's \"implemented\" transition or the integrator; that is the later request that wires the reliability checks\".",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        ".claude/agents/sdlc-integrator.md",
+        "config/defaults.json",
+        ".sdlc/config.json",
+        "schemas/sdlc-config/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-trace-change-no-judgement",
+      "description": "Do not change `sdlc work-item trace`, its response schema, its tests or WI-0155's marker-position check, and do not judge whether a test is meaningful or run mutation testing. The command may import the exported `findTestDeclarations` of src/core/test-declarations.ts; it does not change that module.",
+      "reason": "Request, \"Scope limits\", second bullet: \"It does not judge whether a test is meaningful, does not run mutation testing, and does not change `sdlc work-item trace` or WI-0155's marker-position check.\"",
+      "forbiddenFileWrites": [
+        "src/core/work-item-trace.ts",
+        "src/core/test-declarations.ts",
+        "src/cli/commands/work-item/trace.command.ts",
+        "schemas/sdlc-cli-work-item-trace/",
+        "tests/work-item-trace.test.ts",
+        "tests/support/cli-command-fixtures/work-item-trace.json",
+        "tests/fixtures/cli-help/work-item-trace.txt"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "recorded-tests-local-only",
+      "description": "The command runs only the recorded tests of the work item, never the whole suite, and uses only local Git and the repository's own test runner: no network, no provider, no package installation. Tests use temporary repositories and never read or write the repository's own .docs data, the user's HOME configuration or the network.",
+      "reason": "Request, \"Scope limits\", third bullet: \"It runs only the recorded tests of the work item, never the whole suite, and uses only local Git and the repository's own test runner; no network, no provider.\"; repository test policy (WI-0056).",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0323_REQ_001",
+        "name": "restored-worktree",
+        "description": "`sdlc work-item proof-check --work-item <ID> [--json]` must read the work item's context branch (the `context.branch.name` of its work-item.json on the primary branch) and the primary branch from Git and, without changing the checkout it runs in, build a temporary detached worktree at the context-branch tip in which every path the branch changed since its merge base with the primary branch, that is neither a path recorded in a `testImplementations` entry of the work item nor under `.docs/work-items/<ID>/`, has its merge-base content; it must remove the temporary worktree on every path out of the command.",
+        "reason": "Request, \"Required behavior\", first bullet and its first sub-bullet: \"reads the work item's context branch and the primary branch and, without changing the checkout it runs in, reports ...\"; \"It builds a temporary detached worktree at the branch tip and restores to their merge-base content every path the branch changed that is neither a recorded test path nor under `.docs/work-items/<ID>/`.\"; fourth sub-bullet: \"It removes the temporary worktree on every path out, and reports the commands it ran with their exit codes.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0323_REQ_001_AC_001",
+            "description": "In the temporary worktree that the recorded tests run in, a file the branch modified has its merge-base content, a file the branch added is absent, and a file the branch deleted is present with its merge-base content (a test helper that no `testImplementations` entry records included), while a recorded test file and a file under `.docs/work-items/<ID>/` keep their tip content."
+          },
+          {
+            "id": "WI-0323_REQ_001_AC_002",
+            "description": "A run changes nothing in the checkout it runs in: its HEAD, every branch ref, its index, the status of its working tree (an uncommitted file that existed before the run included) and the list of its worktrees are as before the run."
+          },
+          {
+            "id": "WI-0323_REQ_001_AC_003",
+            "description": "No temporary worktree and no directory of one is left after a run, whether its results are `fails`, `passes-without-change`, or `not-run` because a test timed out."
+          }
+        ]
+      },
+      {
+        "id": "WI-0323_REQ_002",
+        "name": "recorded-test-results",
+        "description": "For every test case that the work item's test strategy defines as executable and that has a `testImplementations` entry in an implementation result recorded on the context branch, the command must run the recorded test, selected by the entry's path and selector, in the temporary worktree with a time limit, and report one of `fails` (the expected result), `passes-without-change`, or `not-run` with its reason: the path or the selector does not exist, the run timed out, or the dependencies are missing. It runs only the recorded tests, never the whole suite.",
+        "reason": "Request, \"Required behavior\", first bullet, second sub-bullet: \"It runs each recorded test by its recorded path and selector, with a time limit, and reports one of: `fails` (the expected result), `passes-without-change`, or `not-run` with the reason (the path or selector does not exist, the run timed out, the dependencies are missing).\"; first bullet: \"for every executable test case that has a `testImplementations` entry in the implementation result\"; \"Scope limits\": \"It runs only the recorded tests of the work item, never the whole suite\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0323_REQ_002_AC_001",
+            "description": "A recorded test that fails in the temporary worktree is reported `fails`, and one that passes there `passes-without-change`; each test is selected by its recorded path and selector alone, so a failing test of the same file that no entry records changes no result, and an executable test case without an entry, like a test case that is not executable (its `procedure.executionMode` is not `executable`), has no result; a recorded test whose file cannot load in the temporary worktree, because it imports a file the branch added, is `fails`."
+          },
+          {
+            "id": "WI-0323_REQ_002_AC_002",
+            "description": "A recorded path that does not exist in the worktree, a selector that selects no test of its path, a test that runs longer than the time limit, and a worktree whose dependencies are not installed each give `not-run` with a reason that tells the four apart, never `fails` or `passes-without-change`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0323_REQ_003",
+        "name": "removed-tests-and-counts",
+        "description": "The command must report the test titles that the merge base has in the test files the branch changes and the tip lacks (`removed-tests`), and the test cases whose recorded test count at the tip is lower than at the merge base for the same path.",
+        "reason": "Request, \"Required behavior\", first bullet, third sub-bullet: \"It reports the test titles that the merge base has in the test files the branch changes and the tip lacks (`removed-tests`), and the test cases whose recorded test count at the tip is lower than at the merge base for the same path.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0323_REQ_003_AC_001",
+            "description": "For a branch that removes one test from a test file it changes and deletes a second test file, the report names each removed test with its path and title, and names no title that the tip still has, none that the tip adds, and none of a test file the branch does not change."
+          },
+          {
+            "id": "WI-0323_REQ_003_AC_002",
+            "description": "A test case whose recorded path declares fewer tests at the tip than at the merge base is reported with both counts; a test case whose count is equal or higher, or whose path does not exist at the merge base, is not."
+          }
+        ]
+      },
+      {
+        "id": "WI-0323_REQ_004",
+        "name": "report",
+        "description": "The report must name, for each test case, the test case reference, path, selector and result, give a summary count per result, and list the commands it ran with their exit codes. With `--json` the command must print one response that a closed response schema describes; the human output is one line per test case and a summary.",
+        "reason": "Request, \"Required behavior\", first bullet, fourth sub-bullet: \"... and reports the commands it ran with their exit codes.\"; second bullet: \"The report names, for each test case, the test case reference, path, selector and result, and a summary count per result. `--json` has a response schema; the human output is one line per test case and a summary.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0323_REQ_004_AC_001",
+            "description": "With `--json` the command prints one `cli-work-item-proof-check/v1` response (`https://schemas.handschuh.dev/sdlc/cli-work-item-proof-check/v1`) that validates against the closed schema `schemas/sdlc-cli-work-item-proof-check/v1/sdlc-cli-work-item-proof-check.schema.json` and holds, for each test case, its reference, path, selector, result and the reason of a `not-run`, a count for each of the three results, the removed tests, the test cases with a lower count, and each command run with its exit code; the schema rejects a response with an extra property and a `result` outside the three values."
+          },
+          {
+            "id": "WI-0323_REQ_004_AC_002",
+            "description": "Without `--json` the output has one line per test case with its reference, path, selector and result (and the reason of a `not-run`), then one line per removed test and per lower count, and ends with a summary line that gives the count of each result."
+          }
+        ]
+      },
+      {
+        "id": "WI-0323_REQ_005",
+        "name": "exit-status",
+        "description": "The exit status must be 0 when the report was produced, whatever it found (`passes-without-change` and `not-run` included), and 1 when the command could not run: no such work item, no context branch, or the temporary worktree could not be made.",
+        "reason": "Request, \"Required behavior\", third bullet: \"The exit status is 0 when the report was produced, whatever it found, and 1 when it could not run (no such work item, no context branch, the temporary worktree could not be made). A `passes-without-change` is not an error\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0323_REQ_005_AC_001",
+            "description": "A run whose report holds a `passes-without-change` result and a `not-run` result exits 0, with and without `--json`."
+          },
+          {
+            "id": "WI-0323_REQ_005_AC_002",
+            "description": "A work item that does not exist, a work item whose context branch does not exist, and a run in which the temporary worktree cannot be made each exit 1 with empty stdout and one line on stderr that names the cause, and leave the checkout and its list of worktrees as they were."
+          }
+        ]
+      },
+      {
+        "id": "WI-0323_REQ_006",
+        "name": "help-documentation-and-definitions",
+        "description": "The command must follow the command help standard (help metadata, a golden help file, characterization rows with a parser entry) and be listed in SKILL.md, and the definitions of the sdlc-implementer and the sdlc-reviewer must name it as the way to produce and to check the fail-without-change proof; every other command behaves as before.",
+        "reason": "Request, \"Required behavior\", fourth bullet: \"The command follows the command help standard (help metadata, golden help file, characterization rows) and is listed in SKILL.md. The sdlc-implementer and sdlc-reviewer definitions name it as the way to produce and to check the fail-without-change proof.\" The unchanged criterion is the one permitted criterion that existing behavior is otherwise unchanged, bounded by \"Scope limits\": \"does not change `sdlc work-item trace`\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0323_REQ_006_AC_001",
+            "description": "The help metadata declares a one-sentence summary, the options `--work-item` (required) and `--json`, an example, and the exit statuses 0 and 1; the golden help file `tests/fixtures/cli-help/work-item-proof-check.txt` exists and the golden file of the `work-item` group lists the command; the contribution file `tests/support/cli-command-fixtures/work-item-proof-check.json` holds the characterization rows, captured literals and parser entry; and `tests/cli-help.test.ts`, `tests/cli-command-behavior.test.ts` and `tests/command-discovery.test.ts` pass."
+          },
+          {
+            "id": "WI-0323_REQ_006_AC_002",
+            "description": "SKILL.md lists `work-item proof-check` in the command table with what it reads, its three results, `removed-tests`, and its exit statuses, and says it is not wired into a Git hook, the `implemented` transition or the integrator."
+          },
+          {
+            "id": "WI-0323_REQ_006_AC_003",
+            "description": "`.claude/agents/sdlc-implementer.md` (section Implement) names `sdlc work-item proof-check --work-item <ID>` as the way to produce the fail-without-change proof and `.claude/agents/sdlc-reviewer.md` (the review criteria) as the way to check it; their existing sentences about that proof stay."
+          },
+          {
+            "id": "WI-0323_REQ_006_AC_004",
+            "description": "`sdlc work-item trace`, the Git hooks, the agent guard, the state script and the configuration are unchanged; `git diff --name-only master...HEAD` lists only the implementation task's owned paths and paths under `.docs/work-items/WI-0323/`; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0323 --json` pass."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0323/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a read-only command and a response schema; every existing command, schema and hook keeps its behavior.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
