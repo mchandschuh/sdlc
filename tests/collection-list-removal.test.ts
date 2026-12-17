@@ -810,6 +810,7 @@ describe('remaining commands', () => {
       'cli/commands/bundle/list.command.ts',
       'cli/commands/bundle/pack.command.ts',
       'cli/commands/bundle/prune.command.ts',
+      'cli/commands/completion.command.ts',
       'cli/commands/config/show.command.ts',
       'cli/commands/doctor.command.ts',
       'cli/commands/guidelines/show.command.ts',

@@ -100,6 +100,8 @@ export async function discoverCommands(moduleUrl: string, context: SdlcCommandCo
   const selected = selectedCommandFiles(files, commandRoot(moduleUrl), commandSuffix(moduleUrl), first);
   if (selected === files) return loadCommands(files, context);
   const commands = await loadCommands(selected, context);
+  // A selected module reads the catalog of every command (`sdlc completion`): load every module (WI-0302).
+  if (commands.some((command) => command.needsFullCatalog === true)) return loadCommands(files, context);
   // No selected module declares a command named `first` (a file or directory named unlike its commands): load every module.
   return commands.some((command) => firstToken(command) === first) ? commands : loadCommands(files, context);
 }

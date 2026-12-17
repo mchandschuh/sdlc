@@ -54,7 +54,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -112,4 +112,67 @@ task:
       ref: .docs/work-items/WI-0307/steps/WI-0307-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch WI-0307-summary-withdrawn-status at tip 30f79ee0 (one implementation commit on master 1b6d7e5d). No high finding; decision accepted. summaryFromRequest (src/core/work-item-summary.ts) now sets the status to `document.status ?? 'written'`; parseRequestDocument types `status` as the only value `withdrawn` and returns it only for that value, so a request without the key stays `written` and nothing else in the report or the plain output changes. The schema status description, the help and its golden file, the SKILL.md section 2 row and the section 3.1 sentence say that a withdrawn request is `withdrawn`. The three executable cases are marked in a new file tests/work-item-summary/WI-0307.test.ts, the inspection case is reproduced by diff reading, and the WI-0143 test TC-REQUEST-STATUS-READERS has only its pinned expectations for the withdrawn request changed (marker and title kept, no WI-0307 marker added). The reviewer re-ran typecheck 0, build 0, the full suite through STATE gate-run 0 (1774 tests: 1773 passed, 0 failed, 1 skipped), the schema gate 0, work-item trace 0 (6 rows, 0 gaps) and STATE validate valid; merge-check is not registered. No lesser finding worth a draft."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read in the code. The only production change is one expression in summaryFromRequest; the plain output builds its Status line from report.status, so the plain and JSON outputs agree and equal the status work-item list reports (discovery.ts reports `document.status ?? 'written'` as well). The new test TC-SUMMARY-WITHDRAWN-PLAIN asserts the exact plain lines for a withdrawn request with and without an acceptance mapping, and that the decided withdrawn output equals the decided written output except for the Status line. TC-SUMMARY-WITHDRAWN-JSON asserts status `withdrawn`, equality with the list status for the same item, and equality of every other member with the request without the key, decided and undecided. Mutation by reasoning: restoring `status: 'written'` in summaryFromRequest fails both tests at their first status expectation, as the implementer's recorded red run shows (.claude/.scratch/WI-0307/implementer-fail-before-change.txt). The amended criteria of WI-0143_REQ_008_AC_002, WI-0101_REQ_001_AC_002 and WI-0265_REQ_003_AC_001 are declared in `amends` of WI-0307_REQ_001 and `work-item amendments` lists them, so WI-0307 prevails."
+        evidenceRefs:
+          - WI-0307-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The schema diff changes only the description line of `status` in cli-work-item-summary/v2 (keywords, properties and examples unchanged). The help diff changes only the description paragraph; the golden file matches the wrapped help, and tests/cli-help.test.ts passes in the full run. The SKILL.md row names `withdrawn` for a request whose front matter has `status: withdrawn` and `written` otherwise. The extra change to the SKILL.md section 3.1 sentence (`keeps Status: written for a decided request that is not withdrawn`) is inside the owned path SKILL.md and keeps the document consistent with the row, so it is accepted."
+        evidenceRefs:
+          - WI-0307-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "TC-SUMMARY-WRITTEN-UNCHANGED asserts the exact plain lines and JSON status `written` for a request without the key. Non-goals: `git diff --name-only master...HEAD` lists only the two WI-0307 task records, SKILL.md, the summary schema v2, summary.command.ts, work-item-summary.ts, the golden help file and the two test files, all inside the implementation task's ownedPaths; none is under a forbiddenFileWrites entry (list, withdraw, request rule, v1 schema untouched). Existing tests: only tests/work-item-summary.test.ts changed in an existing file, and there only the withdrawn expectations of the WI-0143 test (a change that the plan names as beyond a re-pin, proven by the separate marked WI-0307 tests); its marker and title are kept and no other test moved. Trace: 6 rows, 0 gaps; each executable case has exactly one testImplementations entry and one marker directly above an `it(` whose title starts with the id; the inspection case TC-SUMMARY-DOCUMENTATION has an operational verification entry which the reviewer reproduced by reading the four sources and the diff. The new tests use mkdtemp repositories, no live .docs data, HOME or network."
+        evidenceRefs:
+          - WI-0307-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0307-20000000#result/implementation
+        claim: Read `git diff master...HEAD` in full at 30f79ee0 (9 files) and the unchanged parseRequestDocument and discovery code that supplies `status`. Every changed path is in the implementation task's ownedPaths and outside every forbiddenFileWrites entry.
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .docs/work-items/WI-0307/steps/WI-0307-20000000-implementation.yaml
+        claim: "On 30f79ee0 with a clean worktree, each through STATE gate-run: `yarn typecheck` exit 0 (.claude/.scratch/WI-0307/reviewer-typecheck.txt), `yarn build` exit 0 (reviewer-build.txt), `yarn test --reporter=json` exit 0 (reviewer-test.json): 1774 tests, 1773 passed, 0 failed, 1 skipped; the three WI-0307 tests and WI-0143-10000000_TC-REQUEST-STATUS-READERS passed. The schema gate (schema-validate over every schema file, HOME and SDLC_CONFIG as in SKILL.md section 8) exit 0, every schema PASS. `STATE validate --work-item WI-0307` valid."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0307/steps/WI-0307-10000000-test-strategy.yaml
+        claim: "`work-item trace --work-item WI-0307` exit 0: 6 rows, 0 gaps, 0 unresolved references; markers at tests/work-item-summary/WI-0307.test.ts lines 113, 150 and 180. `work-item amendments --work-item WI-0307` lists the three amends links, each to a complete work item."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "`work-item merge-check` is not registered in this build; no merge-check result exists."
+      - "The reviewer did not run a mutated copy; the fail-without-change proof rests on the implementer's recorded red run and on reasoning, because the production change is a single expression that each marked test asserts directly."
+      - "The repository has no .docs/repository-guidelines.md on master, so no escalation area exists and none was judged."
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0307-30000000_EXEC-REVIEW-R1
+      status: succeeded

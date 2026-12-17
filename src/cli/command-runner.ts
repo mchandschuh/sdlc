@@ -9,6 +9,51 @@ function rootHelpOrVersion(args: readonly string[]): boolean {
   return args.every((argument) => argument === '-h' || argument === '--help' || argument === '-v' || argument === '--version');
 }
 
+/** The farthest edit distance at which a known command is suggested for an unknown one. */
+const MAX_SUGGESTION_DISTANCE = 2;
+
+/** The Levenshtein distance between two words: single-character insertions, deletions and substitutions. */
+function editDistance(left: string, right: string): number {
+  let previous = Array.from({ length: right.length + 1 }, (_value, index) => index);
+  for (let row = 1; row <= left.length; row += 1) {
+    const current = [row];
+    for (let column = 1; column <= right.length; column += 1) {
+      const substitution = previous[column - 1]! + (left[row - 1] === right[column - 1] ? 0 : 1);
+      current.push(Math.min(previous[column]! + 1, current[column - 1]! + 1, substitution));
+    }
+    previous = current;
+  }
+  return previous[right.length]!;
+}
+
+/**
+ * The command a user most likely meant, or undefined. The unknown word is the first word of `args` that names no
+ * command at its level: the words before the first option are walked down the command tree of the catalog, and the
+ * word below a group or command that has subcommands but names none of them is the unknown one. A suggestion needs
+ * exactly one known name at that level within MAX_SUGGESTION_DISTANCE; with none, or two or more, there is none.
+ * An unknown option is never an unknown word.
+ */
+export function suggestCommand(catalog: HelpCatalog, args: readonly string[]): string | undefined {
+  const words: string[] = [];
+  for (const argument of args) {
+    if (argument.startsWith('-')) break;
+    words.push(argument);
+  }
+  let path = ROOT_HELP_PATH;
+  for (const word of words) {
+    const prefix = path === ROOT_HELP_PATH ? '' : `${path} `;
+    const names = [...new Set(catalog.listing(path).map((entry) => entry.path.slice(prefix.length).split(' ')[0]!))];
+    if (names.length === 0) return undefined;
+    if (names.includes(word)) {
+      path = `${prefix}${word}`;
+      continue;
+    }
+    const near = names.filter((name) => editDistance(word, name) <= MAX_SUGGESTION_DISTANCE);
+    return near.length === 1 ? near[0] : undefined;
+  }
+  return undefined;
+}
+
 interface CommandNode {
   readonly name: string;
   module?: SdlcCommandModule;
@@ -91,7 +136,7 @@ export async function runDiscoveredCommands(
   version: string,
 ): Promise<number | undefined> {
   let catalog: HelpCatalog | undefined;
-  const context: SdlcCommandContext = { schemaRegistryRoot, renderHelp: (path) => catalog!.render(path) };
+  const context: SdlcCommandContext = { schemaRegistryRoot, renderHelp: (path) => catalog!.render(path), helpCatalog: () => catalog! };
   const commands = await discoverCommands(moduleUrl, context);
   catalog = createHelpCatalog(commands);
   const help = catalog;
@@ -124,6 +169,8 @@ export async function runDiscoveredCommands(
       if (!commands.some((command) => commandMatchesArguments(command.command, args))) {
         console.error('Run \"sdlc --help\" to see available options.');
       }
+      const suggestion = suggestCommand(help, args);
+      if (suggestion !== undefined) console.error(`Did you mean "${suggestion}"?`);
     });
   const groups = new Map<string, readonly SdlcCommandModule[]>();
   for (const command of commands) {

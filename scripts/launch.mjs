@@ -47,7 +47,8 @@
 //                       <slug> is the directory name of the repository and <id8> the first 8 characters of its id
 //   4. repository       .sdlc/config.json as committed on the primary branch (master, otherwise main): the team
 //                       policy keys only (gates, reviewRounds, strategyRounds, stewardEvery, stabilityImproverEvery,
-//                       staleLock, acceptance); a machine-scope key (caps, models, commitTrailer, paths) is rejected
+//                       staleLock, acceptance, scoring, modelPolicy); a machine-scope key (caps, models, commitTrailer,
+//                       paths) is rejected
 //   5. environment      <SDLC_CONFIG>/config.json
 //   6. flags            the command-line options above
 // <sdlc home> is $SDLC_HOME when it is set and not empty, otherwise ~/.sdlc. A problem names the file (or the
@@ -133,8 +134,8 @@ layer's gates replace the gates below, and --gate replaces them all):
   3. user-repository  <sdlc home>/repositories/<slug>-<id8>/config.json, per user and never committed; <slug> is the directory name
                       of the repository and <id8> the first 8 characters of its id
   4. repository       .sdlc/config.json as committed on the primary branch (master, otherwise main): the team policy keys only
-                      (gates, reviewRounds, strategyRounds, stewardEvery, stabilityImproverEvery, staleLock, acceptance, scoring);
-                      a machine-scope key (caps, models, commitTrailer, paths) is rejected
+                      (gates, reviewRounds, strategyRounds, stewardEvery, stabilityImproverEvery, staleLock, acceptance, scoring,
+                      modelPolicy); a machine-scope key (caps, models, commitTrailer, paths) is rejected
   5. environment      <SDLC_CONFIG>/config.json
   6. flags            the options above
 <sdlc home> is $SDLC_HOME when it is set and not empty, otherwise ~/.sdlc. \`sdlc config show --origin\` prints the effective

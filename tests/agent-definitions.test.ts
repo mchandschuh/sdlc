@@ -357,7 +357,9 @@ describe('sdlc agent definitions', () => {
     const postMergeFailure = /the merge has already landed: clean up \(see "Clean up after a merge"\), then flag the item \(below\)[^.]*, release the lock/u;
     const planIntegrate = markdownSection(body, '## Stage `plan-integrate`');
     expect(planIntegrate, 'plan-integrate post-merge validation failure').toMatch(/`sdlc work-item validate --work-item <ID> --json`[\s\S]*?If it is not valid/u);
-    expect(planIntegrate, 'plan-integrate failure path cleans up first').toMatch(postMergeFailure);
+    // WI-0202: the command runs the validation and the cleanup and keeps the merge; the integrator flags what it reports.
+    expect(planIntegrate, 'plan-integrate failure path: the command keeps the merge and cleans up').toMatch(/the merge has already landed and is never reverted: the command goes on with the cleanup/u);
+    expect(planIntegrate, 'plan-integrate failure path: the integrator flags the failure the command reports').toMatch(/run `STATE flag --work-item <ID> --by sdlc-integrator --reason "<the failure line the command wrote on standard error>"`/u);
     expect(planIntegrate, 'plan-integrate cleanup step').toContain('Clean up after a merge');
     const integrate = markdownSection(body, '## Stage `integrate`');
     expect(integrate, 'integrate failure path cleans up first').toMatch(postMergeFailure);
@@ -375,15 +377,16 @@ describe('sdlc agent definitions', () => {
     }
     const command = section.indexOf('sdlc work-item update-dependents');
     expect(command, 'after the validation step').toBeGreaterThan(section.indexOf('sdlc work-item validate --work-item <ID> --json'));
-    expect(command, 'before the cleanup step').toBeLessThan(section.indexOf('Clean up (see "Clean up after a merge")'));
+    // WI-0202: the command runs the step; the cleanup is the step after it.
+    expect(command, 'before the cleanup step').toBeLessThan(section.indexOf('The cleanup of the worktree'));
     // The numbered step that runs the command, up to the next numbered step.
     const step = section.split(/ (?=\d+\. )/u).find((part) => part.includes('sdlc work-item update-dependents')) ?? '';
     expect(step, 'the dependents step is a numbered step of its own').toMatch(/^\d+\. /u);
     expect(step, 'the dependents step is not the validation step').not.toContain('sdlc work-item validate');
-    expect(step, 'commits only that file').toContain('stage only that file');
-    expect(step, 'commits only when it changed').toMatch(/prints nothing[^.]*commit nothing/u);
-    expect(step, 'a failed command or commit').toMatch(/If the command or the commit fails, put the file back as the merge left it/u);
-    expect(step, 'handled as a failed validation').toMatch(/handle the failure as a failed validation[^.]*flag the item/u);
+    expect(step, 'commits only that file').toContain('commits only it');
+    expect(step, 'commits only when it changed').toMatch(/when that file changed, the command commits only it/u);
+    expect(step, 'a failed command or commit').toMatch(/If the command or the commit fails, the command puts the file back as the merge left it/u);
+    expect(step, 'reported as a failed step').toMatch(/reports the failed step `record-dependents`/u);
     const opening = /The only file content you change.*?\.(?= [A-Z]|$)/u.exec(flat(body))?.[0] ?? '';
     expect(opening, 'the statement of the file content the integrator changes').not.toBe('');
     expect(opening).toContain('.docs/work-item-dependents.json');
@@ -3753,5 +3756,28 @@ describe('edit drafts of request-only work items (WI-0243)', () => {
     expect(ask, 'an edit of the work item named by workItem').toMatch(/A `requests` entry that has `workItem` is an edit draft: the user approves or rejects it as an edit of the request of that work item/u);
     expect(ask, 'carried out with request approve or reject').toContain('Carry out the answer with `request approve <key>` or `request reject <key> --reason <the user\'s reason>`, as for a new draft');
     expect(ask, 'approve moves it to accepted/').toContain('`request approve <key>` moves an edit draft from `requires-approval/` to `accepted/`, where the filer applies it');
+  });
+});
+
+describe('WI-0202 the integrator lands an accepted plan with one command', () => {
+  // SDLC-TEST-CASE: WI-0202-10000000_TC-DEFINITION-RUNS-COMMAND
+  it('WI-0202-10000000_TC-DEFINITION-RUNS-COMMAND the integrator\'s plan-integrate stage runs land-plan, takes no lock itself, stops on a refusal and flags a failure, and the Exclusive lock section exempts that stage', async () => {
+    const body = await integratorBody();
+    const stage = markdownSection(body, '## Stage `plan-integrate`');
+    expect(stage, 'the plan-integrate section').not.toBe('');
+    expect(stage, 'runs land-plan with the prompt\'s work item, round, commit and the trailer').toMatch(/STATE land-plan --work-item <ID> --round <Round> --commit <Commit> --trailer "<the Co-Authored-By trailer given in your session instructions>"/u);
+    for (const separate of ['STATE overlap', 'git merge --no-ff <planning branch>', 'git merge --abort', 'git worktree remove', 'git branch -d', 'STATE clear --work-item <ID> --key planning', 'STATE lock --name integrator', 'STATE unlock --name integrator']) {
+      expect(stage, `the stage no longer has the integrator run ${separate}`).not.toContain(separate);
+    }
+    expect(stage, 'a refusal: report the holder and stop, without flagging').toMatch(/- 2: a refusal, with nothing changed: the report's `refusal` names the held lock and its holder\. Report the holder and stop; do not flag\./u);
+    expect(stage, 'a failure is flagged with the command\'s failure line').toMatch(/Any other non-zero status[^]*?run `STATE flag --work-item <ID> --by sdlc-integrator --reason "<the failure line the command wrote on standard error>"`/u);
+    expect(stage.indexOf('STATE flag'), 'the only flag is on the failure path').toBeGreaterThan(stage.indexOf('Any other non-zero status'));
+    expect(stage.split('STATE flag'), 'one flag command in the stage').toHaveLength(2);
+    expect(stage, 'the validation is a step the command runs').toContain('4. `sdlc work-item validate --work-item <ID> --json` in the main checkout is valid');
+    expect(stage, 'the overlap stays advisory').toContain('Do not send the plan back');
+    const lock = markdownSection(body, '## Exclusive lock');
+    expect(lock, 'the lock section names the stage and the command').toContain('In stage `plan-integrate` you take and release no integrator lock yourself: `land-plan` takes and releases the integrator lock of the primary branch (`--target <primary branch>`) itself');
+    expect(lock, 'the lock is still taken for stage integrate, per merge target').toContain('`STATE lock --name integrator --target <primary branch> --owner sdlc-integrator --work-item <ID>`');
+    expect(stage, 'the dependents step runs after the validation and before the cleanup, in the command').toMatch(/4\. `sdlc work-item validate[^]*? 5\. Record dependents[^]*?`sdlc work-item update-dependents`[^]*?`<ID>: chore\(work-item\): record dependents`[^]*? 6\. The cleanup/u);
   });
 });

@@ -54,7 +54,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -112,4 +112,174 @@ task:
       ref: .docs/work-items/WI-0332/steps/WI-0332-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence, and confirm the recorded TC-DOCS-INSPECTION checklist.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1 review of branch WI-0332-model-policy-contract at tip e0c3b40b (one implementation commit on merge base
+      42e25bb9 of master; master has since moved to 2f1a63ad, which the branch refresher handles). Decision: accepted,
+      no high finding. I read work-item.json, all task records, the full diff and the changed code and tests, and ran
+      sdlc work-item amendments --work-item WI-0332: every requirement and criterion is in force and none amends or is
+      amended by another work item. .docs/repository-guidelines.md does not exist on master, so no escalation area
+      applies.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: >-
+        Met by the code and by tests that fail if it breaks. resolveModelPolicy builds the candidate list source by
+        source (committed explicit from .sdlc/config.json read at one pinned primary-branch commit, committed
+        conventional, per-user repository file, user file, then the built-in policy) and never reads the merged
+        modelPolicy; the first present candidate is selected and a failure is a refusal with no fall-through. Repository-
+        relative paths are read with git ls-tree and git cat-file at the commit with a check of every component for a
+        symbolic link, a directory, a submodule and a missing entry; absolute paths only from the two user files, with
+        an lstat of every component. modelPolicy in the SDLC_CONFIG layer is refused naming that layer's file. The
+        function module is never read or loaded (no import or read of it exists in src/core/model-policy.ts). Mutants I
+        ran in a scratch copy outside the worktree each fail a test: symbolic-link check disabled, absolute path allowed
+        in the committed file, '..' check removed, disk lstat check removed, SDLC_CONFIG refusal removed.
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: >-
+        Met. schemas/model-policy/v1/model-policy.schema.json is closed at every level (additionalProperties false,
+        description and examples on each property) and passes the schema gate. parseModelPolicy uses YAML.parseDocument
+        with uniqueKeys and refuses YAML errors, tags, anchors and aliases before toJS, validates with the compiled
+        schema, then rule-name uniqueness per role, every when (leaves, operand types, finite and ordered min/max,
+        non-empty any/all, at most four logical levels) and the timeout bound. Mutants that remove the duplicate-name
+        check, the tag check, the min-greater-than-max check, the finiteness check or the timeout bound each fail a marked
+        test. The one survivor (the semantic custom-score-key regexp) is shadowed by the schema's leaf patternProperties,
+        which refuses the same keys, so behavior is unchanged. TC-DOCS-INSPECTION DOC-1 to DOC-5 hold against the diff:
+        the scores description of the score schema, SKILL.md section 5 and .docs/work-item-scoring.md no longer say a
+        custom key changes no model; SKILL.md section 7 'Model policy' documents the file, schema, sources and
+        precedence, path rules, trust rule, configuration keys and that no dispatch consults a policy yet; the schema
+        examples and the SKILL.md example put the risk rules before the routine rule and include a custom key and a
+        planning count; schemas/sdlc-cli-work-item-dispatch-agents is unchanged.
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: >-
+        Met. config/defaults.json sets modelPolicy null and modelFunction {timeoutMs 2000, maxTimeoutMs 10000};
+        sdlc-config/v2 describes both (modelFunction closed, modelPolicy also in the CommittedFile definition);
+        POLICY_KEYS gains modelPolicy and modelFunction stays machine scope; validateConfig checks a non-empty string or
+        null modelPolicy and integer timeouts of at least 1 with timeoutMs not above maxTimeoutMs, naming the key; a
+        policy's function.timeoutMs is bounded by the configured maxTimeoutMs in the validator (0, 1.5, 10001 refused,
+        10000 and 1 accepted; 5000 refused with maxTimeoutMs 3000). A mutant of that bound fails
+        TC-FUNCTION-TIMEOUT-BOUND.
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-004'
+      status: satisfied
+      summary: >-
+        Met. git diff --name-only master...HEAD lists no src/core/work-item-dispatch-agents.ts,
+        .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs,
+        schemas/sdlc-cli-work-item-dispatch-agents/, .claude/agents/ or .sdlc/ path; every changed path is in the
+        implementation task's ownedPaths or is a WI-0332 task record. The four existing test files change only by
+        expected-value re-pins (7 lines, no marker added, moved or removed). Each of the nine executable cases has one
+        testImplementations entry and one marker directly above a test whose title holds its id; the inspection and
+        operational cases have recorded passed executions. Tests use temporary repositories and sdlc homes
+        (tests/support/configuration-layers.ts) and in-memory documents, no live .docs, HOME or network. The gates pass
+        (EVID-002).
+      evidenceRefs:
+      - EVID-002
+      - EVID-004
+      findingRefs: []
+    findings:
+    - id: WI-0332-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: >-
+        Priority lesser; not pursued. The semantic check of a custom score key in the validator is redundant with the
+        schema's leaf patternProperties, so a mutant of it survives. Both produce a problem naming the rule and the
+        path, so behavior is correct and the redundancy harms nothing.
+      requestedChange: >-
+        None in this work item.
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - src/core/model-policy.ts
+      evidenceRefs:
+      - EVID-003
+    - id: WI-0332-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: >-
+        Priority lesser; not pursued. The refusal for a primary branch that moves while the files are read has no test
+        (the implementer records this), and an absolute path under a directory reached through a symbolic link is
+        refused, as the request's path rule requires. Both are documented limitations; WI-0333 to WI-0336 do not depend
+        on either.
+      requestedChange: >-
+        None in this work item.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      affectedRefs:
+      - src/core/model-policy.ts
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0332-20000000#result/implementation
+      tier: inspection
+      source: agent
+      claim: >-
+        The reviewer read work-item.json, every task record, git diff master...HEAD in full, src/core/model-policy.ts,
+        the configuration changes, the schemas, the documentation and tests/model-policy/WI-0332.test.ts, and compared
+        each requirement and acceptance criterion with them.
+    - id: EVID-002
+      kind: test
+      ref: tests/model-policy/WI-0332.test.ts
+      tier: integration
+      source: host
+      claim: >-
+        Through STATE gate-run --work-item WI-0332 --agent sdlc-reviewer on tip e0c3b40b: yarn typecheck 0, yarn build 0,
+        yarn test 0 (.claude/.scratch/WI-0332/reviewer-test-results.json: 1732 tests, 1731 passed, 0 failed, 1 skipped;
+        all nine WI-0332 tests passed); the schema gate of SKILL.md section 8 exit 0 (114 PASS, 0 FAIL, PASS
+        schemas/model-policy/v1/model-policy.schema.json; .claude/.scratch/WI-0332/reviewer-schema-gate.txt);
+        STATE validate and sdlc work-item validate --work-item WI-0332 --json valid. STATE gates prints yarn
+        typecheck, yarn build and yarn test.
+    - id: EVID-003
+      kind: command
+      ref: src/core/model-policy.ts
+      tier: unit
+      source: agent
+      claim: >-
+        Mutants of a copy of the branch outside the worktree, each run with npx vitest run
+        tests/model-policy/WI-0332.test.ts: duplicate-name check off, min/max order check off, finiteness check off,
+        timeout bound off, tag check off, symbolic-link check off (git and disk), absolute path allowed in the committed
+        file, '..' check off and SDLC_CONFIG refusal off each fail exactly one marked test; the custom-key regexp mutant
+        survives because the schema refuses the same keys.
+    - id: EVID-004
+      kind: command
+      ref: .docs/work-items/WI-0332/work-item.json
+      tier: cli-audit
+      source: host
+      claim: >-
+        sdlc work-item trace --work-item WI-0332: 33 rows, 0 gaps, 0 unresolved references; TC-DOCS-INSPECTION
+        (inspection) and TC-SCOPE-AND-GATES (operational) have recorded passed executions and no marker. sdlc work-item
+        merge-check is not registered in this build, so there is no merge-check result.
+    limitations:
+    - work-item merge-check is not registered in this build, so there is no merge-check result; the merge train and the
+      integrator judge conflicts. Master has moved since the merge base (SKILL.md and others may overlap); I did not
+      rebase or merge to check.
+    - Nothing in dispatch consults the resolver, so the tests prove the validator and resolver only, not model selection
+      at dispatch (WI-0334, WI-0336).
+    - The gate runs were queued behind other work items' gate runs; one yarn test run started while a yarn build was
+      still queued and passed regardless.
+    nonClaims:
+    - This review is not an approval to deploy or publish; integration is the integrator's step.
+    executionReceipt:
+      executionId: WI-0332-30000000_EXEC-REVIEW-R1
+      status: succeeded

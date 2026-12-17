@@ -4,7 +4,7 @@ taskUid: WI-0202-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Land an accepted plan with one state-script command and have the integrator run it
 objective: Add `land-plan` to the orchestrator state script, which lands an accepted or declined plan in one run under the integrator lock with the stage's checks, overlap check, `--no-ff` merge and message, validation, cleanup and planning-state clearing, and prints one JSON report; rewrite stage `plan-integrate` of the integrator definition to run it and flag its failures; and add the tests of the WI-0202 strategy.
 references:
@@ -71,7 +71,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -123,6 +123,7 @@ task:
           - WI-0202-10000000#test-case/WI-0202-10000000_TC-LAND-DECLINED
           - WI-0202-10000000#test-case/WI-0202-10000000_TC-NO-TRAILER
           - WI-0202-10000000#test-case/WI-0202-10000000_TC-REFUSE-UNACCEPTED
+          - WI-0202-10000000#test-case/WI-0202-10000000_TC-STARTS-VERIFICATION
       - id: WI-0202-20000000_OBJ-002
         statement: The command holds the integrator lock from before its first check until after its last step, and a held integrator or main-checkout lock is a refusal with exit 2 that changes nothing.
         inputRefs:
@@ -140,6 +141,7 @@ task:
           - WI-0202-10000000#test-case/WI-0202-10000000_TC-MERGE-CONFLICT
           - WI-0202-10000000#test-case/WI-0202-10000000_TC-VALIDATION-FAILS
           - WI-0202-10000000#test-case/WI-0202-10000000_TC-CLEANUP-FAILS
+          - WI-0202-10000000#test-case/WI-0202-10000000_TC-STARTS-VERIFICATION
       - id: WI-0202-20000000_OBJ-004
         statement: Stage `plan-integrate` of the integrator definition runs `land-plan` and flags its failures, and everything else is unchanged.
         inputRefs:
@@ -170,4 +172,204 @@ task:
       - "Add one test per executable command case, WI-0202-10000000_TC-LAND-ACCEPTED, WI-0202-10000000_TC-LAND-DECLINED, WI-0202-10000000_TC-NO-TRAILER, WI-0202-10000000_TC-REFUSE-UNACCEPTED, WI-0202-10000000_TC-REFUSE-PRECONDITIONS, WI-0202-10000000_TC-LOCK-HELD, WI-0202-10000000_TC-MERGE-CONFLICT, WI-0202-10000000_TC-VALIDATION-FAILS and WI-0202-10000000_TC-CLEANUP-FAILS, in a new describe block of tests/claude-entry-dispatch.test.ts built on its `planningFixture()`, `stateResult()`, `git()` and `write()` helpers (`stateResult()` keeps standard error, which the one-line assertions read), with a local `user.name` and `user.email` set in the fixture repository, with a linked planning worktree created beside the fixture and removed with it; and one test for WI-0202-10000000_TC-DEFINITION-RUNS-COMMAND in a new describe block of tests/agent-definitions.test.ts. Each test has exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title. The state script reads the fixture's orchestrator configuration and state from the fixture's Git common directory; no test uses this repository's .docs data or live state, the user's HOME, or the network."
       - Record fail-before evidence that WI-0202-10000000_TC-LAND-ACCEPTED and WI-0202-10000000_TC-DEFINITION-RUNS-COMMAND fail against the unchanged script and definition, and that every executable WI-0202 case passes after the change.
       - Run the gates after the final edit and record a verification.tests entry for WI-0202-10000000_TC-UNCHANGED-AND-GATES with the diff checks it names.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`land-plan --work-item <ID> --round <n> --commit <sha> [--trailer <text>] [--primary <branch>]` is a new command of .claude/scripts/sdlc-orchestrator-state.mjs. It resolves the trailer (the configured `commitTrailer` when it is not empty, else `--trailer`; neither is a usage error, exit 1, nothing taken or changed), takes the integrator lock (owner sdlc-integrator, work item <ID>) and holds it until its last step, refuses with exit 2 when the integrator lock or then the main-checkout lock is held, and runs the named checks in order, stopping at the first that fails with nothing merged or changed (exit 3, one line on standard error, a report): request-only, strategy-review (the dispatch classification must list the work item in plan-integrate with exactly this round and commit), planning-worktree, planning-paths, main-checkout and overlap. It merges the planning branch in the main checkout with `git merge --no-ff --no-edit` (one -m per paragraph: the subject, an `Overlaps:` paragraph, a `Declined findings:` paragraph naming the round and quoting the recorded reason, the trailer), with the repository's hooks; a merge that did not create a merge commit of the planning tip is aborted when MERGE_HEAD exists and reported as the failed step `merge`. After a landed merge it runs every step whatever an earlier one reports and never reverts the merge: the CLI validation of the checkout the script runs from in the main checkout, `git worktree remove` and `git branch -d` (never forced), `git worktree prune`, the confirmation that the branch and the worktree are gone, and the clearing of the planning state. It prints one JSON report on standard output for every outcome except a usage error (`mergeCommit`, `overlaps`, `validation`, `cleanup`, `refusal`, `failure`), writes one line on standard error for a refusal or a failure, and exits 0 (landed, every step passed), 2 (refused) or 3 (a failed check, merge or later step). The integrator definition's stage `plan-integrate` now runs the command with the prompt's work item, round and commit and the session's trailer, takes and releases no lock itself, stops without flagging on exit 2 (waiting and rerunning while only the main-checkout lock is held) and flags the work item with the command's failure line on any other non-zero exit. Ten marked tests: nine command tests in tests/claude-entry-dispatch.test.ts and one definition test in tests/agent-definitions.test.ts; one WI-0076 expectation re-pinned."
+      changes:
+        - id: WI-0202-20000000_CHANGE-001
+          type: production-code
+          summary: "`land-plan` added as one entry of the `commands` table with the helpers `oneLine`, `runGit` (Git without the caller's GIT_DIR and related variables, output captured, never throws), `gitError`, `listedWorktrees` and `landPlan`; the usage comment at the top documents its options, checks, merge, steps, report and exit statuses, and the header sentence \"It never touches a working tree, an index or a ref.\", the closing note and the exit-code paragraph name `land-plan` as the one exception (it merges into the primary branch in the main checkout and removes the planning worktree and branch) and the new meaning of exit 3. The classification (`classifyRepository`, already imported) is the strategy-review check; no change to sdlc-dispatch-preview.mjs was needed. Whether the merge landed is decided from the primary tip and its second parent, not from Git's exit code."
+          objectiveRefs:
+            - WI-0202-20000000_OBJ-001
+            - WI-0202-20000000_OBJ-002
+            - WI-0202-20000000_OBJ-003
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0202-20000000_CHANGE-002
+          type: documentation
+          summary: "Stage `plan-integrate` rewritten: the integrator runs `STATE land-plan ... --trailer \"<the Co-Authored-By trailer given in your session instructions>\"`, reads the report, and the five steps the command performs are described (the check list, the advisory overlap, the merge and its message, `sdlc work-item validate --work-item <ID> --json` in the main checkout, the cleanup and the clearing of the planning state) without instructing the integrator to run them. Exit 0 reports; exit 2 reports the holder and stops without flagging (waiting 20 seconds and rerunning, up to 10 times, while the main-checkout lock is held); any other non-zero exit runs `STATE flag --work-item <ID> --by sdlc-integrator --reason \"<the failure line>\"`. \"Exclusive lock\" says that in this stage the integrator runs neither `STATE lock` nor `STATE unlock` (an unlock after a refusal would remove the holder's lock), \"Common preconditions\" and \"Clean up after a merge\" each gain one paragraph saying that in this stage the command does these steps, and \"Report\" gains the stage's report. Every sentence of the pinned bullets and of stage `integrate` is kept; the `## Stage `integrate`` section is byte for byte as on master (compared with the text up to \"## Clean up after a merge\")."
+          objectiveRefs:
+            - WI-0202-20000000_OBJ-004
+          paths:
+            - .claude/agents/sdlc-integrator.md
+        - id: WI-0202-20000000_CHANGE-003
+          type: test-code
+          summary: "A new describe block `WI-0202 land-plan` at the end of the file with nine marked tests, built on `planningFixture()`, `state()`, `git()`, `write()`, `commitAll()`, `ownedTask()` and `StateResult`, and new helpers `landRecord`, `landFixture` (FIX-LAND-PLAN: a linked planning worktree beside the fixture, a local Git identity, a `commit-msg` hook that records that it ran and the integrator lock's owner record, an optional overlapping plan, outside path, conflicting file or newer planning commit, and a temporary HOME), `landRun` (the state script with a temporary HOME and without SDLC_CONFIG), `landSnapshot`, `landClassified`, `landParagraphs`, `landParents`, `landReport` and `oneLineOf`. No existing test or helper changed. The rebase onto master stopped on one conflict in this file (both sides appended a describe block at the end); both blocks were kept."
+          objectiveRefs:
+            - WI-0202-20000000_OBJ-001
+            - WI-0202-20000000_OBJ-002
+            - WI-0202-20000000_OBJ-003
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+        - id: WI-0202-20000000_CHANGE-004
+          type: test-code
+          summary: "A new describe block with one marked test, WI-0202-10000000_TC-DEFINITION-RUNS-COMMAND. Re-pin: in WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE the one plan-integrate expectation `'plan-integrate failure path cleans up first'` (which required the removed text \"the merge has already landed: clean up ..., then flag the item (below) ..., release the lock\") is replaced by two expectations that pin the new text (the command keeps the merge and goes on with the cleanup; the integrator flags the failure line the command wrote). The test's marker, title, the validation expectation and every assertion about stage `integrate` and the shared cleanup section are unchanged; it gets no new test case and no marker."
+          objectiveRefs:
+            - WI-0202-20000000_OBJ-004
+          paths:
+            - tests/agent-definitions.test.ts
+        - id: WI-0202-20000000_CHANGE-006
+          type: production-code
+          summary: "Rework round 1 (rebase onto master cb966c5a, which stopped on conflicts in the four files and was resolved keeping both sides). `land-plan` now takes and releases the integrator lock of the merge target, the primary branch (`acquireLock(..., holder, primary)`, `releaseLock(root, 'integrator', holder, { target: primary })`, the `lock` and `unlock` events carry the target, the owner and the work item), as `lock`/`unlock --target` (WI-0262) and the holder-only unlock (WI-0127) require. After a valid validation and before the cleanup it performs plan-integrate step 5 (WI-0171): `<sdlc>/bin/cli.js work-item update-dependents` in the main checkout, and when `.docs/work-item-dependents.json` changed one commit of only that file, `<ID>: chore(work-item): record dependents`, with the trailer; a failed command or commit restores the file as the merge left it (`git restore --source=HEAD --staged --worktree`, or `git rm --cached` and deletion when HEAD has none), keeps the merge, runs the cleanup and reports the failure (phase `dependents`, name `record-dependents`, exit 3). The step is skipped after a failed validation. The report has a new `dependents` entry ({ outcome: succeeded|failed|skipped, changed, commit, error? }). The usage comment documents both and keeps master's exit-code wording on amendment requests together with land-plan's exit 3 wording; the definition lists step 5 (Record dependents) before the cleanup, which is now step 6, keeps master's `--target` wording in \"Exclusive lock\" and \"Common preconditions\", and names the `dependents` step in the report."
+          objectiveRefs:
+            - WI-0202-20000000_OBJ-001
+            - WI-0202-20000000_OBJ-002
+            - WI-0202-20000000_OBJ-003
+            - WI-0202-20000000_OBJ-004
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+            - .claude/agents/sdlc-integrator.md
+        - id: WI-0202-20000000_CHANGE-007
+          type: test-code
+          summary: "Rework round 1: three strategy test cases added during implementation (TC-RECORD-DEPENDENTS, TC-DEPENDENTS-FAILS, TC-TARGET-LOCK) with three marked tests in the WI-0202 describe block of tests/claude-entry-dispatch.test.ts; the fixture `landFixture` commits the reverse dependency map on the primary branch (built by the checkout's CLI) and merges it into the planning branch so that the unchanged-map cases still end in the merge commit and a fast-forward stays possible, with an option `dependents` (`changes`, `fails`); TC-LAND-ACCEPTED also asserts the report's `dependents` entry. TC-DEFINITION-RUNS-COMMAND now also pins the `--target` wording and the dependents step order. Re-pins (expected values only; markers and titles unchanged, no new case): WI-0171-10000000_TC-INTEGRATOR-STEP now pins the text of the dependents step as the command performs it (the command commits only the map when it changed, puts it back as the merge left it on a failure and reports the failed step `record-dependents`; the step comes before the cleanup step of the new numbering) instead of the instructions the integrator followed by hand. WI-0127-10000000_TC-DEFINITIONS-IDENTITY and WI-0262-10000000_TC-DEFINITIONS are unchanged: the definition keeps one `STATE lock` command and every lock command names `--target <primary branch>`; the stage note that the integrator takes and releases no lock in `plan-integrate` is worded without a lock command in code. The two conflicting describe blocks of tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts were kept side by side."
+          objectiveRefs:
+            - WI-0202-20000000_OBJ-001
+            - WI-0202-20000000_OBJ-002
+            - WI-0202-20000000_OBJ-003
+            - WI-0202-20000000_OBJ-004
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+            - tests/agent-definitions.test.ts
+            - .docs/work-items/WI-0202/steps/WI-0202-10000000-test-strategy.yaml
+        - id: WI-0202-20000000_CHANGE-008
+          type: test-code
+          summary: "Rework round 4 (FIND-004 and FIND-005 of review round 3): the strategy gains the case WI-0202-10000000_TC-STARTS-VERIFICATION (purpose \"Added during implementation:\"; listed in COV-001 and COV-003 and in minimumRequiredTestCaseRefs) for WI-0273_REQ_007 and WI-0273_REQ_007_AC_001, complete on master, which have stage plan-integrate start `STATE primary-gates-verify --primary <primary>` after the merge and which `land-plan` now serves (startPrimaryVerification, called once the merge commit is verified); WI-0202 amends nothing, because no WI-0202 criterion enumerates the command's steps as a closed list and WI-0202_REQ_001_AC_001 does not exclude the step. A marked test of that id in the WI-0202 describe block of tests/claude-entry-dispatch.test.ts runs the command on temporary repositories and reads each fixture's event log: a landed plan logs exactly one primary-gates-verify start event, branch master and commit equal to the report's mergeCommit, and one end event with outcome passed; a landing whose dependents step commits the map still logs one start event for the merge commit; a held integrator lock (exit 2), a failed check (planning-paths, exit 3) and a conflicting merge (exit 3, phase merge) log none. The helper landRun now returns only after every verification the command started has ended (landSettled, from the start and end events of the log), so no detached primary-gates-verify-run outlives its fixture in any landing test (FIND-005). The command, the definition and every other test are unchanged. The existing WI-0273 test that asserts the plan-integrate ordering (tests/agent-definitions/WI-0273.test.ts) is outside ownedPaths and unchanged; its assertion for plan-integrate is vacuous, as the review says, and the new case pins the behavior instead."
+          objectiveRefs:
+            - WI-0202-20000000_OBJ-001
+            - WI-0202-20000000_OBJ-003
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+            - .docs/work-items/WI-0202/steps/WI-0202-10000000-test-strategy.yaml
+        - id: WI-0202-20000000_CHANGE-009
+          type: production-code
+          summary: "Rework round 4: the branch was rebased onto the primary branch (master 94c6532d; it was 250 commits behind, and yarn test failed on WI-0149-10000000_TC-WITHOUT-REPOSITORY-FILE because the .sdlc/config.json committed on the primary branch holds the key `scoring` that the older configuration script rejected). The rebase stopped once, at the first replayed commit, on three conflicts that were resolved keeping both sides: the exit-code comment of .claude/scripts/sdlc-orchestrator-state.mjs (master's wording about the refresh record joined with the land-plan wording), and the describe blocks that master and this branch appended at the end of tests/agent-definitions.test.ts (WI-0243 edit drafts and WI-0202) and tests/claude-entry-dispatch.test.ts (WI-0243 edit drafts in the approval queue and WI-0202); the other ten commits replayed without conflict, and .claude/agents/sdlc-integrator.md merged automatically: master's changes to it are in stage `integrate`, its Gate and Merge subsections and its escalation, report and cleanup sentences, none in stage `plan-integrate`, and the `## Stage `integrate`` section is identical to master's. No code, definition or test was changed for the rebase beyond those resolutions."
+          objectiveRefs:
+            - WI-0202-20000000_OBJ-004
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+            - tests/agent-definitions.test.ts
+            - tests/claude-entry-dispatch.test.ts
+        - id: WI-0202-20000000_CHANGE-005
+          type: documentation
+          summary: "Task records: this implementation result (task `implemented`); test strategy WI-0202-10000000 moved from `defined` to `awaiting-review`. No test case was added to or changed in the strategy."
+          objectiveRefs:
+            - WI-0202-20000000_OBJ-004
+          paths:
+            - .docs/work-items/WI-0202/steps/WI-0202-20000000-implementation.yaml
+            - .docs/work-items/WI-0202/steps/WI-0202-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0202-10000000#test-case/WI-0202-10000000_TC-LAND-ACCEPTED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0202-10000000_TC-LAND-ACCEPTED lands an accepted plan with an overlap as a no-ff merge with the prescribed message, under the integrator lock, and cleans up"
+          traceMarker: "SDLC-TEST-CASE: WI-0202-10000000_TC-LAND-ACCEPTED"
+        - testCaseRef: WI-0202-10000000#test-case/WI-0202-10000000_TC-LAND-DECLINED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0202-10000000_TC-LAND-DECLINED lands a declined round with a Declined findings paragraph and two parents although a fast-forward is possible, and uses the configured trailer"
+          traceMarker: "SDLC-TEST-CASE: WI-0202-10000000_TC-LAND-DECLINED"
+        - testCaseRef: WI-0202-10000000#test-case/WI-0202-10000000_TC-NO-TRAILER
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0202-10000000_TC-NO-TRAILER refuses with exit 1 and changes nothing when neither a configured trailer nor --trailer is given"
+          traceMarker: "SDLC-TEST-CASE: WI-0202-10000000_TC-NO-TRAILER"
+        - testCaseRef: WI-0202-10000000#test-case/WI-0202-10000000_TC-REFUSE-UNACCEPTED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0202-10000000_TC-REFUSE-UNACCEPTED refuses a plan without an accepting round for its newest planning commit or a recorded decline, exactly where the classification does not list it"
+          traceMarker: "SDLC-TEST-CASE: WI-0202-10000000_TC-REFUSE-UNACCEPTED"
+        - testCaseRef: WI-0202-10000000#test-case/WI-0202-10000000_TC-REFUSE-PRECONDITIONS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0202-10000000_TC-REFUSE-PRECONDITIONS refuses every other failed check before the merge with one line and nothing changed"
+          traceMarker: "SDLC-TEST-CASE: WI-0202-10000000_TC-REFUSE-PRECONDITIONS"
+        - testCaseRef: WI-0202-10000000#test-case/WI-0202-10000000_TC-LOCK-HELD
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0202-10000000_TC-LOCK-HELD refuses with exit 2 and changes nothing while the integrator lock or the main-checkout lock is held"
+          traceMarker: "SDLC-TEST-CASE: WI-0202-10000000_TC-LOCK-HELD"
+        - testCaseRef: WI-0202-10000000#test-case/WI-0202-10000000_TC-MERGE-CONFLICT
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0202-10000000_TC-MERGE-CONFLICT aborts a conflicting merge, reports it, and keeps the planning branch, its worktree and the planning state"
+          traceMarker: "SDLC-TEST-CASE: WI-0202-10000000_TC-MERGE-CONFLICT"
+        - testCaseRef: WI-0202-10000000#test-case/WI-0202-10000000_TC-VALIDATION-FAILS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0202-10000000_TC-VALIDATION-FAILS keeps the merge and finishes the cleanup when the merged work item does not validate"
+          traceMarker: "SDLC-TEST-CASE: WI-0202-10000000_TC-VALIDATION-FAILS"
+        - testCaseRef: WI-0202-10000000#test-case/WI-0202-10000000_TC-CLEANUP-FAILS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0202-10000000_TC-CLEANUP-FAILS runs every later cleanup step, forces nothing and reports the Git errors when the planning worktree cannot be removed"
+          traceMarker: "SDLC-TEST-CASE: WI-0202-10000000_TC-CLEANUP-FAILS"
+        - testCaseRef: WI-0202-10000000#test-case/WI-0202-10000000_TC-RECORD-DEPENDENTS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0202-10000000_TC-RECORD-DEPENDENTS records the reverse dependency map in a commit of its own after the merge and the validation, and before the cleanup report"
+          traceMarker: "SDLC-TEST-CASE: WI-0202-10000000_TC-RECORD-DEPENDENTS"
+        - testCaseRef: WI-0202-10000000#test-case/WI-0202-10000000_TC-DEPENDENTS-FAILS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0202-10000000_TC-DEPENDENTS-FAILS puts the map back as the merge left it when its commit fails, keeps the merge, finishes the cleanup and reports the step"
+          traceMarker: "SDLC-TEST-CASE: WI-0202-10000000_TC-DEPENDENTS-FAILS"
+        - testCaseRef: WI-0202-10000000#test-case/WI-0202-10000000_TC-TARGET-LOCK
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0202-10000000_TC-TARGET-LOCK takes and releases the integrator lock of the primary branch as a merge target, and is refused while that target's lock is held"
+          traceMarker: "SDLC-TEST-CASE: WI-0202-10000000_TC-TARGET-LOCK"
+        - testCaseRef: WI-0202-10000000#test-case/WI-0202-10000000_TC-STARTS-VERIFICATION
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0202-10000000_TC-STARTS-VERIFICATION starts the verification of the primary branch for the merge commit of a landed plan, once, and for no refused, failed or conflicting run"
+          traceMarker: "SDLC-TEST-CASE: WI-0202-10000000_TC-STARTS-VERIFICATION"
+        - testCaseRef: WI-0202-10000000#test-case/WI-0202-10000000_TC-DEFINITION-RUNS-COMMAND
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0202-10000000_TC-DEFINITION-RUNS-COMMAND the integrator's plan-integrate stage runs land-plan, takes no lock itself, stops on a refusal and flags a failure, and the Exclusive lock section exempts that stage"
+          traceMarker: "SDLC-TEST-CASE: WI-0202-10000000_TC-DEFINITION-RUNS-COMMAND"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0202-20000000_OBJ-001
+        - WI-0202-20000000_OBJ-002
+        - WI-0202-20000000_OBJ-003
+        - WI-0202-20000000_OBJ-004
+      tests:
+        - id: WI-0202-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0202-10000000#test-case/WI-0202-10000000_TC-LAND-ACCEPTED
+            - WI-0202-10000000#test-case/WI-0202-10000000_TC-LAND-DECLINED
+            - WI-0202-10000000#test-case/WI-0202-10000000_TC-NO-TRAILER
+            - WI-0202-10000000#test-case/WI-0202-10000000_TC-REFUSE-UNACCEPTED
+            - WI-0202-10000000#test-case/WI-0202-10000000_TC-REFUSE-PRECONDITIONS
+            - WI-0202-10000000#test-case/WI-0202-10000000_TC-LOCK-HELD
+            - WI-0202-10000000#test-case/WI-0202-10000000_TC-MERGE-CONFLICT
+            - WI-0202-10000000#test-case/WI-0202-10000000_TC-VALIDATION-FAILS
+            - WI-0202-10000000#test-case/WI-0202-10000000_TC-CLEANUP-FAILS
+            - WI-0202-10000000#test-case/WI-0202-10000000_TC-RECORD-DEPENDENTS
+            - WI-0202-10000000#test-case/WI-0202-10000000_TC-DEPENDENTS-FAILS
+            - WI-0202-10000000#test-case/WI-0202-10000000_TC-TARGET-LOCK
+          target: tests/claude-entry-dispatch.test.ts
+          command: yarn vitest run tests/claude-entry-dispatch.test.ts -t WI-0202
+          status: passed
+          result: "With the change (branch rebased onto master 846ae4a3): the nine WI-0202 command tests pass, and the full suite passes (see EXEC-003). Fail-without-change: with the new tests in place and .claude/scripts/sdlc-orchestrator-state.mjs and .claude/agents/sdlc-integrator.md as on master, `yarn vitest run tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts -t WI-0202` ran 290 tests and 10 failed, 280 skipped (.claude/.scratch/WI-0202/implementer-fail-before-rebased.txt): all nine command tests fail, eight of them at the unknown command (`unknown command \"land-plan\"`) and TC-NO-TRAILER at `expected 'sdlc-orchestrator-state: unknown comm...' to match /trailer/`, because the command does not exist on master, and TC-DEFINITION-RUNS-COMMAND fails at the missing `STATE land-plan` command line of the old stage. No new test passes either way. An earlier capture before the rebase (.claude/.scratch/WI-0202/implementer-fail-before-state-run.txt) shows the same nine failures. Rework round 1 (rebase onto master cb966c5a): the three cases added in that round fail with the dependents step and the target lock disabled in the script (the dependents step switched off and the lock taken and released without the target; run in the worktree, then the script restored): TC-RECORD-DEPENDENTS (the tip is the merge, the dependents commit is missing), TC-DEPENDENTS-FAILS (the report has no failed `record-dependents`), TC-TARGET-LOCK (no `target` in the lock event) and, through its new `dependents` assertion, TC-LAND-ACCEPTED (`skipped` instead of `succeeded`). The refusal half of TC-TARGET-LOCK passes either way, because the primary branch's target lock is the default lock. The re-pinned WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE fails against master's definition (.claude/.scratch/WI-0202/implementer-fail-before-definition-run.txt) and passes with the new one."
+        - id: WI-0202-20000000_EXEC-004
+          type: integration
+          testCaseRefs:
+            - WI-0202-10000000#test-case/WI-0202-10000000_TC-STARTS-VERIFICATION
+          target: tests/claude-entry-dispatch.test.ts
+          command: yarn vitest run tests/claude-entry-dispatch.test.ts -t WI-0202
+          status: passed
+          result: "Round 4: the thirteen WI-0202 command tests pass, TC-STARTS-VERIFICATION among them (.claude/.scratch/WI-0202/implementer-r4-wi0202-tests.txt). Fail-without-change, run through STATE gate-run with .claude/scripts/sdlc-orchestrator-state.mjs changed and then restored: (1) with the startPrimaryVerification call of landPlan removed, TC-STARTS-VERIFICATION fails at `one verification started: expected [] to have a length of 1 but got +0` (.claude/.scratch/WI-0202/implementer-r4-fail-without-call.txt); (2) with the call moved before the merge, it fails at the first start-event assertion because the event's commit differs from the report's mergeCommit (.claude/.scratch/WI-0202/implementer-r4-fail-start-before-merge.txt). The refusal half (no start event for exit 2, a failed check and a conflicting merge) passes either way against the current script, because the call is placed after the merge commit is verified; it fails only if the call moves before the merge, which mutation (2) stops at the first assertion, before the refusal half is reached."
+        - id: WI-0202-20000000_EXEC-002
+          type: unit
+          testCaseRefs:
+            - WI-0202-10000000#test-case/WI-0202-10000000_TC-DEFINITION-RUNS-COMMAND
+          target: tests/agent-definitions.test.ts
+          command: yarn vitest run tests/agent-definitions.test.ts
+          status: passed
+          result: "110 tests pass in tests/agent-definitions.test.ts, including TC-DEFINITION-RUNS-COMMAND and the re-pinned WI-0076 test. The test reads the stage `plan-integrate` and `## Exclusive lock` sections of .claude/agents/sdlc-integrator.md; it does not run an integrator. Guard check: `decide('integrator', ...)` of .claude/hooks/sdlc-agent-guard.mjs allows a Bash line running `land-plan` as the definition prescribes (.claude/.scratch/WI-0202/implementer-guard-probe.mjs, run on this branch; the guard is unchanged)."
+        - id: WI-0202-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0202-10000000#test-case/WI-0202-10000000_TC-UNCHANGED-AND-GATES
+          target: the WI-0202-land-plan-command worktree after the final edit
+          command: git diff --cached --name-only; git diff --cached -- tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0202 --json; node ./bin/cli.js hook precommit testCase
+          status: passed
+          result: "Round 4, after the final edit, on the branch rebased onto the primary branch (tip 455ba5e1 before this record update, merge base 94c6532d; the primary branch has since gained only planning and dependents records of other work items, no code): yarn typecheck exit 0, yarn build exit 0 and yarn test exit 0, each through STATE gate-run (120 files, 1720 tests: 1719 passed, 1 skipped, 0 failed; .claude/.scratch/WI-0202/implementer-r4b-gate-yarn-test.txt, which lists all thirteen WI-0202 tests and the re-pinned WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE, WI-0171-10000000_TC-INTEGRATOR-STEP and WI-0273-10000000_TC-INTEGRATOR-OFFLOAD as passed); STATE validate exit 0, work-item validate exit 0 (implementer-r4b-wivalidate.json), work-item trace valid with 74 rows, 0 gaps and 0 unresolved references after this record, hook precommit testCase exit 0. Before the rebase, on the branch at 06a6376c (merge base d7cbdeb9), yarn test had failed on one test that is not a WI-0202 test, WI-0149-10000000_TC-WITHOUT-REPOSITORY-FILE: it reads the .sdlc/config.json committed on the primary branch, which holds `scoring` (WI-0294) that the older .claude/scripts/sdlc-configuration.mjs rejected; the rebase onto the primary branch removed the cause. Diff checks on the rebased branch: `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths, the work item's records and the three task records of this work item; the `## Stage `integrate`` section of .claude/agents/sdlc-integrator.md has md5 347a6dead2bedf2b6ff502b98e775c72 on master and on the branch; the lines the diff of tests/agent-definitions.test.ts and tests/claude-entry-dispatch.test.ts removes are the plan-integrate assertions of WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE and the plan-integrate step-list assertions of WI-0171-10000000_TC-INTEGRATOR-STEP that REQ_006_AC_001 names. Earlier runs follow. Re-run after the amendment of review round 1 (FIND-003) on the branch tip a3d34fd4, with no code, test or definition change since the reviewer's run on 5cdff535: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (54 files, 1222 tests: 1221 passed, 1 skipped, 0 failed; .claude/.scratch/WI-0202/implementer-gate-amend-yarn-test.txt), each through STATE gate-run. The amended REQ_006_AC_001 and this case allow the re-pin of WI-0171-10000000_TC-INTEGRATOR-STEP that the diff contains (five assertions, marker and title kept). Earlier run: Run after the final edit of the script, the definition, the tests and the records, on the branch rebased onto master 846ae4a3 (the start commit is on master). Diff scope: the staged paths are .claude/agents/sdlc-integrator.md, .claude/scripts/sdlc-orchestrator-state.mjs, tests/agent-definitions.test.ts and tests/claude-entry-dispatch.test.ts, plus the two WI-0202 task records in this commit: only ownedPaths and .docs/work-items/WI-0202/; .claude/agents/sdlc-claude-entry.md and .claude/scripts/sdlc-dispatch-preview.mjs are not changed. The `## Stage `integrate`` section of the integrator definition is byte-identical to master's (text from that heading up to `## Clean up after a merge`, compared with cmp). The test-file diffs remove exactly one line, the plan-integrate expectation 'plan-integrate failure path cleans up first' of WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE (re-pinned; marker and title unchanged); every other change is added lines, no test is removed, no existing expect or literal changed, and the rebase conflict was resolved by keeping both appended blocks. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 46 test files, 1054 tests: 1053 passed, 1 skipped (the pre-existing opt-in live-data guard), 0 failed (.claude/.scratch/WI-0202/implementer-suite-run-3.txt); `STATE validate --work-item WI-0202` exit 0; `node ./bin/cli.js work-item validate --work-item WI-0202 --json` exit 0, valid; `sdlc hook precommit testCase` exit 0 with no findings (.claude/.scratch/WI-0202/implementer-precommit-testcase.txt). The final run of the full suite precedes the last edit of the records' result text (this paragraph), which no test reads; validate and the hook were rerun after it. Rework round 1, on the branch rebased onto master cb966c5a (the rebase stopped on conflicts in the four files, resolved keeping both sides), after the final edit of the script, definition and tests, each through `STATE gate-run`: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 54 test files, 1222 tests: 1221 passed, 1 skipped (the opt-in live-data guard), 0 failed (.claude/.scratch/WI-0202/implementer-gates-rework-2.txt); `STATE validate --work-item WI-0202` and `sdlc hook precommit testCase` are recorded in the report of the rework."
+    limitations:
+      - "The fixture record's `stepsPath` names a directory that does not exist (`.docs/work-items/WI-0001/plan-steps/`), so that the CLI validates the record while the loose task file under `steps/`, which the overlap check reads for ownedPaths, is not validated against the task schemas."
+      - "A planning branch that no worktree has checked out fails the check `planning-worktree` (nothing changed, exit 3, flagged by the integrator) instead of being landed without a worktree removal: the stage's old step 1 also required the planning worktree. This is a decision the plan does not make; say so if landing without a worktree is wanted."
+      - "The validation after the merge runs `<sdlc>/bin/cli.js work-item validate --work-item <ID> --json` of the checkout the script runs from, in the main checkout, with the installed schemas, as the stage's step 4 did; it does not add the tree-schemas SDLC_CONFIG layer that `STATE validate` adds in the sdlc repository."
+      - "The tests run the state script and the built CLI of this checkout on temporary repositories; they do not run the dispatcher or an integrator agent, and the merge hook is a `commit-msg` hook of the fixture, not the repository's own hooks. The commit-msg hook proves that Git ran hooks for the merge; it does not prove the absence of a push, which a repository without a remote cannot receive anyway."
+      - "The main-checkout lock is checked, not taken: a request filing or `work-item start` that takes it between the check and the merge is not excluded, as with the stage's earlier steps. WI-0127 and WI-0171 have since landed on master and the command follows them (rework round 1: it releases the target lock under the identity it took it with, and runs the dependents step inside the command, under the lock)."
+      - "Amendment (review round 1, FIND-003, approved): WI-0202_REQ_001_AC_001, WI-0202_REQ_004_AC_001, WI-0202_REQ_006_AC_001 and TC-UNCHANGED-AND-GATES now agree with WI-0171_REQ_003. When the merged plan changes .docs/work-item-dependents.json, the primary tip is the dependents commit and its only parent is the merge commit named in `mergeCommit`; otherwise the tip is the merge commit. The assertions of WI-0171-10000000_TC-INTEGRATOR-STEP that pin the plan-integrate step list are re-pinned (expected values only; marker and title kept). No code or test changed for the amendment."

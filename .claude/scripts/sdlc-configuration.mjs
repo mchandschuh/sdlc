@@ -41,8 +41,10 @@ export const PLANNER_KEYS = ['model', 'upgradeModel', 'upgradeAfterFailedRounds'
 /** The keys of the orchestrator configuration. */
 export const ORCHESTRATOR_KEYS = [
   'caps', 'urgentCaps', 'planner', 'advisor', 'stewardEvery', 'stabilityImproverEvery', 'reviewRounds', 'strategyRounds', 'staleLock', 'gates',
-  'gateConcurrency', 'commitTrailer', 'acceptance', 'scoring', 'sdlcSourceRepository',
+  'gateConcurrency', 'commitTrailer', 'acceptance', 'scoring', 'sdlcSourceRepository', 'modelPolicy', 'modelFunction',
 ];
+/** The members of `modelFunction` (WI-0332): the budget, in milliseconds, of a model-policy function and the upper bound of every budget. */
+export const MODEL_FUNCTION_KEYS = ['timeoutMs', 'maxTimeoutMs'];
 /** Every key a layer may set. */
 export const ALL_KEYS = [...CLI_KEYS, ...ORCHESTRATOR_KEYS];
 /**
@@ -51,7 +53,7 @@ export const ALL_KEYS = [...CLI_KEYS, ...ORCHESTRATOR_KEYS];
  */
 export const STALE_LOCK_VALUES = ['needs-user', 'release-integrator-when-clean'];
 /** The team policy keys: the only keys the committed .sdlc/config.json may set. Every other key is machine-scope. */
-export const POLICY_KEYS = ['gates', 'reviewRounds', 'strategyRounds', 'stewardEvery', 'stabilityImproverEvery', 'staleLock', 'acceptance', 'scoring'];
+export const POLICY_KEYS = ['gates', 'reviewRounds', 'strategyRounds', 'stewardEvery', 'stabilityImproverEvery', 'staleLock', 'acceptance', 'scoring', 'modelPolicy'];
 
 const REPOSITORY_LOCATING_VARIABLES = ['GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_CONFIG', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS', 'GIT_DIR',
   'GIT_GRAFT_FILE', 'GIT_IMPLICIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_INTERNAL_SUPER_PREFIX', 'GIT_NAMESPACE', 'GIT_NO_REPLACE_OBJECTS',
@@ -124,6 +126,23 @@ export function validateConfig(config, { sourceRepository = false } = {}) {
   if (typeof config.commitTrailer !== 'string') errors.push('commitTrailer must be a string');
   if (config.acceptance !== 'on' && config.acceptance !== 'off') errors.push('acceptance must be "on" or "off"');
   if (config.scoring !== 'on' && config.scoring !== 'off') errors.push('scoring must be "on" or "off"');
+  // modelPolicy (WI-0332): a path of a model-policy file, or null for no setting; a missing key is the default, null.
+  if (config.modelPolicy !== undefined && config.modelPolicy !== null && (typeof config.modelPolicy !== 'string' || config.modelPolicy.length === 0)) {
+    errors.push('modelPolicy must be a non-empty path string, or null');
+  }
+  // modelFunction (WI-0332): the budget of a model-policy function and its upper bound, integers of at least 1, `timeoutMs` not above `maxTimeoutMs`.
+  if (config.modelFunction !== undefined) {
+    if (!isObject(config.modelFunction)) errors.push('modelFunction must be an object with timeoutMs and maxTimeoutMs');
+    else {
+      for (const key of Object.keys(config.modelFunction)) if (!MODEL_FUNCTION_KEYS.includes(key)) errors.push(`unknown key "modelFunction.${key}"`);
+      for (const key of MODEL_FUNCTION_KEYS) {
+        if (config.modelFunction[key] !== undefined && !positive(config.modelFunction[key])) errors.push(`modelFunction.${key} must be an integer of at least 1`);
+      }
+      if (positive(config.modelFunction.timeoutMs) && positive(config.modelFunction.maxTimeoutMs) && config.modelFunction.timeoutMs > config.modelFunction.maxTimeoutMs) {
+        errors.push('modelFunction.timeoutMs must not be above modelFunction.maxTimeoutMs');
+      }
+    }
+  }
   const configPath = (value) => typeof value === 'string' && value.startsWith('/') && !value.split('/').includes('..');
   if (sourceRepository && config.sdlcSourceRepository !== undefined && config.sdlcSourceRepository !== null && !configPath(config.sdlcSourceRepository)) {
     errors.push('sdlcSourceRepository must be an absolute path without parent traversal, or null.');

@@ -91,9 +91,13 @@ function labels(lines: readonly string[]): string[] {
   return lines.filter((line) => /^ {2}\S/u.test(line)).map((line) => line.trim().split(/ {2,}/u)[0]!);
 }
 
-/** The command paths a `Commands:` section lists. */
+/** The titled sections of the root help in order (WI-0302), which replace its one `Commands:` section. */
+export const ROOT_SECTION_HEADINGS: readonly string[] = ['Work:', 'Setup:', 'Inspect:', 'Internal:', 'Other:'];
+
+/** The command paths a `Commands:` section, or every titled section of the root help, lists. */
 export function listedPaths(text: string): string[] {
-  return labels(sectionLines(text, 'Commands:')).map((label) => label.replace(/^sdlc /u, ''));
+  const lines = ['Commands:', ...ROOT_SECTION_HEADINGS].flatMap((heading) => sectionLines(text, heading));
+  return labels(lines).map((label) => label.replace(/^sdlc /u, ''));
 }
 
 /** The exit codes an `Exit status:` section documents. */
@@ -110,6 +114,14 @@ export function examplesOf(text: string): string[] {
 export function sectionOrderFindings(path: string, text: string, kind: 'command' | 'group'): HelpFinding[] {
   const lines = text.split('\n');
   const headings = lines.filter((line) => /^[A-Z][A-Za-z ]+:$/u.test(line));
+  if (path === 'root') {
+    // The root help lists its commands in titled sections: the named ones in order, Other only when it has a row, then Options.
+    const sections = headings.filter((heading) => ROOT_SECTION_HEADINGS.includes(heading));
+    const expectedSections = ROOT_SECTION_HEADINGS.filter((heading) => sections.includes(heading));
+    const ordered = sections.join('|') === expectedSections.join('|') && sections.length > 0;
+    if (!ordered || headings.join('|') !== [...sections, 'Options:'].join('|')) return [{ path, rule: 'section-order', detail: headings.join(' ') }];
+    return [];
+  }
   const expected = kind === 'group' ? ['Commands:', 'Options:'] : ['Options:', 'Examples:', 'Exit status:'];
   const present = headings.filter((heading) => expected.includes(heading) || heading === 'Commands:');
   const order = present.filter((heading) => expected.includes(heading));

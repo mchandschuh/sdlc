@@ -239,8 +239,10 @@ describe('WI-0060 help origin', () => {
 /**
  * Commands whose exit status 0 needs an installed bundle (WI-0290): a row runs the source CLI in this process, which they
  * refuse with exit status 1, so their listing row is a refusal and their exit status 0 is proven by tests/install/WI-0290.test.ts.
+ * `completion` is listed for another reason (WI-0302): its success row would capture the whole script as a literal, so its
+ * listing row is a refusal and its exit status 0 is proven by tests/cli-help/WI-0302.test.ts.
  */
-const INSTALLED_BUNDLE_ONLY = new Set(['migrate']);
+const INSTALLED_BUNDLE_ONLY = new Set(['migrate', 'completion']);
 
 describe('WI-0060 help accuracy', () => {
   // SDLC-TEST-CASE: WI-0060-10000000_TC-OPTIONS-MATCH-PARSER
@@ -342,7 +344,7 @@ describe('WI-0060 help accuracy', () => {
   it('WI-0060-10000000_TC-COMMAND-LISTINGS lists exactly the dispatchable command paths in root and group help', async () => {
     const problems: string[] = [];
     const topLevel = [...new Set([...groups, ...paths].map((path) => path.split(' ')[0]!))].sort();
-    expect(topLevel).toEqual(['bind', 'bootstrap', 'bundle', 'config', 'doctor', 'guidelines', 'hook', 'migrate', 'question', 'ref', 'repository', 'stat', 'task', 'unbind', 'uninstall', 'use', 'work-item']);
+    expect(topLevel).toEqual(['bind', 'bootstrap', 'bundle', 'completion', 'config', 'doctor', 'guidelines', 'hook', 'migrate', 'question', 'ref', 'repository', 'stat', 'task', 'unbind', 'uninstall', 'use', 'work-item']);
     const root = await helpText('root');
     for (const finding of listingFindings('root', listedPaths(root), topLevel)) problems.push(`${finding.rule} ${finding.detail}`);
     // runCli swaps the working directory, environment, and console, so help texts are read one at a time.
@@ -427,7 +429,8 @@ describe('WI-0060 help layout', () => {
       for (const finding of sectionOrderFindings(target, text, group ? 'group' : 'command')) problems.push(`${finding.path}: ${finding.rule} ${finding.detail}`);
       const headings = lines.filter((line) => /^[A-Z][A-Za-z ]+:$/u.test(line));
       if (group) {
-        if (headings.join('|') !== 'Commands:|Options:') problems.push(`${target}: headings ${headings.join('|')}`);
+        const expectedHeadings = target === 'root' ? 'Work:|Setup:|Inspect:|Internal:|Other:|Options:' : 'Commands:|Options:';
+        if (headings.join('|') !== expectedHeadings) problems.push(`${target}: headings ${headings.join('|')}`);
         if (!lines.at(-1)!.includes('sdlc <command> --help')) problems.push(`${target}: closing line ${lines.at(-1)}`);
       } else {
         // A command path that prefixes other paths (`work-item new`, parent of `work-item new edit`) lists them first.
