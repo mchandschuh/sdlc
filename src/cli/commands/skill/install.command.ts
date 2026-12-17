@@ -1,10 +1,12 @@
 import { access } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import type { CommandHelp, SdlcCommandContext, SdlcCommandModule } from '../../command-types.js';
+import { DiscoveryError } from '../../../core/discovery.js';
 import { registerDocumentedOptions } from '../../help.js';
 import { BUNDLE_MANIFEST, resolveBundleHome } from '../../../core/bundle-install.js';
 import { readBinding } from '../../../core/repository-binding.js';
-import { SKILL_FILE, SkillRefusal, bundleSkillPath, linkSkill, rememberSkillDirectories, skillState, toolDirectory, type SkillTool } from '../../../core/skill-links.js';
+import { repositoryStartingDirectory } from '../../../core/repository-selection.js';
+import { SKILL_FILE, bundleSkillPath, linkSkill, rememberSkillDirectories, skillState, toolDirectory, type SkillTool } from '../../../core/skill-links.js';
 
 export const HELP: CommandHelp = {
   kind: 'command',
@@ -12,7 +14,7 @@ export const HELP: CommandHelp = {
   summary: 'Link the SKILL.md of the bundle this repository is bound to into skill directories, and remember them.',
   synopsis: '[--dir <path>]... [--tool claude|cline] [--force]',
   description: [
-    'Makes <dir>/SKILL.md a symbolic link to <home>/<id>/SKILL.md, where <id> is the bundle id of the .sdlc/binding.json nearest at or above the working directory, for each directory given, creating the directory when it is missing. --tool <tool> means ~/.<tool>/skills/sdlc, so --tool claude is ~/.claude/skills/sdlc and --tool cline is the same directory under the cline home; --dir accepts any directory, and for a directory inside the repository\'s working tree the command prints a note on standard error that the link is machine-specific and must not be committed. <home> is $SDLC_HOME when that is set and not empty, otherwise ~/.sdlc.',
+    'Makes <dir>/SKILL.md a symbolic link to <home>/<id>/SKILL.md, where <id> is the bundle id of the .sdlc/binding.json nearest at or above the working directory (or the root of the repository that a leading `sdlc --repository <name>` selects), for each directory given, creating the directory when it is missing. --tool <tool> means ~/.<tool>/skills/sdlc, so --tool claude is ~/.claude/skills/sdlc and --tool cline is the same directory under the cline home; --dir accepts any directory, and for a directory inside the repository\'s working tree the command prints a note on standard error that the link is machine-specific and must not be committed. <home> is $SDLC_HOME when that is set and not empty, otherwise ~/.sdlc.',
     'It reports one line per directory on standard output: created, unchanged (the link is current) or replaced. A symbolic link that points elsewhere, for example into a source checkout of sdlc, is replaced. A regular SKILL.md is refused with exit status 1 and nothing changes; with --force it is copied to <dir>/SKILL.md.sdlc.bak and replaced. Every directory given is remembered, as an absolute path and once, in <home>/skills.json, and `sdlc use`, `sdlc bind` and `sdlc bundle install` link the remembered directories again to the bundle they select, so the links follow the bundle. `sdlc skill status` shows them. <home>/config.json is not written, and nothing is read from standard input.',
     'Without a binding the command exits 3 with the line `sdlc: no sdlc binding for <path>; fix: sdlc bind`; with neither --dir nor --tool it is a usage error (exit status 2). See the section "Skill links" of README.md.',
   ],
@@ -29,6 +31,12 @@ export const HELP: CommandHelp = {
     { code: 3, description: 'There is no .sdlc/binding.json at or above the working directory.' },
   ],
 };
+
+/** The errno code of a failed file operation, or `error`. */
+function errorCode(error: unknown): string {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  return typeof code === 'string' ? code : 'error';
+}
 
 function usage(line: string): number {
   console.error(line);
@@ -62,7 +70,7 @@ export default function createSkillInstallCommand(_context: SdlcCommandContext):
       const directories = [...(argv.tool === undefined ? [] : [toolDirectory(argv.tool as SkillTool)]), ...given.map((entry) => resolve(entry))];
       const unique = directories.filter((entry, index) => directories.indexOf(entry) === index);
 
-      const here = process.cwd();
+      const here = repositoryStartingDirectory();
       const binding = await nearestBinding(here);
       if (binding === undefined) {
         console.error(`sdlc: no sdlc binding for ${here}; fix: sdlc bind`);
@@ -91,16 +99,30 @@ export default function createSkillInstallCommand(_context: SdlcCommandContext):
         }
       }
       const lines: string[] = [];
+      let linking = unique[0] ?? '';
       try {
-        for (const directory of unique) lines.push(`${await linkSkill(directory, target, force)} ${join(directory, SKILL_FILE)}`);
+        for (const directory of unique) {
+          linking = directory;
+          lines.push(`${await linkSkill(directory, target, force)} ${join(directory, SKILL_FILE)}`);
+        }
       } catch (error) {
-        if (error instanceof SkillRefusal) {
+        if (error instanceof DiscoveryError) {
           console.error(error.message);
           return 1;
         }
-        throw error;
+        console.error(`sdlc: ${join(linking, SKILL_FILE)} cannot be linked (${errorCode(error)}); fix: make ${linking} a directory that you can write, or choose another with sdlc skill install --dir <path>`);
+        return 1;
       }
-      await rememberSkillDirectories(home, unique);
+      try {
+        await rememberSkillDirectories(home, unique);
+      } catch (error) {
+        if (error instanceof DiscoveryError) {
+          console.error(error.message);
+          return 1;
+        }
+        console.error(`sdlc: ${join(home, 'skills.json')} cannot be written (${errorCode(error)}); fix: make ${home} a directory that you can write, then run sdlc skill install again`);
+        return 1;
+      }
       for (const line of lines) console.log(line);
       return 0;
     },

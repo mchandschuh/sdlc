@@ -413,7 +413,7 @@ task:
     status: implemented
     implementation:
       summary: Every requirement is implemented; typecheck, build, the complete test suite (with five vitest workers), the schema gate and work-item validate pass. tests/support/cli-command-fixture.ts,
-        granted by a scope request, now tracks scripts/init.sh in its bound repository.
+        granted by a scope request, now tracks scripts/init.sh in its bound repository. Round 1 of the review (WI-0331-30000000) requested changes for FIND-001 to FIND-007; CHANGE-009 is the rework, and the result below states what the final run of the tree proves.
       changes:
         - id: WI-0331-20000000_CHANGE-001
           type: production-code
@@ -528,6 +528,43 @@ task:
             - tests/install/WI-0290-acceptance.test.ts
             - tests/install/WI-0299.test.ts
             - tests/support/cli-command-fixture.ts
+        - id: WI-0331-20000000_CHANGE-009
+          type: production-code
+          summary: >-
+            Rework of the review round 1. FIND-001: scripts/init-template.mjs sets the mode of the original on the temporary file (fchmodSync) so the umask no longer reduces it. FIND-002: a symbolic
+            link whose target does not exist, and a chain of links, is followed link by link from the real directory of each link, so the target is created and no link is replaced. FIND-003: the
+            startup file is read and written as bytes (latin1 in both directions), so a byte that is not UTF-8 survives. FIND-004: --persist --remove without --yes and without a block says that nothing
+            changes and exits 0 without asking (an unpaired marker still refuses), and the declined lines name the fix command with --remove. FIND-005: skill install reports a failure to link or to write
+            skills.json as one `sdlc: ...; fix: ...` line with exit status 1; --persist with --yes checks the binding and the installed bundle before it writes, in the same form with exit status 1; every failure
+            line of init.mjs ends with `; fix: <command>`, including the binding lines, so init.sh passes lines of that form on. FIND-006: launch, skill install and skill status take the starting
+            directory from repositoryStartingDirectory(), so a leading `sdlc --repository <name>` selects the repository (the launcher runs in its root); a `--repository <path>` of the launcher still resolves
+            against the caller's directory, and doctor stays on the working directory (FIND-010, which predates this work item and is not pursued). FIND-007: README.md no longer lists `sh scripts/init.sh` as an
+            executed form. FIND-009 (the stray `sdlc: skill ` fragment and the doubled prefix of the skill lines in --persist) is corrected because the same function was changed for FIND-005. Help,
+            golden help files, README.md and SKILL.md say that a leading --repository selects the repository.
+          objectiveRefs:
+            - WI-0331-20000000_OBJ-001
+            - WI-0331-20000000_OBJ-002
+            - WI-0331-20000000_OBJ-003
+            - WI-0331-20000000_OBJ-004
+            - WI-0331-20000000_OBJ-005
+            - WI-0331-20000000_OBJ-006
+          paths:
+            - scripts/init-template.mjs
+            - src/core/bundle-launch.ts
+            - src/cli/commands/launch.command.ts
+            - src/cli/commands/skill/install.command.ts
+            - src/cli/commands/skill/status.command.ts
+            - src/core/skill-links.ts
+            - src/core/doctor.ts
+            - README.md
+            - SKILL.md
+            - tests/fixtures/cli-help/launch.txt
+            - tests/fixtures/cli-help/skill-install.txt
+            - tests/fixtures/cli-help/skill-status.txt
+            - tests/install/WI-0331-persist.test.ts
+            - tests/install/WI-0331-init-sh.test.ts
+            - tests/install/WI-0331-skill.test.ts
+            - tests/install/WI-0331-launch.test.ts
       testImplementations:
         - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-LAUNCH-DRY-RUN
           path: tests/install/WI-0331-launch.test.ts
@@ -770,7 +807,7 @@ task:
           result: "Every WI-0331 test passes: yarn test exit 0, test files 126 passed (126), tests 1765 passed | 1 skipped (1766) (.claude/.scratch/WI-0331/implementer-gate6-yarn-test.txt). Without the
             production change all 44 executable test cases fail and none passes either way (.claude/.scratch/WI-0331/implementer-without-change.txt: 67 failed, 31 passed, the passing ones being tests of
             earlier work items; the commits after 4603bd90 change no file under tests/install/, and outside the two task records they change only README.md, SKILL.md, src/cli/commands/bind.command.ts, tests/fixtures/cli-help/bind.txt and tests/support/cli-command-fixture.ts). TC-PERSIST-PROMPT-INTERRUPT also failed, both variants, against this
-            branch's own template before the signal handling was fixed (.claude/.scratch/WI-0331/implementer-interrupt-before-fix.txt)."
+            branch's own template before the signal handling was fixed (.claude/.scratch/WI-0331/implementer-interrupt-before-fix.txt). Rework (round 1 of the review): the final tree passes yarn test exit 0 with the default workers, 126 test files passed (126), 1765 tests passed | 1 skipped (1766) (.claude/.scratch/WI-0331/implementer-final-gate3.txt). No test case was added: ten existing marked tests were extended (TC-PERSIST-BLOCK, TC-PERSIST-REMOVE, TC-PERSIST-SYMLINK, TC-PERSIST-UNWRITABLE, TC-PERSIST-BACKUP-AND-MODE, TC-INIT-SH-FAILURE, TC-LAUNCH-REPOSITORY, TC-SKILL-INSTALL, TC-SKILL-INSTALL-REFUSALS, TC-SKILL-STATUS). In .claude/.scratch/WI-0331/implementer-rework-base (git archive of the tip before the rework, with the extended test files; yarn build exit 0, then vitest run of the four files, .claude/.scratch/WI-0331/implementer-rework-base-tests.txt) exactly these ten fail, each on an added assertion (the umask mode 420 against 436; the replaced dangling link; the stray prefix; remove without --yes asking and exiting 4; the missing-binding line without a fix and exit 2; the line of init.mjs without a fix; the launch and the skill install from a directory without a binding exit 3; the raw EEXIST line; the skill status that compares with the bundle of the working directory); the 41 other tests of the four files pass there and here. Not separately proven to fail without the change: the read of a relative link target through a linked directory (TC-PERSIST-SYMLINK, the old code stops at the dangling link before it), the bytes of a Latin-1 line and the --remove pending case (both in TC-PERSIST-REMOVE, which fails earlier on the no-block question), the damaged binding (TC-PERSIST-UNWRITABLE, after the missing binding) and the EACCES line of skill install, which is asserted only when the run can be denied write access (it cannot as root)."
         - id: WI-0331-20000000_EXEC-002
           type: inspection
           testCaseRefs:
@@ -797,9 +834,11 @@ task:
           result: "git diff --name-only master...HEAD: 52 paths, all in ownedPaths (tests/support/cli-command-fixture.ts by the approved scope request) except
             .docs/work-items/WI-0331/steps/WI-0331-10000000-test-strategy.yaml, the work item's own strategy record, which holds the test case added during implementation and the awaiting-review status
             the process sets; no path a non-goal forbids. All on 2026-12-13 on the same tree: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 in 268.37s with five workers (test files 126 passed (126); tests 1765 passed | 1
-            skipped (1766)); the schema gate exit 0 (115 schemas PASS); node ./bin/cli.js work-item validate --work-item WI-0331 --json exit 0. An earlier run of the same tree with the default worker
-            count exited 1 (see the limitations)."
+            skipped (1766)); the schema gate exit 0 (115 schemas PASS); node ./bin/cli.js work-item validate --work-item WI-0331 --json exit 0. An earlier run of the same tree with the default worker count exited 1 (see the limitations). After the rework, on the final tree, each through STATE gate-run after the last edit of code, tests and documentation: yarn typecheck exit 0 (implementer-final-gate1.txt); yarn build exit 0 (implementer-final-gate2.txt); yarn test exit 0 with the default workers in 164.95 s, test files 126 passed (126), tests 1765 passed | 1 skipped (1766) (implementer-final-gate3.txt); the schema gate exit 0 (implementer-final-gate4.txt); STATE validate --work-item WI-0331, sdlc hook precommit testCase and work-item validate: see the commit's Validation section."
     limitations:
+      - "Rework of FIND-015 (a failure of skill install for a later directory leaves the earlier ones linked and not remembered) was not made: the reviewer waived it, the change would make a failed run write skills.json and no test case asks for it. FIND-008, FIND-010 to FIND-014 are not pursued either; FIND-010 (bind, unbind, doctor and bootstrap ignore a leading --repository) predates this work item, and doctor deliberately keeps the working directory."
+      - "--persist --yes now fails before it writes when the bound bundle is not installed, as it does for a missing or damaged binding; the interactive run still writes the block first and fails at the skill question. WI-0331_REQ_006 and REQ_007 do not say which comes first."
+
       - "The passing test gate ran with VITEST_MAX_FORKS=5 and VITEST_MIN_FORKS=1. With the default worker count the gate did not pass on this 18-CPU machine: a run of the same code, tests and documentation on 2026-12-12 took 5471 s and exited 1 (455 failed, 1228 passed, 72 skipped, 21 errors). Its log holds test, hook and vitest-worker timeouts and, as the most frequent error, 89 ENOTEMPTY rmdir errors (implementer-gate5-yarn-test.txt). The 1-minute load average was 0.40 two minutes before the run and 39 to 45 seven to nine minutes into it; what made the run that slow was not established. The six WI-0331 files take 86 s of the 1134 s of test time of the passing run. two earlier
         default-worker runs were stopped (implementer-gate1-yarn-test.txt, implementer-gate2-yarn-test.txt). Master was not run here; WI-0330, complete on its branch and not yet on master, records yarn test failing under load there and caps the workers at two."
       - The test case WI-0331-10000000_TC-PERSIST-PROMPT-INTERRUPT was added during implementation; the objectives of this task's intent do not name it.

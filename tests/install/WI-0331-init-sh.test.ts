@@ -91,10 +91,18 @@ describe('WI-0331 scripts/init.sh', { timeout: 300_000 }, () => {
     const result = await shell('sh', [], '. scripts/init.sh; echo "after=$? $PATH"', { SDLC_HOME: empty });
     const lines = result.stderr.trimEnd().split('\n');
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/^sdlc: /u);
+    expect(lines[0]).toMatch(/^sdlc: .+; fix: .+$/u);
     const after = result.stdout.trim();
     expect(after).toMatch(/^after=[1-9][0-9]* /u);
     expect(after.slice(after.indexOf(' ') + 1)).toBe(inst.world.path);
+
+    // The line of a failure of init.mjs ends with its fix: --offline with nothing installed names the way out.
+    const offline = await shell('bash', [], '. scripts/init.sh --offline; echo "after=$? $PATH"', { SDLC_HOME: empty });
+    const offlineLines = offline.stderr.trimEnd().split('\n');
+    expect(offlineLines).toHaveLength(1);
+    expect(offlineLines[0]).toMatch(/^sdlc: .+; fix: .+$/u);
+    expect(offlineLines[0]).toContain('fix: run the script without --offline, or with --sdlc <path of an sdlc checkout that contains ');
+    expect(offline.stdout.trim()).toMatch(/^after=10 /u);
   });
 });
 

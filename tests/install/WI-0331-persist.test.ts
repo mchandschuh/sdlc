@@ -26,11 +26,14 @@ beforeEach(async () => {
   const { home } = inst.world;
   await chmod(join(home, 'locked'), 0o755).catch(() => undefined);
   await chmod(join(home, 'locked', 'rc'), 0o644).catch(() => undefined);
-  for (const name of ['.bashrc', '.zshrc', '.profile', '.claude', 'dotfiles', 'locked', 'custom-rc', '.bashrc.sdlc.bak', '.sdlc-persist.lock']) await rm(join(home, name), { recursive: true, force: true });
+  for (const name of ['.bashrc', '.zshrc', '.profile', '.claude', 'dotfiles', 'locked', 'custom-rc', 'middle', 'linkdir', '.bashrc.sdlc.bak', '.sdlc-persist.lock']) await rm(join(home, name), { recursive: true, force: true });
 }, 120_000);
 
 const file = (name: string): string => join(inst.world.home, name);
 const blockCount = (text: string): { starts: number; ends: number } => ({ starts: text.split('\n').filter((line) => line === START).length, ends: text.split('\n').filter((line) => line === END).length });
+/** Run `init.mjs --persist <args>` under the given umask, which removes bits from a mode that a run asks open(2) for. */
+const persistUnderUmask = (umask: string, args: readonly string[]): Promise<RunResult> =>
+  run('sh', ['-c', `umask ${umask}; exec "$0" "$@"`, process.execPath, join(inst.consumer, 'scripts', 'init.mjs'), '--persist', ...args], inst.consumer, installationEnvironment(inst));
 const persist = (args: readonly string[], extra: Record<string, string | undefined> = {}): Promise<RunResult> => initScript(inst, ['--persist', ...args], { extra });
 
 describe('WI-0331 init.mjs --persist', { timeout: 300_000 }, () => {
@@ -45,6 +48,9 @@ describe('WI-0331 init.mjs --persist', { timeout: 300_000 }, () => {
     expect(written.indexOf(START)).toBeLessThan(written.indexOf(END));
     expect(written.slice(written.indexOf(START), written.indexOf(END))).toContain('${SDLC_HOME:-$HOME/.sdlc}');
     expect(await readlink(file('.claude/skills/sdlc/SKILL.md'))).toBe(join(inst.sdlcHome, inst.id, 'SKILL.md'));
+    // Every line of the run is a whole line: the prefix of the skill lines is not added after the last newline.
+    expect(first.stderr.endsWith('\n')).toBe(true);
+    expect(first.stderr.split('\n').filter((line) => line !== '').every((line) => /^sdlc: \S/u.test(line))).toBe(true);
 
     const second = await persist(['--yes', '--shell', 'bash']);
     expect(second.code, second.stderr).toBe(0);
@@ -97,6 +103,33 @@ describe('WI-0331 init.mjs --persist', { timeout: 300_000 }, () => {
     expect(again.code, again.stderr).toBe(0);
     expect(await readFile(file('.bashrc'), 'utf8')).toBe(`${before}${after}`);
     expect((await stat(file('.bashrc'))).mtimeMs).toBe(old.getTime());
+
+    // Nothing to remove is nothing to ask: without --yes and without a terminal the run says so and exits 0, asking no question.
+    const bare = (args: readonly string[]): Promise<RunResult> => withoutTerminal(process.execPath, [join(inst.consumer, 'scripts', 'init.mjs'), '--persist', ...args], inst.consumer, installationEnvironment(inst), 'y\n');
+    const nothing = await bare(['--remove', '--shell', 'bash']);
+    expect(nothing.code, nothing.stderr).toBe(0);
+    expect(nothing.stderr).not.toContain(QUESTION);
+    expect(await readFile(file('.bashrc'), 'utf8')).toBe(`${before}${after}`);
+    expect((await stat(file('.bashrc'))).mtimeMs).toBe(old.getTime());
+    // An unpaired marker is still refused, with or without --yes.
+    await writeFile(file('.zshrc'), `${START}\nexport A=1\n`);
+    const unpaired = await bare(['--remove', '--shell', 'zsh']);
+    expect(unpaired.code).toBe(1);
+    expect(unpaired.stderr).toContain('has an unpaired sdlc marker');
+    // A removal that is pending and not confirmed still exits 4, and its fix command removes: it does not add the block.
+    await writeFile(file('.bashrc'), `${before}${await blockText()}${after}`);
+    const pending = await bare(['--remove', '--shell', 'bash']);
+    expect(pending.code, pending.stderr).toBe(4);
+    expect(pending.stderr).toContain('fix: node scripts/init.mjs --persist --remove --yes');
+    expect(blockCount(await readFile(file('.bashrc'), 'utf8'))).toEqual({ starts: 1, ends: 1 });
+
+    // The bytes outside the block stay as they were also when they are not UTF-8 (a Latin-1 e acute).
+    const latin = (tail: string): Buffer => Buffer.concat([Buffer.from('# caf'), Buffer.from([0xe9]), Buffer.from(`\n${tail}`)]);
+    await writeFile(file('.bashrc'), Buffer.concat([latin('export A=1\n'), Buffer.from(await blockText()), Buffer.from('export Z=2\n')]));
+    expect((await persist(['--remove', '--yes', '--shell', 'bash'])).code).toBe(0);
+    expect((await readFile(file('.bashrc'))).equals(latin('export A=1\nexport Z=2\n'))).toBe(true);
+    expect((await persist(['--yes', '--shell', 'bash'])).code).toBe(0);
+    expect((await readFile(file('.bashrc'))).subarray(0, latin('export A=1\nexport Z=2\n').length).equals(latin('export A=1\nexport Z=2\n'))).toBe(true);
   });
 
   // SDLC-TEST-CASE: WI-0331-10000000_TC-PERSIST-SHELL-CHOICE
@@ -209,6 +242,32 @@ describe('WI-0331 init.mjs --persist', { timeout: 300_000 }, () => {
     expect(existsSync(join(file('dotfiles'), 'bashrc.sdlc.bak'))).toBe(true);
     expect(existsSync(file('.bashrc.sdlc.bak'))).toBe(false);
     expect(existsSync(join(file('dotfiles'), '.sdlc-persist.lock'))).toBe(false);
+
+    // A link whose target does not exist yet, also through a chain of links: the target is created and every link stays.
+    await rm(file('.bashrc'));
+    await rm(join(file('dotfiles'), 'bashrc'));
+    await symlink('middle', file('.bashrc'));
+    await symlink(join('dotfiles', 'chained'), file('middle'));
+    const dangling = await persist(['--yes', '--shell', 'bash']);
+    expect(dangling.code, dangling.stderr).toBe(0);
+    expect((await lstat(file('.bashrc'))).isSymbolicLink()).toBe(true);
+    expect(await readlink(file('.bashrc'))).toBe('middle');
+    expect((await lstat(file('middle'))).isSymbolicLink()).toBe(true);
+    expect(await readlink(file('middle'))).toBe(join('dotfiles', 'chained'));
+    expect((await lstat(join(file('dotfiles'), 'chained'))).isFile()).toBe(true);
+    expect(blockCount(await readFile(join(file('dotfiles'), 'chained'), 'utf8'))).toEqual({ starts: 1, ends: 1 });
+    expect(existsSync(join(file('dotfiles'), '.sdlc-persist.lock'))).toBe(false);
+
+    // A relative link target is taken from the real directory of the link, also when the link is reached through a linked directory.
+    await mkdir(join(file('dotfiles'), 'sub'));
+    await writeFile(join(file('dotfiles'), 'shared-rc'), 'export SHARED=1\n');
+    await symlink(join('dotfiles', 'sub'), file('linkdir'));
+    await symlink(join('..', 'shared-rc'), join(file('dotfiles'), 'sub', 'rc'));
+    const through = await persist(['--yes', '--profile', join(file('linkdir'), 'rc')]);
+    expect(through.code, through.stderr).toBe(0);
+    expect(blockCount(await readFile(join(file('dotfiles'), 'shared-rc'), 'utf8'))).toEqual({ starts: 1, ends: 1 });
+    expect(existsSync(file('shared-rc'))).toBe(false);
+    expect(await readlink(join(file('dotfiles'), 'sub', 'rc'))).toBe(join('..', 'shared-rc'));
   });
 
   // SDLC-TEST-CASE: WI-0331-10000000_TC-PERSIST-UNWRITABLE
@@ -225,6 +284,26 @@ describe('WI-0331 init.mjs --persist', { timeout: 300_000 }, () => {
     expect(result.stderr.trim()).toMatch(/^sdlc: .+; fix: .+$/u);
     expect({ entries: await readdir(directory), bytes: await readFile(join(directory, 'rc'), 'utf8'), mode: (await stat(join(directory, 'rc'))).mode & 0o777 }).toEqual(before);
     await chmod(directory, 0o755);
+
+    // A repository without a binding: the skill cannot be linked, so the run fails in the same form before it writes anything, with status 1.
+    const bare = join(inst.world.parent, 'persist-no-binding');
+    await mkdir(join(bare, 'scripts'), { recursive: true });
+    await run('git', ['init', '--quiet', bare], inst.world.parent, installationEnvironment(inst));
+    await writeFile(join(bare, 'scripts', 'init.mjs'), await readFile(join(inst.consumer, 'scripts', 'init.mjs')));
+    const rc = file('custom-rc');
+    const noBinding = await initScript(inst, ['--persist', '--yes', '--profile', rc], { cwd: bare });
+    expect(noBinding.code).toBe(1);
+    expect(noBinding.stderr.trimEnd().split('\n')).toHaveLength(1);
+    expect(noBinding.stderr.trim()).toMatch(/^sdlc: .+; fix: .+$/u);
+    expect(existsSync(rc)).toBe(false);
+    // A damaged binding is the same failure.
+    await mkdir(join(bare, '.sdlc'), { recursive: true });
+    await writeFile(join(bare, '.sdlc', 'binding.json'), '{');
+    const damaged = await initScript(inst, ['--persist', '--yes', '--profile', rc], { cwd: bare });
+    expect(damaged.code).toBe(1);
+    expect(damaged.stderr.trimEnd().split('\n')).toHaveLength(1);
+    expect(damaged.stderr.trim()).toMatch(/^sdlc: .+; fix: .+$/u);
+    expect(existsSync(rc)).toBe(false);
   });
 
   // SDLC-TEST-CASE: WI-0331-10000000_TC-PERSIST-UNPAIRED-MARKER
@@ -259,6 +338,14 @@ describe('WI-0331 init.mjs --persist', { timeout: 300_000 }, () => {
     expect((await persist(['--yes', '--shell', 'bash'])).code).toBe(0);
     expect(await readFile(backup, 'utf8')).toBe(original);
     expect(await modeOf()).toBe(0o600);
+
+    // A mode that the umask of the run would reduce (0664 under umask 022) is kept, for an addition and for a removal.
+    await writeFile(file('.bashrc'), original);
+    await chmod(file('.bashrc'), 0o664);
+    expect((await persistUnderUmask('022', ['--yes', '--shell', 'bash'])).code).toBe(0);
+    expect(await modeOf()).toBe(0o664);
+    expect((await persistUnderUmask('022', ['--remove', '--yes', '--shell', 'bash'])).code).toBe(0);
+    expect(await modeOf()).toBe(0o664);
   });
 
   // SDLC-TEST-CASE: WI-0331-10000000_TC-PERSIST-CONCURRENT-AND-LOCK

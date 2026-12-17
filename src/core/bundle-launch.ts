@@ -4,6 +4,7 @@ import { access, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { BUNDLE_MANIFEST, resolveBundleHome } from './bundle-install.js';
 import { BINDING_PATH, bundleDirectory, readBinding } from './repository-binding.js';
+import { repositoryStartingDirectory } from './repository-selection.js';
 
 /** `sdlc launch` (WI-0331): run the `scripts/launch.mjs` of the bundle the repository is bound to. See README.md, section "Launch". */
 
@@ -66,6 +67,8 @@ export interface LaunchPlan {
   readonly script: string;
   readonly id: string;
   readonly home: string;
+  /** The working directory of the launcher: the repository a leading `--repository <name>` selected, otherwise the caller's directory. */
+  readonly cwd: string;
 }
 
 /** The binding of the nearest `.sdlc/binding.json` at or above `directory`: its bundle id, or undefined when there is none. */
@@ -77,12 +80,16 @@ async function boundBundleId(directory: string): Promise<string | undefined> {
   }
 }
 
-/** Resolve what to run for the arguments: the launcher script of the bound bundle, or the refusal that starts nothing. */
-export async function planLaunch(tokens: readonly string[], cwd: string = process.cwd(), home: string = resolveBundleHome()): Promise<LaunchPlan | LaunchRefusal> {
+/**
+ * Resolve what to run for the arguments: the launcher script of the bound bundle, or the refusal that starts nothing. The repository is
+ * the one a leading `sdlc --repository <name>` selected (WI-0138), otherwise the working directory; a `--repository <path>` of the launcher
+ * is a path-valued argument and keeps resolving against the caller's working directory.
+ */
+export async function planLaunch(tokens: readonly string[], start: string = repositoryStartingDirectory(), home: string = resolveBundleHome()): Promise<LaunchPlan | LaunchRefusal> {
   const option = repositoryOption(tokens);
   if (option.count > 1) return { code: 2, line: 'sdlc: --repository was given twice; fix: give it once, as in sdlc launch --repository <path>' };
   if (option.missingValue) return { code: 2, line: 'sdlc: --repository needs a path; fix: sdlc launch --repository <path>' };
-  const directory = option.value === undefined ? cwd : resolve(cwd, option.value);
+  const directory = option.value === undefined ? start : resolve(process.cwd(), option.value);
   const status = await stat(directory).catch(() => undefined);
   if (status === undefined || !status.isDirectory()) return { code: 1, line: `sdlc: ${directory} is not a directory; fix: sdlc launch --repository <path of a bound repository>` };
   let id: string | undefined;
@@ -99,16 +106,17 @@ export async function planLaunch(tokens: readonly string[], cwd: string = proces
     const init = await access(join(directory, 'scripts', 'init.mjs')).then(() => true, () => false);
     return { code: 1, line: `sdlc: bundle ${id} is not installed in ${home}; fix: ${init ? 'eval "$(node scripts/init.mjs)"' : 'sdlc bundle install --bundle <directory>'}` };
   }
-  return { script, id, home };
+  // With a `--repository <path>` the launcher gets the caller's directory, so that it resolves the path as this command did.
+  return { script, id, home, cwd: option.value === undefined ? start : process.cwd() };
 }
 
 /**
  * Start the launcher with the terminal inherited, forward the signals, and return its exit status. When the launcher dies by a signal
  * this process ends by the same signal, so the parent shell sees 128 plus its number; the function then never returns.
  */
-export function runLauncher(script: string, tokens: readonly string[]): Promise<number> {
+export function runLauncher(script: string, tokens: readonly string[], cwd: string = process.cwd()): Promise<number> {
   return new Promise((done) => {
-    const child = spawn(process.execPath, [script, ...tokens], { stdio: 'inherit' });
+    const child = spawn(process.execPath, [script, ...tokens], { stdio: 'inherit', cwd });
     const handlers = FORWARDED_SIGNALS.map((signal) => {
       const handler = (): void => {
         child.kill(signal);

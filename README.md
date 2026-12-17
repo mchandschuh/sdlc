@@ -322,8 +322,8 @@ of the terminal that ran it stays as it was. Three things change a shell's `PATH
   `${SDLC_HOME:-$HOME/.sdlc}` when the shell starts. It asks at the terminal (`/dev/tty`, never standard input) whether to write
   the file and then whether to link the skill (`sdlc skill install --tool claude`, default no); `--yes` answers both yes, `--ci`
   never asks and never writes, prints one line and exits 0, and without a terminal nothing is written and the exit status is 4. `--dry-run` prints the
-  block and the file on standard error and writes nothing, and `--remove` deletes the block. The write is safe: a symbolic link is
-  followed and kept, a file with one marker or the end before the start is refused ([unpaired marker](#unpaired-marker)), a lock
+  block and the file on standard error and writes nothing, and `--remove` deletes the block (with no block it asks nothing, changes nothing and exits 0). The write is safe: a symbolic link,
+  also one whose target does not exist yet, is followed and kept, a file with one marker or the end before the start is refused ([unpaired marker](#unpaired-marker)), a lock
   directory `.sdlc-persist.lock` is held during the run, `<file>.sdlc.bak` keeps the original once, and an atomic rename keeps the
   file's mode. Nothing is written to standard output.
 
@@ -552,7 +552,7 @@ problem it finds). The causes and fixes, by the beginning of the line:
 | `there is no migration record to roll back in <home>/migrations` | `migrate --rollback` | `migrate` removed no link, or every record is rolled back. | Nothing to undo. |
 | `cannot roll back <record>: <path> is a file` or `... is a directory ...; remove it and run migrate --rollback again` | `migrate --rollback` | A recorded path holds something else, such as a directory of agent copies that an earlier launch wrote. | Remove it, then run the rollback again. |
 | `sdlc: no sdlc binding for <path>; fix: sdlc bind` | `sdlc launch`, `sdlc skill install` | There is no `.sdlc/binding.json` at or above the directory (exit 3). See [no binding](#no-binding). | `cd` to a bound repository, or run `sdlc bind <id>`. |
-| `sdlc: init.sh must be sourced; fix: . scripts/init.sh` | `scripts/init.sh` | The script was executed (`sh scripts/init.sh`, `./scripts/init.sh`) and cannot change the `PATH` of its parent. See [init.sh must be sourced](#init-sh-must-be-sourced). | Source it: `. scripts/init.sh`. |
+| `sdlc: init.sh must be sourced; fix: . scripts/init.sh` | `scripts/init.sh` | The script was executed (`./scripts/init.sh`, `bash scripts/init.sh`) and cannot change the `PATH` of its parent. See [init.sh must be sourced](#init-sh-must-be-sourced). | Source it: `. scripts/init.sh`. |
 | `skill:<dir>: warn: <dir>/SKILL.md links into <target>, not the bound bundle; fix: sdlc skill install --dir <dir>` | `doctor` (`sdlc skill status` prints `sdlc: <problem>; fix: <fix>`) | The skill link points into another bundle or a source checkout. See [skill link is stale](#skill-stale). | `sdlc skill install --dir <dir>`. |
 | `skill:<dir>: warn: <dir>/SKILL.md is a regular file, not a link; fix: sdlc skill install --dir <dir> --force` | `doctor` (`sdlc skill status` prints `sdlc: <problem>; fix: <fix>`) | The skill is a copy of a SKILL.md. See [skill copy](#skill-copy). | `sdlc skill install --dir <dir> --force` (the file is kept as `SKILL.md.sdlc.bak`). |
 | `skill:<dir>: warn: skill directory <dir> is missing; fix: sdlc skill install --dir <dir>` | `doctor` (`sdlc skill status` prints `sdlc: <problem>; fix: <fix>`) | A remembered skill directory or its SKILL.md was deleted. See [skill missing](#skill-missing). | `sdlc skill install --dir <dir>`. |
@@ -988,7 +988,7 @@ repository, the sdlc repository itself, which needs no link ("Developing sdlc it
   otherwise `<HOME>/.sdlc`, next to `SDLC_ORCHESTRATOR_REPOSITORY` and `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`.
 
 - **`sdlc launch`.** `sdlc launch [options] [-- <extra claude arguments>]` runs `node <home>/<id>/scripts/launch.mjs` of the bundle that
-  the nearest `.sdlc/binding.json` at or above the working directory (or the `--repository` path) names, so you never type a bundle id
+  the nearest `.sdlc/binding.json` at or above the working directory (or the `--repository` path, or the repository that a leading `sdlc --repository <name>` selects) names, so you never type a bundle id
   or a path. Every argument after `launch` reaches the launcher unchanged and in order; the launcher keeps the working directory and
   the terminal (standard input, output and error are inherited); SIGINT, SIGTERM, SIGHUP and SIGQUIT are forwarded, and when the
   launcher dies by a signal the command ends by the same signal. Otherwise it exits with the launcher's status. `--repository` is

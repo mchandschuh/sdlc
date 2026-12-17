@@ -334,7 +334,7 @@ async function checkLaunch(home: string, homeDirectory: string): Promise<DoctorC
 /** One `skill:<dir>` check for each remembered skill directory (WI-0331), in the order of `<home>/skills.json`. */
 async function checkSkills(home: string): Promise<DoctorCheck[]> {
   try {
-    return (await skillChecks(home)).map((check) => (check.status === 'ok' ? pass(check.name, check.message) : warn(check.name, check.message, check.fix ?? '')));
+    return (await skillChecks(home, process.cwd())).map((check) => (check.status === 'ok' ? pass(check.name, check.message) : warn(check.name, check.message, check.fix ?? '')));
   } catch (error) {
     return [warn(`skill:${join(home, 'skills.json')}`, (error instanceof Error ? error.message : String(error)).replace(/^sdlc: /u, '').replace(/; fix: .*$/u, ''), 'remove the file, then run sdlc skill install --dir <dir> again')];
   }

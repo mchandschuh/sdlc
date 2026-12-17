@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { resolveBundleHome } from './bundle-install.js';
 import { DiscoveryError } from './discovery.js';
 import { bundleDirectory, isBundleId, readBinding } from './repository-binding.js';
+import { repositoryStartingDirectory } from './repository-selection.js';
 
 /** `sdlc skill install`, `sdlc skill status` and the re-linking of `use`, `bind` and `bundle install` (WI-0331). See README.md, section "Skill links". */
 
@@ -111,7 +112,7 @@ export function bundleSkillPath(home: string, id: string): string {
  * bundle of the nearest `.sdlc/binding.json` at or above it, otherwise the bundle `<home>/current.json` names, otherwise (no binding and
  * no current bundle, which only a direct run of a bundle's CLI can reach) the SKILL.md of the running sdlc itself.
  */
-export async function expectedSkillTarget(home: string, directory: string = process.cwd()): Promise<string> {
+export async function expectedSkillTarget(home: string, directory: string = repositoryStartingDirectory()): Promise<string> {
   for (let current = resolve(directory); ; current = dirname(current)) {
     const reading = await readBinding(current).catch(() => ({ status: 'unbound' as const }));
     if (reading.status === 'bound') return bundleSkillPath(home, reading.binding.sdlc.id);
@@ -178,7 +179,7 @@ export async function skillCheck(directory: string, expected: string): Promise<S
 }
 
 /** The checks of every remembered directory, in the order of `<home>/skills.json`. */
-export async function skillChecks(home: string, directory: string = process.cwd()): Promise<SkillCheck[]> {
+export async function skillChecks(home: string, directory: string = repositoryStartingDirectory()): Promise<SkillCheck[]> {
   const directories = await readSkillDirectories(home);
   if (directories.length === 0) return [];
   const expected = await expectedSkillTarget(home, directory);

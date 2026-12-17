@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { createStubClaude, readStubRecord, trustDirectories } from '../support/launch-bundle.js';
 import {
@@ -110,6 +110,16 @@ describe('WI-0331 sdlc launch', { timeout: 300_000 }, () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/^sdlc: .+; fix: .+$/u);
     expect(await records(record)).toEqual([]);
+
+    // A repository selected by name (the leading `sdlc --repository <name>`) is the one that is launched, in its own directory, from a
+    // directory that has no binding; the launcher receives the arguments after the name unchanged.
+    await rm(record, { force: true });
+    const named = await sdlc(stubbed, ['--repository', 'consumer', 'launch', '--dry-run'], { cwd: outside, extra: { STUB_RECORD: record } });
+    expect(named.code, named.stderr).toBe(0);
+    const selected = (await records(record)).filter((entry) => entry.started === true);
+    expect(selected).toHaveLength(1);
+    expect(selected[0]!.args).toEqual(['--dry-run']);
+    expect(selected[0]!.cwd).toBe(await realpath(stubbed.consumer));
   });
 
   // SDLC-TEST-CASE: WI-0331-10000000_TC-LAUNCH-NOT-BOUND

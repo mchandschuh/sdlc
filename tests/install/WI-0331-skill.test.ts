@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { validateAgainstSchema } from '../../src/core/work-item-validation.js';
 import { build, createFakeYarn, createFixtureSource, git as buildGit, readManifest } from '../support/build-bundle.js';
 import {
-  bundleCliOf, cleanupWorlds, createCheckout, createConsumer, createInstallation, install, parseReport, sdlc, snapshotTree, type Installation, type RunResult,
+  bundleCliOf, cleanupWorlds, createCheckout, createConsumer, createInstallation, install, installationEnvironment, parseReport, run, sdlc, snapshotTree, type Installation, type RunResult,
 } from '../support/installer.js';
 
 // Tests of WI-0331 `sdlc skill install`, `sdlc skill status` and the re-linking that `use`, `bind` and `bundle install` do. Every run
@@ -64,6 +64,14 @@ describe('WI-0331 sdlc skill install and skill status', { timeout: 300_000 }, ()
     expect(known.every((entry) => entry.startsWith('/'))).toBe(true);
     expect(known).toHaveLength(4);
     expect(existsSync(join(inst.sdlcHome, 'config.json'))).toBe(false);
+
+    // A repository selected by name is the one whose binding chooses the bundle, from a directory that has no binding.
+    const elsewhere = join(inst.world.parent, 'elsewhere');
+    await mkdir(elsewhere, { recursive: true });
+    const named = directory('named');
+    const selected = await bundleCliOf(inst, ['--repository', 'consumer', 'skill', 'install', '--dir', named], { cwd: elsewhere });
+    expect(selected.code, selected.stderr).toBe(0);
+    expect(await readlink(join(named, 'SKILL.md'))).toBe(bundleSkill());
   });
 
   // SDLC-TEST-CASE: WI-0331-10000000_TC-SKILL-INSTALL-REPLACE
@@ -108,6 +116,27 @@ describe('WI-0331 sdlc skill install and skill status', { timeout: 300_000 }, ()
     expect(existsSync(join(inst.world.home, '.claude', 'skills'))).toBe(false);
     expect(existsSync(join(inst.sdlcHome, 'skills.json'))).toBe(false);
     expect(await snapshotTree(inst.world.parent, ['skills'])).toEqual(before);
+
+    // A failure to write is one `sdlc: <what failed>; fix: <command>` line with exit status 1, never the raw error of the system.
+    const regular = join(inst.world.parent, 'skills', 'a-file');
+    await mkdir(join(inst.world.parent, 'skills'), { recursive: true });
+    await writeFile(regular, 'not a directory\n');
+    const notDirectory = await skills('install', '--dir', regular);
+    expect(notDirectory.code).toBe(1);
+    expect(notDirectory.stderr.trimEnd().split('\n')).toHaveLength(1);
+    expect(notDirectory.stderr).toMatch(/^sdlc: .+; fix: .+\n$/u);
+    expect(notDirectory.stderr).not.toContain('EEXIST:');
+    const locked = join(inst.world.parent, 'skills', 'read-only');
+    await mkdir(locked, { recursive: true });
+    await chmod(locked, 0o555);
+    const denied = await skills('install', '--dir', join(locked, 'below'));
+    await chmod(locked, 0o755);
+    if (denied.code !== 0) {
+      expect(denied.code).toBe(1);
+      expect(denied.stderr).toMatch(/^sdlc: .+; fix: .+\n$/u);
+      expect(denied.stderr).not.toContain('EACCES:');
+      expect(existsSync(join(inst.sdlcHome, 'skills.json'))).toBe(false);
+    }
   });
 
   // SDLC-TEST-CASE: WI-0331-10000000_TC-SKILL-STATUS
@@ -144,6 +173,24 @@ describe('WI-0331 sdlc skill install and skill status', { timeout: 300_000 }, ()
       if (index === 0) continue;
       const match = /^sdlc: (.*); fix: (.*)$/u.exec(expected[index]!)!;
       expect([check.message, check.fix]).toEqual([match[1], match[2]]);
+    }
+
+    // A repository selected by name is compared with the bundle of its own binding, not with that of the working directory.
+    const registryPath = join(inst.world.home, '.sdlc', 'registry.json');
+    const registryBytes = await readFile(registryPath, 'utf8');
+    const other = join(inst.world.parent, 'status-other');
+    await run('git', ['clone', '--quiet', inst.consumer, other], inst.world.parent, installationEnvironment(inst));
+    await writeFile(join(other, '.sdlc', 'binding.json'), (await readFile(join(other, '.sdlc', 'binding.json'), 'utf8')).replaceAll(inst.id, '9.9.9-aaaaaaaaaaaa'));
+    const registry = JSON.parse(registryBytes) as { repositories: Record<string, { roots: string[] }> };
+    registry.repositories['a'.repeat(32)] = { roots: [other] };
+    await writeFile(registryPath, `${JSON.stringify(registry, null, 2)}\n`);
+    try {
+      const named = await bundleCliOf(inst, ['--repository', 'status-other', 'skill', 'status', '--json'], { cwd: inst.consumer });
+      expect(named.code, named.stderr).toBe(0);
+      const found = JSON.parse(named.stdout) as { checks: Array<{ message: string }> };
+      expect(found.checks[0]!.message).toBe(`${d1}/SKILL.md links into ${bundleSkill()}, not the bound bundle`);
+    } finally {
+      await writeFile(registryPath, registryBytes);
     }
   });
 
