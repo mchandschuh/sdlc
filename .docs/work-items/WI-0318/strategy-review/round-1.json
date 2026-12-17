@@ -1,0 +1,58 @@
+{
+  "workItemId": "WI-0318",
+  "round": 1,
+  "commit": "33814c15f24d595693a1a8921c324cd4397f85c8",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0318_REQ_004_AC_001",
+      "problem": "The implementer prepares the worktree right after `work-item start`, when the branch still equals the primary branch. A branch that changes package.json or the lockfile afterwards is never re-prepared (Decisions: once per worktree, as the request says), and REQ_005 forbids the agent to install anything while the setting is not empty. TC-OWN-BRANCH uses a branch that already differs before the first preparation, so it does not exercise this flow. This is not required: the request itself asks for a step that is 'a no-op for a worktree it has prepared', and its worry is a link to 'another checkout's' packages, which the plan rules out.",
+      "fix": "No new test. In the implementer definition (REQ_005) add one sentence: when the agent's own change to package.json or the lockfile makes the prepared dependencies stale, it flags the work item as 'When you cannot finish' says, and installs nothing itself."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0318_REQ_005_AC_001",
+      "problem": "In `## Resume` the step runs only after the agent adds a missing worktree. A worktree that exists but was never prepared (the previous instance stopped between `work-item start` and the step) is not prepared, and the agent may not prepare it any other way. The step is idempotent, so running it unconditionally is harmless.",
+      "fix": "Word the Resume sentence and the AC as: run `STATE prepare-worktree --work-item <ID>` in the worktree before any test or gate run, whether the worktree existed or was just added. TC-IMPLEMENTER-DEFINITION then asserts the step in the Resume section without tying it to `git worktree add`."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0318-10000000_TC-PREPARE",
+      "problem": "The pass criteria compare the event's `worktree` with 'the worktree's path'. `git rev-parse --show-toplevel` returns the resolved path, so a temporary directory below a symbolic link (macOS /var -> /private/var) gives a different string.",
+      "fix": "State in the case that the expected value is the `realpath` of the worktree."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0318-10000000_TC-GATE-RUN-REFUSED",
+      "problem": "Step 1 reads 'After the failed preparation of TC-PREPARATION-FAILS', but every case builds its own fixture (FIX-STARTED-WORK-ITEM, created per test), so the case cannot rely on another test's run.",
+      "fix": "Reword step 1: the case sets three commands whose second exits 7, runs `prepare-worktree` itself (exit 3), then runs the refused `gate-run`."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-2"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": ["SR-4"],
+    "7": "pass",
+    "8": ["SR-3"],
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "Whether other existing tests pin the printed or resolved defaults and would need a re-pin beyond the three the plan names; a missing one would surface as a scope request, not as a plan defect.",
+    "Item 10 was checked against the request (no front-matter dependsOn), the Decisions section and the open work items named there (WI-0327, WI-0258, WI-0329, WI-0325, WI-0313, WI-0215); I did not read each of those work items' records.",
+    "The fixture behavior of a removed and re-added worktree at the same path (TC-ONCE-PER-WORKTREE) depends on where the implementation keeps the record; the plan's example (the worktree's own Git directory) is consistent with it."
+  ]
+}

@@ -1,0 +1,285 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0318",
+  "status": "planned",
+  "title": "Prepare a started work item's worktree for the gates with a configured, deterministic step",
+  "type": "feature",
+  "priority": "medium",
+  "authoredBy": "sdlc-stability-improver WI-0134",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Give the worktree of every started work item one deterministic way to get what its gates need, instead of each implementer choosing between installing packages and linking the main checkout's `node_modules`. A new team policy key of the orchestrator configuration, `worktreePreparation`, a list of command lines that is `[]` by default (so nothing is prepared until the user sets it), says how. A new state-script command, `prepare-worktree --work-item <ID>`, which the implementer runs in the worktree as soon as `sdlc work-item start` (or its own `git worktree add`) has created it, runs those commands in order in that worktree, once per worktree, and logs one `worktree-prepare` event with each command, its duration and its exit status. A failing command ends the preparation with exit status 3 and a line that names the command and its exit status, and while the latest preparation of a worktree failed, `gate-run` runs no gate there, so a missing installation is never recorded as a failed gate. The commands run only in the work item's own worktree and the command links nothing, so a branch that changes the dependency manifest or the lockfile is prepared from its own files. The implementer definition names the step and says that, while the setting is not empty, an agent prepares a worktree in no other way. `sdlc work-item start`, `primary-gates` and its `prepareCheckout`, the worktrees that exist when this lands, planning worktrees and the sdlc repository's own configuration are left as they are.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0318-prepare-worktree",
+      "created": false,
+      "rationale": "Isolates the worktreePreparation setting, the prepare-worktree command, the gate-run refusal, the implementer definition and guide text, and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nObserved in the sdlc repository (~/src/github/sdlc) by the stability review of WI-0127, WI-0134,\nWI-0139, WI-0164 and WI-0190, all merged on 2026-12-02. Sources: the orchestrator event log and the\nimplementer transcripts of the dispatcher sessions started on 2026-11-30T18:42:34Z, 2026-12-01T18:00:50Z and\n2026-12-01T20:00:07Z. All times are UTC.\n\n`sdlc work-item start` adds a linked worktree for the context branch. The worktree has no `node_modules`\n(ignored by `.gitignore`), so no configured gate (`yarn typecheck`, `yarn build`, `yarn test`) can run in it.\nNo agent definition, no orchestrator setting and no script says how the worktree gets its dependencies; the\nword `node_modules` appears in no agent definition. Every implementer finds the gap itself and chooses a way.\n\nThe four reviewed work items that were started in this period:\n\n| Work item | What the implementer did |\n| --- | --- |\n| WI-0134 | Ran the three gates through `STATE gate-run` at 2026-12-02T14:59:41; each exited 127 within 0.2 s (`vitest: not found`). It then ran `yarn install --frozen-lockfile` and ran the gates again. |\n| WI-0139 | Four calls from 15:59:30 to 16:00:06 to look at `node_modules` of the main checkout and of other worktrees, then `ln -s ~/src/github/sdlc/node_modules node_modules`. |\n| WI-0164 | Three calls from 16:01:09 to 16:01:14 to look at other worktrees, then `yarn install --frozen-lockfile --offline`. |\n| WI-0190 | A first test run failed on 2026-12-01T18:20:05 for the missing packages; two calls to look at other worktrees, then a link to the main checkout's `node_modules`. |\n\nHow often. In the three sessions, 59 implementer runs ran `work-item start`. 27 of them installed the packages\nin the worktree, 22 linked `node_modules` to the main checkout's directory (2 did both), and their Bash calls\nname `node_modules` 221 times, 3.7 per run. 8 gate runs exited 127 within 0.2 s because the packages were\nmissing (WI-0154 three on 2026-12-01T18:08:24, WI-0132 two at 22:16, WI-0134 three). Of the linked worktrees\nthat exist now, 21 have a `node_modules` directory of their own (94 MB each) and 7 have a link.\n\nThe two ways are not equivalent. A worktree linked to the main checkout runs its gates against the main\ncheckout's packages, also when its branch changes `package.json` or `yarn.lock`, and a package installation\nstarted in it writes into the directory that the main checkout, the orchestrator scripts and every other linked\nworktree use. Which of the two a work item gets is the choice of the agent that happened to start it.\n\nThe state script already prepares a checkout deterministically for one case: `primary-gates` calls\n`prepareCheckout`, which links the temporary checkout of the primary branch tip to the installed\n`node_modules`. Work-item worktrees have no such step.\n\nChecked for a duplicate: no work item, request or request draft of the sdlc repository covers the dependencies\nof a work item's worktree (WI-0215 is about building sdlc from any directory; the request draft\n`WI-0119-implementer-dist-stale-after-merge` is about `dist/` of the main checkout).\n\n## Required behavior\n\n- The orchestrator configuration gets one setting that says how the worktree of a started work item is\n  prepared for the gates (for example a list of commands run in the worktree, such as an offline package\n  installation from the lockfile). It follows the existing layers and checks of the configuration, and without\n  it nothing is prepared, as today.\n- A deterministic step of the orchestrator state script carries the setting out for the worktree of a started\n  work item, before the first gate runs there, without the agent choosing how. It runs once per worktree, is a\n  no-op for a worktree it has prepared, and logs an event with the commands, their duration and their exit\n  status. Whether the implementer runs it after `sdlc work-item start` or `STATE gate-run` runs it before the\n  first gate is the plan's decision.\n- When the preparation fails, no gate runs, and the failure names the command and its exit status, so a\n  missing installation is never recorded as a failed gate.\n- A work item whose branch changes the dependency manifest or the lockfile runs its gates against the\n  dependencies of its own branch, never against another checkout's.\n- The sdlc repository's own configuration is not edited by this work item: the request names the setting, and\n  the user sets its value.\n- The implementer definition names the step, and says that an agent prepares the worktree in no other way.\n\n## Scope limits\n\n- `sdlc work-item start` stays as it is: the CLI knows no package manager.\n- `primary-gates` and its `prepareCheckout` are not changed.\n- Worktrees that exist when this lands are not migrated; planning worktrees, which run no gate, are not\n  prepared.\n- No cache or shared store of packages is introduced.\n- The rebuild of `dist/` in the main checkout after a merge is the request draft named above, not this work\n  item.\n",
+    "sha256": "6a80f170bb915efe8e25667e98a2f2abaffa0c2f7988df547b4639fc7769b785"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "preparation-setting",
+      "description": "The team policy key `worktreePreparation` (an array of non-empty command strings) in .claude/scripts/sdlc-configuration.mjs (`ORCHESTRATOR_KEYS`, `POLICY_KEYS` and `validateConfig`), its neutral value `[]` in config/defaults.json, and both definitions of schemas/sdlc-config/v2/sdlc-config.schema.json (the layer and the committed file), with the list of team policy keys in its description.",
+      "reason": "Request, \"Required behavior\": \"The orchestrator configuration gets one setting that says how the worktree of a started work item is prepared for the gates (for example a list of commands run in the worktree, such as an offline package installation from the lockfile). It follows the existing layers and checks of the configuration, and without it nothing is prepared, as today.\""
+    },
+    {
+      "name": "prepare-command",
+      "description": "In .claude/scripts/sdlc-orchestrator-state.mjs, the command `prepare-worktree --work-item <ID>` with its entry in the usage header and its exit statuses, which runs the configured commands in the worktree of the started work item once per worktree and logs a `worktree-prepare` event.",
+      "reason": "Request, \"Required behavior\": \"A deterministic step of the orchestrator state script carries the setting out for the worktree of a started work item, before the first gate runs there, without the agent choosing how. It runs once per worktree, is a no-op for a worktree it has prepared, and logs an event with the commands, their duration and their exit status.\" and \"A work item whose branch changes the dependency manifest or the lockfile runs its gates against the dependencies of its own branch, never against another checkout's.\""
+    },
+    {
+      "name": "gate-run-refusal",
+      "description": "In `gate-run` of .claude/scripts/sdlc-orchestrator-state.mjs, a refusal before any gate event while the latest `prepare-worktree` run of the worktree it is started in failed. Nothing else of `gate-run` changes.",
+      "reason": "Request, \"Required behavior\": \"When the preparation fails, no gate runs, and the failure names the command and its exit status, so a missing installation is never recorded as a failed gate.\""
+    },
+    {
+      "name": "implementer-definition",
+      "description": "In .claude/agents/sdlc-implementer.md, the step after `sdlc work-item start` and after each `git worktree add` of the context branch, the rule that an agent prepares a worktree in no other way, and what the agent does when the step fails.",
+      "reason": "Request, \"Required behavior\": \"The implementer definition names the step, and says that an agent prepares the worktree in no other way.\" The request leaves the placement to the plan: \"Whether the implementer runs it after `sdlc work-item start` or `STATE gate-run` runs it before the first gate is the plan's decision.\""
+    },
+    {
+      "name": "guide",
+      "description": "SKILL.md section 7, \"Orchestrator configuration\": `worktreePreparation` among the team policy keys, and one bullet on the setting, `prepare-worktree` and the `gate-run` refusal.",
+      "reason": "SKILL.md requires the work item that changes a process to update the guide (\"update the guide in the work item that changed the process\"); section 7 lists the team policy keys, which this work item extends."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in the new files tests/claude-entry-dispatch/WI-0318.test.ts (configuration, `prepare-worktree` and `gate-run`, on temporary repositories) and tests/agent-definitions/WI-0318.test.ts (implementer definition), and the re-pins of the tests that pin the list of policy keys and the printed defaults.",
+      "reason": "Repository test policy: every work item adds its own test file, and a test that pins a list or value the change extends is re-pinned."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "sdlc-repository-configuration-unchanged",
+      "description": "Do not set `worktreePreparation` in the sdlc repository's committed .sdlc/config.json, or in any other configuration file of this repository: the user sets its value.",
+      "reason": "Request, \"Required behavior\": \"The sdlc repository's own configuration is not edited by this work item: the request names the setting, and the user sets its value.\"",
+      "forbiddenFileWrites": [
+        ".sdlc/config.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "work-item-start-unchanged",
+      "description": "`sdlc work-item start` stays as it is and knows no package manager: it neither runs nor records a preparation.",
+      "reason": "Request, \"Scope limits\": \"`sdlc work-item start` stays as it is: the CLI knows no package manager.\"",
+      "forbiddenFileWrites": [
+        "src/cli/commands/work-item/start.command.ts",
+        "src/core/work-item-start.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "primary-gates-unchanged",
+      "description": "Do not change `primary-gates`, `primary-gates-rerun`, `primary-gates-verify` or `prepareCheckout`, and do not reuse `prepareCheckout` for a work item's worktree.",
+      "reason": "Request, \"Scope limits\": \"`primary-gates` and its `prepareCheckout` are not changed.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-migration-no-planning-worktrees",
+      "description": "No command prepares a worktree in which `prepare-worktree` was not run: the worktrees that exist when this lands are neither prepared, nor changed, nor refused a gate run, and `gate-run` never runs a preparation command. Planning worktrees, which run no gate, are never prepared.",
+      "reason": "Request, \"Scope limits\": \"Worktrees that exist when this lands are not migrated; planning worktrees, which run no gate, are not prepared.\" An offline installation run in an existing worktree whose `node_modules` links to the main checkout would write into the main checkout's packages.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-package-store",
+      "description": "No cache or shared store of packages, and no knowledge of a package manager in the state script: what a preparation does is only the configured commands.",
+      "reason": "Request, \"Scope limits\": \"No cache or shared store of packages is introduced.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-dist-rebuild",
+      "description": "The rebuild of `dist/` in the main checkout after a merge is not part of this work item.",
+      "reason": "Request, \"Scope limits\": \"The rebuild of `dist/` in the main checkout after a merge is the request draft named above, not this work item.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-guard-cli-hook-or-classification-change",
+      "description": "Do not change the agent guard, the sdlc CLI commands, the Git hooks, the dispatch classification, the branch refresher or the merge train.",
+      "reason": "The request asks for a configuration setting, a state-script step and an implementer definition change only.",
+      "forbiddenFileWrites": [
+        ".claude/hooks/",
+        "scripts/git_hooks.mjs",
+        "src/core/work-item-dispatch-agents.ts",
+        ".claude/scripts/sdlc-branch-refresher.mjs",
+        ".claude/scripts/sdlc-merge-train.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data or orchestrator state, the user's HOME or configuration, the sdlc home, or the network, and no test installs packages. They use temporary repositories, a temporary HOME and sdlc home, and preparation commands that only write files.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0318_REQ_001",
+        "name": "preparation-setting",
+        "description": "The orchestrator configuration must have one setting, `worktreePreparation`, an array of command lines that prepare the worktree of a started work item for the gates. It is a team policy key, like `gates`: every configuration layer may set it, the committed .sdlc/config.json included, with the merge and the checks of the other keys, and a value that is not an array of non-empty strings is refused with a message that names the file and the key. config/defaults.json sets it to `[]`, and with `[]` nothing is prepared.",
+        "reason": "Request, \"Required behavior\": \"The orchestrator configuration gets one setting that says how the worktree of a started work item is prepared for the gates (for example a list of commands run in the worktree, such as an offline package installation from the lockfile). It follows the existing layers and checks of the configuration, and without it nothing is prepared, as today.\"",
+        "amends": [
+          {
+            "ref": "WI-0283_REQ_001",
+            "kind": "amends",
+            "reason": "sdlc-config/v2 gains the team policy key `worktreePreparation`, so the committed .sdlc/config.json also accepts it beside `gates`, `reviewRounds`, `strategyRounds`, `stewardEvery`, `stabilityImproverEvery`, `staleLock`, `acceptance` and `scoring`; config/defaults.json holds its neutral value `[]`. The tests that pin the list of policy keys and the printed defaults are re-pinned."
+          },
+          {
+            "ref": "WI-0294_REQ_002",
+            "kind": "amends",
+            "reason": "Only the re-pin WI-0294_REQ_002 made of WI-0099_REQ_002_AC_001 is amended: the configuration printed for a stored session also gains the default key `worktreePreparation: []`, so the WI-0099 test that compares the printed configuration is re-pinned again. The scoring behavior of WI-0294_REQ_002 is unchanged."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0318_REQ_001_AC_001",
+            "description": "Without a layer that sets `worktreePreparation`, the resolved value is `[]`. With `[\"echo one\", \"echo two\"]` in the .sdlc/config.json committed on the primary branch, and with it only in the per-user repository file, `scripts/launch.mjs --print-config` exits 0 and the resolved `worktreePreparation` is that array, every other key as without the setting. schemas/sdlc-config/v2/sdlc-config.schema.json accepts a layer document and a committed-file document that set it."
+          },
+          {
+            "id": "WI-0318_REQ_001_AC_002",
+            "description": "`worktreePreparation` set to the string `\"yarn install\"`, to `[1]` and to `[\"\"]` in a configuration layer is each refused: `scripts/launch.mjs --print-config` exits 1, prints nothing on stdout, and names the file and `worktreePreparation` on stderr. The sdlc-config/v2 schema rejects a layer document that sets it to the string `\"yarn install\"` and one that sets it to `[\"\"]`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0318_REQ_002",
+        "name": "prepare-step",
+        "description": "The state-script command `prepare-worktree --work-item <ID>` must carry the setting out for the worktree of the started work item <ID>, without the agent choosing how. Run in that worktree (a worktree whose checked-out branch is the context branch that the work item's work-item.json on the primary branch names), it runs the commands of `worktreePreparation` of the work item's configuration (the configuration `config --work-item <ID>` prints) in order, each through the shell with the worktree's root as its working directory, and logs one `worktree-prepare` event with the work item, the worktree and, for each command it started, the command line, its duration in milliseconds and its exit status. It runs once per worktree: after a run in which every command exited 0 the worktree is prepared, and a later run for that worktree starts no command, logs no event and exits 0, while a worktree added again after its removal is a new worktree. With `worktreePreparation` `[]` it starts no command, logs no event and exits 0. Run in any other worktree, a planning worktree or the main checkout included, it starts no command, logs no event and exits 1 with one stderr line that names the branch checked out there.",
+        "reason": "Request, \"Required behavior\": \"A deterministic step of the orchestrator state script carries the setting out for the worktree of a started work item, before the first gate runs there, without the agent choosing how. It runs once per worktree, is a no-op for a worktree it has prepared, and logs an event with the commands, their duration and their exit status.\" \"Scope limits\": \"planning worktrees, which run no gate, are not prepared.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0318_REQ_002_AC_001",
+            "description": "A claim of the work item records a configuration whose `worktreePreparation` is two commands that each append a line naming the command to one file in their working directory, while the repository's effective configuration sets `worktreePreparation` to one command that creates another file. `prepare-worktree --work-item <ID>` started in a subdirectory of the work item's context worktree exits 0; the file exists in the worktree's root, not in the subdirectory, and holds the two lines in the configured order; the other command's file exists nowhere in the worktree; and the event log gains exactly one `worktree-prepare` event with `workItemId` <ID>, `worktree` the worktree's path, and `commands` holding, in order, one entry per command with `command` the configured command line, `exitCode` 0 and `durationMs` an integer of at least 0."
+          },
+          {
+            "id": "WI-0318_REQ_002_AC_002",
+            "description": "A second `prepare-worktree --work-item <ID>` run in the prepared worktree exits 0, leaves the file of WI-0318_REQ_002_AC_001 unchanged and logs no further `worktree-prepare` event. After the worktree is removed and added again at the same path for the same branch, the next run starts both commands again and logs one `worktree-prepare` event."
+          },
+          {
+            "id": "WI-0318_REQ_002_AC_003",
+            "description": "With `worktreePreparation` `[]`, `prepare-worktree --work-item <ID>` run in the work item's context worktree exits 0, logs no `worktree-prepare` event, and the output of `git status --porcelain --ignored` in the worktree is the same as before the run."
+          },
+          {
+            "id": "WI-0318_REQ_002_AC_004",
+            "description": "With `worktreePreparation` set to the commands of WI-0318_REQ_002_AC_001, `prepare-worktree --work-item <ID>` run in the work item's planning worktree (branch `<ID>-planning`) and run in the main checkout (the primary branch) each exits 1, prints one stderr line that names the branch checked out there, logs no `worktree-prepare` event, and creates no file in that checkout."
+          }
+        ]
+      },
+      {
+        "id": "WI-0318_REQ_003",
+        "name": "failed-preparation-runs-no-gate",
+        "description": "When a preparation command exits with a status other than 0, `prepare-worktree` must start none of the later commands, exit 3, print on stderr one line that names the command and its exit status, and log the `worktree-prepare` event with every command it started, the failing one with its exit status. The worktree is not prepared, so the next run starts the commands again. While the latest `prepare-worktree` run of a worktree failed, `gate-run` started in that worktree must run no gate: it starts no command, logs no `gate-start` or `gate-end` event, and exits 1 with one stderr line that names the failed preparation command and its exit status. Once a later run has prepared the worktree, `gate-run` runs gates there as before.",
+        "reason": "Request, \"Required behavior\": \"When the preparation fails, no gate runs, and the failure names the command and its exit status, so a missing installation is never recorded as a failed gate.\"",
+        "amends": [
+          {
+            "ref": "WI-0108_REQ_001",
+            "kind": "amends",
+            "reason": "In a worktree whose latest `prepare-worktree` run failed, `gate-run` starts no gate command: it exits 1 with one line that names the failed preparation command, as it already exits 1 without starting a command for a missing option (WI-0108_REQ_001_AC_004). In every other worktree it starts the gate command within the gate limit as before."
+          },
+          {
+            "ref": "WI-0108_REQ_004",
+            "kind": "amends",
+            "reason": "A `gate-run` refused because the latest preparation of its worktree failed runs no gate, so it logs neither a `gate-start` nor a `gate-end` event: the refusal is not a gate run, and a missing installation is never recorded as a failed gate. Every gate run that starts its command is logged as before."
+          },
+          {
+            "ref": "WI-0108_REQ_005",
+            "kind": "amends",
+            "reason": "The refused `gate-run` has no gate whose output and exit code it could pass through: it prints one line of its own on stderr and exits 1. Every gate run that starts its command passes the gate's output and exit code through unchanged as before."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0318_REQ_003_AC_001",
+            "description": "With `worktreePreparation` set to three commands, of which the first appends a line to a file, the second exits 7 and the third creates another file, `prepare-worktree --work-item <ID>` run in the work item's context worktree exits 3, prints a stderr line that contains the second command line and `7`, and the third command's file does not exist. The event log gains one `worktree-prepare` event whose `commands` holds exactly the first two commands, with `exitCode` 0 and 7. A second run starts the first command again: the file holds two lines."
+          },
+          {
+            "id": "WI-0318_REQ_003_AC_002",
+            "description": "After the failed run of WI-0318_REQ_003_AC_001, `gate-run --work-item <ID> --agent <name> --command <a command that creates a marker file>` run in that worktree exits 1, the marker file does not exist, the event log gains no `gate-start` or `gate-end` event, and stderr contains the failed command line and `7`. After `worktreePreparation` is changed so that every command exits 0 and `prepare-worktree` has run again and exited 0, the same `gate-run` creates the marker file, exits with the command's exit status, and logs one `gate-start` and one `gate-end` event."
+          }
+        ]
+      },
+      {
+        "id": "WI-0318_REQ_004",
+        "name": "own-branch-dependencies",
+        "description": "A work item's worktree must be prepared from its own branch only: the configured commands run in the worktree's root, so a branch that changes the dependency manifest or the lockfile is prepared from its own files, and `prepare-worktree` itself creates no file, directory or link in the worktree's working tree or in any other checkout, in particular no link to another checkout's installed dependencies such as `prepareCheckout` makes for `primary-gates`.",
+        "reason": "Request, \"Required behavior\": \"A work item whose branch changes the dependency manifest or the lockfile runs its gates against the dependencies of its own branch, never against another checkout's.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0318_REQ_004_AC_001",
+            "description": "In a repository whose main checkout has a `node_modules` directory and whose primary branch and context branch each commit a `package.json` and a lockfile, the two lockfiles with different contents, with `node_modules/` ignored and `worktreePreparation` set to one command that creates `node_modules` and copies the lockfile into it, `prepare-worktree --work-item <ID>` run in the context worktree exits 0; the worktree's `node_modules` is a directory, not a symbolic link, and its copy of the lockfile has the context branch's contents; the main checkout's `node_modules` holds the same entries with the same contents as before; and `git status --porcelain --ignored` in the worktree lists `node_modules/` and nothing else that it did not list before the run."
+          }
+        ]
+      },
+      {
+        "id": "WI-0318_REQ_005",
+        "name": "implementer-definition",
+        "description": "The implementer definition must name the step and say that an agent prepares the worktree in no other way. In `## Start (stage `implement`)`, after `sdlc work-item start` (or its own `git worktree add`) has created the worktree and the main-checkout lock is released, and in `## Resume (stage `resume`)` after it adds a missing worktree, it runs `STATE prepare-worktree --work-item <ID>` in the worktree before any test or gate run there. It says that while the work item's `worktreePreparation` (`STATE config --work-item <ID> --key worktreePreparation`) is not empty, the step is the only way a worktree is prepared: the agent installs, links or copies no dependencies into a worktree itself. When the step fails, the agent runs no gate and flags the work item for the user with the command and the exit status the step names; when `gate-run` refuses a gate because the worktree's preparation failed, it runs the step again before any gate.",
+        "reason": "Request, \"Required behavior\": \"The implementer definition names the step, and says that an agent prepares the worktree in no other way.\" and \"Whether the implementer runs it after `sdlc work-item start` or `STATE gate-run` runs it before the first gate is the plan's decision.\" The flag on failure follows from \"When the preparation fails, no gate runs\": the implementer cannot finish without the gates, which \"When you cannot finish\" of the definition answers with a flag. The rule applies while the setting is not empty because of \"without it nothing is prepared, as today\": with the default `[]` the implementer keeps today's behavior.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0318_REQ_005_AC_001",
+            "description": ".claude/agents/sdlc-implementer.md names `STATE prepare-worktree --work-item <ID>` in `## Start (stage `implement`)` after the step that runs `STATE unlock --name main-checkout`, so the step runs after `sdlc work-item start` and outside the main-checkout lock, and in `## Resume (stage `resume`)` after its `git worktree add`; says that while the work item's `worktreePreparation` is not empty the agent installs, links or copies no dependencies into a worktree and prepares it in no other way; and says that when the step fails it runs no gate and flags the work item with the command and exit status, and that it runs the step again when `gate-run` refuses a gate because the preparation failed."
+          }
+        ]
+      },
+      {
+        "id": "WI-0318_REQ_006",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from these changes, existing behavior must stay as it is, and the gates must pass. A worktree in which `prepare-worktree` never ran, as every worktree that exists when this lands, is prepared by no other command: `gate-run` there runs its gate as before, with or without `worktreePreparation`, and starts no preparation command. `sdlc work-item start`, `primary-gates` and `prepareCheckout`, and the sdlc repository's committed .sdlc/config.json are unchanged.",
+        "reason": "Request, \"Scope limits\": \"`sdlc work-item start` stays as it is: the CLI knows no package manager.\" \"`primary-gates` and its `prepareCheckout` are not changed.\" \"Worktrees that exist when this lands are not migrated\". \"Required behavior\": \"The sdlc repository's own configuration is not edited by this work item\". This is the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0318_REQ_006_AC_001",
+            "description": "With `worktreePreparation` set to a command that creates a file, `gate-run --work-item <ID> --agent <name> --command <a command that exits 5>` run in a context worktree in which `prepare-worktree` never ran exits 5, runs the gate command, logs one `gate-start` and one `gate-end` event with exit code 5, creates no file of the preparation command and logs no `worktree-prepare` event."
+          },
+          {
+            "id": "WI-0318_REQ_006_AC_002",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0318/; .sdlc/config.json, src/cli/commands/work-item/start.command.ts and src/core/work-item-start.ts are unchanged, and the diff of .claude/scripts/sdlc-orchestrator-state.mjs changes no line of `prepareCheckout`, `checkGatesAt` or `runPrimaryGates`; no existing test is removed, and none has an assertion changed except a re-pin the implementation result names with the rule of this work item that requires it; `yarn typecheck`, `yarn build`, `yarn test` and `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0318` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0318/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a team policy key to the sdlc-config/v2 schema and the shipped defaults, a state-script command and event, and a refusal of `gate-run` after a failed preparation. No CLI command or option changes, and with the default `[]` nothing is prepared.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
