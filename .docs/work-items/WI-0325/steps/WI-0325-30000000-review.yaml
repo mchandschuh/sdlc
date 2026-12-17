@@ -107,8 +107,28 @@ task:
         required: true
   result:
     status: complete
-    decision: accepted
+    decision: changes_requested
     summary: >-
+      Re-review (same round 1, not a new round) of branch tip ff1bdef0123bcc8eea8bcd83d83af9a125a8e298
+      (WI-0325-state-gate-wait, the branch rebased onto master f7f20d1d after its rebase stopped on a conflict in
+      .claude/agents/sdlc-implementer.md, .claude/agents/sdlc-reviewer.md and .claude/scripts/sdlc-orchestrator-state.mjs;
+      the files master and the work item both changed are those two definitions, sdlc-integrator.md and the state script).
+      Why they changed on master: WI-0313 (d73f1f27, `STATE load-run`: a sentence about load-run in the three definitions,
+      and in the state script the command, `turnFileName`, `turnOwner` and `runCounted`, which changed how `gate-run` names
+      its turn file). The definition sentences of the two work items do not compete: gate-wait is added directly above the
+      load-run paragraph in each. The state script merge is textually clean but not semantically: the merged `gate-wait`
+      was written against the old turn-file name `<pid>-<run id>` and WI-0313 changed the name `gate-run` writes to
+      `<pid>-<run id>-0-<hex of the work item>`. Decision: changes requested, one high finding (FIND-001). Full suite on
+      this tip passes (1838 tests, 1837 passed, 1 skipped, 0 failed, all eight WI-0325 cases), typecheck and build pass,
+      `STATE validate` is valid, `work-item trace` shows 27 rows, 0 gaps; the tests pass because they write turn files in
+      the old name, which a real gate-run no longer writes. FIND-001 (high): `gateRuns` takes the run id of a turn file as
+      everything after the first dash, so for a real turn file it is `<run id>-0-<hex>`, which equals no `gate-start` run id.
+      Every run that has a real turn file is therefore treated as having none: reported `waiting` for the first 30 seconds
+      after its `gate-start`, and `ended-without-result` with exit 0 afterwards while it is still running. Reproduced with a
+      real `gate-run` of `sleep 45`: gate-wait printed `waiting` (exit 4) at 2 seconds and `ended-without-result` (exit 0)
+      at 30 seconds, and on the reviewer's own full-suite gate run (315 seconds) it printed `ended-without-result`, exit 0,
+      while the suite was running. That is the opposite of REQ_001, REQ_003 and REQ_004: the command returns while a run is
+      in progress and says it has no result. The previous, accepted review (before the rebase) follows.
       Round 1, branch tip f1336443. No high finding. The new gate-wait command, the three definition sentences and the tests meet
       WI-0325_REQ_001 to WI-0325_REQ_006. work-item trace shows 27 rows, 0 gaps; the full suite passes (1779 tests, 1778 passed, 1 skipped, 0 failed,
       eight WI-0325 cases among them); typecheck, build and the work-item validation pass. The command was also used for real while the
@@ -119,22 +139,74 @@ task:
       authorityRef: repository-local-review-policy
     criteriaEvaluations:
       - criterionRef: '#criterion/CRIT-001'
-        status: satisfied
-        summary: gateRuns reads only events.jsonl and the gate-turns listing (readdirSync, readFileSync, holdsTurn), never otherTurns, takeGateTurn or logEvent, so no turn is taken, no turn file removed and no event logged (TC-READ-ONLY compares the event bytes and the turn files, a dead run's turn file included). Runs are filtered on both work item and agent (TC-OTHER-RUNS-IGNORED). A run is ended (gate-end), ended-without-result (dead turn process, or no turn file and a gate-start older than 30 s, re-read once after 300 ms), running or waiting by ticket and gateConcurrency. The loop waits until nothing is in progress or the bound passes, prints the runs that ended since the start (latest ended run otherwise) and exits 0, or each run in progress and exit 4; the default bound is 90 and an invalid option is a UsageError (exit 1, one line). The diff of the state script is added lines only, so gate-run, takeGateTurn, otherTurns and holdsTurn are unchanged, and tests/orchestrator-gate-run.test.ts is unchanged.
+        status: unsatisfied
+        summary: >-
+          REQ_001 AC_002, REQ_003 AC_001 and REQ_004 are unmet against what `gate-run` writes on this branch. gateRuns derives
+          the run id of a turn file with `name.slice(name.indexOf('-') + 1)`, which is correct for `<pid>-<run id>` and wrong for
+          the name `turnFileName` now gives a gate run of a work item, `<pid>-<run id>-0-<hex of the work item id>`. The turn
+          is never found, so a live run is `waiting` and then, once its gate-start is older than 30 seconds, `ended-without-result`,
+          and gate-wait exits 0 while the run is still in progress. A `running` state can never be printed for a real run.
+          The ticket count `ahead` also counts every live turn file, load-run files included, though only gate runs take part
+          in the gateConcurrency limit (turnOwner gives the kind). The rest of the criterion holds: records only, no turn taken,
+          no file removed, no event logged, runs filtered by work item and agent, bound and exit 4, option errors exit 1.
         evidenceRefs:
-          - WI-0325-20000000#result/implementation
-        findingRefs: []
+          - EVID-002
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - '#finding/WI-0325-30000000_FIND-001'
       - criterionRef: '#criterion/CRIT-002'
         status: satisfied
-        summary: Each of sdlc-implementer.md, sdlc-reviewer.md and sdlc-integrator.md gains four added lines, one sentence naming `STATE gate-wait --work-item <ID> --agent <its own name>`, the gate-run call moved to the background and exit status 4; TC-DEFINITIONS requires exactly one such sentence per definition with its own agent name. No other definition, guard, hook or setting changes, and every changed path is inside the implementation task's ownedPaths or the work item's records; no forbiddenFileWrites entry is touched; no existing test changed and no re-pin was needed. The new tests use temporary repositories, a temporary HOME and sdlc home, write the records themselves, start no real gate-run and kill every process they start in afterEach. The three gates pass through STATE gate-run, and STATE validate exits 0.
+        summary: >-
+          REQ_006 holds on the rebased branch: each of the three definitions has the one gate-wait sentence with its own agent
+          name beside the gate-run paragraph and above the load-run text that WI-0313 added, and no other line of them changes.
+          Every changed path is inside ownedPaths or the work item's records, no forbiddenFileWrites entry is touched, the
+          tests use temporary repositories, HOME and sdlc home and stop every process they start, and the gates pass. The
+          fixtures' turn-file name is stale and is part of FIND-001, not a separate defect.
         evidenceRefs:
-          - WI-0325-20000000#result/implementation
-        findingRefs: []
+          - EVID-001
+          - EVID-002
+        findingRefs:
+          - '#finding/WI-0325-30000000_FIND-001'
     findings:
       - id: WI-0325-30000000_FIND-001
+        severity: required
+        status: open
+        message: >-
+          High. gate-wait cannot find the turn file of a real gate run, so a run in progress is reported `ended-without-result`
+          with exit 0 after 30 seconds. In .claude/scripts/sdlc-orchestrator-state.mjs, gateRuns sets `runId: name.slice(name.indexOf('-') + 1)`;
+          since WI-0313 (d73f1f27) the turn file of a gate run is named `<pid>-<run id>-0-<hex of the work item id>` (turnFileName), so the
+          value is `<run id>-0-<hex>` and `turns.find((candidate) => candidate.runId === run.runId)` never matches. Reproduced
+          with the real script in a temporary repository (reviewer-real-gate-wait-bug.json): `gate-run --work-item WI-0900 --agent
+          sdlc-implementer --command "sleep 45"` holds the file `<pid>-<uuid>-0-57492d30393030`; gate-wait --timeout 3 at 2 seconds
+          printed `waiting`, exit 4 (the run was in fact running); at 30 seconds it printed `ended-without-result`, exit 0, with
+          the process still alive. On the reviewer's own full-suite gate run, gate-wait printed `ended-without-result` and exit 0 while
+          the suite ran for 315 seconds (reviewer-gate-wait-real.json). An agent that waits with it would take a running gate as ended
+          without a result, which is the failure WI-0325 exists to prevent. The tests cannot see it: the helper `turnName` in
+          tests/claude-entry-dispatch/WI-0325.test.ts writes `<pid>-<run id>`, a name gate-run no longer writes, and the plan of the
+          implementation step ("turn files named `<pid>-<uuid>`") predates WI-0313. Also, `ahead` counts every live turn file,
+          load-run files (kind 1, no part in gateConcurrency) included, so a run can be printed `waiting` while it runs.
+        requestedChange: >-
+          Take the run id from the turn file name with the form turnFileName writes (a pid, the 36-character run id, and optionally
+          `-<0|1>-<hex>`; the name WI-0313 changed, via the TURN_NAME_SUFFIX pattern or turnOwner), so a real turn file is matched to its
+          gate-start run. Count in `ahead` only the live turn files of kind `gate`, as takeGateTurn counts them for a gate run. Change
+          the tests' turnName helper to the real name `<pid>-<run id>-0-<hex of the work item id>` (keep one case with the bare form,
+          which an older state script still writes) and add a case that fails when the turn file is not matched: a live run with a real
+          turn file older than 30 seconds must stay `running` or `waiting`, not `ended-without-result`, and a load-run turn file
+          ahead of it must not count against gateConcurrency. If the wording of an acceptance criterion or test case needs a change
+          for it, use STATE amend-request.
+        criterionRefs:
+          - '#criterion/CRIT-001'
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-state.mjs
+          - tests/claude-entry-dispatch/WI-0325.test.ts
+        evidenceRefs:
+          - EVID-003
+          - EVID-004
+      - id: WI-0325-30000000_FIND-002
         severity: informational
         status: not-applicable
-        message: Lesser, not pursued. The added definition lines are about 130 characters, longer than the wrapped paragraphs around them. It is style only, and the test pins the sentence, not its wrapping.
+        message: Lesser, not pursued. The added definition lines are about 130 characters, longer than the wrapped paragraphs around them. Style only; the test pins the sentence, not its wrapping.
         criterionRefs:
           - '#criterion/CRIT-002'
         affectedRefs:
@@ -142,57 +214,38 @@ task:
           - .claude/agents/sdlc-reviewer.md
           - .claude/agents/sdlc-integrator.md
         evidenceRefs:
-          - WI-0325-20000000#result/implementation
-      - id: WI-0325-30000000_FIND-002
-        severity: informational
-        status: not-applicable
-        message: Lesser, not pursued. The strategy's fixture text says the state script runs through runStateScript, and the tests use spawn directly, as their header explains, because they write records while the command waits. The behavior and the markers are as planned. A rewording adds nothing.
-        criterionRefs:
-          - '#criterion/CRIT-001'
-        affectedRefs:
-          - tests/claude-entry-dispatch/WI-0325.test.ts
-        evidenceRefs:
-          - WI-0325-20000000#result/implementation
-      - id: WI-0325-30000000_FIND-003
-        severity: informational
-        status: not-applicable
-        message: Lesser, not pursued. A first run of the STATE validate gate through STATE gate-run exited 1 with one delivery finding, that merge target master is not available on any configured remote (origin), although origin/master exists locally. The same command rerun directly exited 0 with valid true and no finding. The check depends on the remote at that moment and predates this work item. The implementer's recorded run also exited 0.
-        criterionRefs:
-          - '#criterion/CRIT-002'
-        affectedRefs: []
-        evidenceRefs: []
+          - EVID-001
     evidence:
       - id: EVID-001
         kind: diff
         ref: WI-0325-20000000#result/implementation
-        claim: The diff of master...HEAD (tip f1336443) was read in full, the state script, the three definitions and both new test files, and every changed path is inside ownedPaths or the work item's records. The only change to the test-strategy record is its status line (defined to awaiting-review).
+        claim: The diff of master...HEAD (tip ff1bdef0, merge base f7f20d1d) was read in full, the state script, the three definitions and both test files; the state script diff is added lines only, and every changed path is inside ownedPaths or the work item's records.
         tier: static
         source: agent
       - id: EVID-002
         kind: validation
         ref: WI-0325-20000000#result/implementation
-        claim: 'sdlc work-item trace --work-item WI-0325 reports 27 rows, 0 gaps, 0 unresolved references. yarn typecheck and yarn build exit 0 through STATE gate-run, and yarn test exits 0 through STATE gate-run (474 suites, 1779 tests, 1778 passed, 1 skipped, 0 failed; all eight WI-0325 cases passed; report in .claude/.scratch/WI-0325/reviewer-suite.json). STATE validate --work-item WI-0325 exits 0 when run again (.claude/.scratch/WI-0325/reviewer-validate.txt); its first run through gate-run exited 1 for the remote check named in FIND-003.'
+        claim: 'On tip ff1bdef0 yarn typecheck and yarn build exit 0 and yarn test exits 0 (1838 tests, 1837 passed, 0 failed, 1 skipped; all eight WI-0325 cases passed; report .claude/.scratch/WI-0325/reviewer-suite-2.json), each through STATE gate-run; STATE validate --work-item WI-0325 exits 0 through gate-run (reviewer-validate-3.txt); sdlc work-item trace reports 27 rows, 0 gaps, 0 unresolved references; no guidelines file exists on master, so no escalation area applies; work-item merge-check is not registered in this build.'
         tier: integration
         source: agent
       - id: EVID-003
         kind: validation
         ref: WI-0325-20000000#result/implementation
-        claim: The recorded fail-before runs (all seven state-script tests fail against the unchanged script, TC-DEFINITIONS fails without the sentences) and a reading of the code show the tests can fail; for example a run with no turn file treated as in progress would hang TC-RUN-WITHOUT-PROCESS, and removing the agent filter would hang TC-OTHER-RUNS-IGNORED.
-        tier: unit
-        source: referenced-result
+        claim: 'A real gate-run of `sleep 45` in a temporary repository (own HOME, sdlc home and event state, under .claude/.scratch/WI-0325/reviewer-real) holds the turn file named `<pid>-<uuid>-0-57492d30393030`; gate-wait printed `waiting` (exit 4) at 2 seconds and `ended-without-result` (exit 0) at 30 seconds while the process was alive (reviewer-real-gate-wait-bug.json).'
+        tier: integration
+        source: agent
       - id: EVID-004
         kind: validation
         ref: WI-0325-20000000#result/implementation
-        claim: While the reviewer's own gate runs waited behind other worktrees' gates, gate-wait printed the run as waiting with exit 4 several times, then running, then ended with exitCode 0, waitMs 8800 and runMs 356819 for the suite run; the validate run later ended with exitCode 1, waitMs 2515284 and runMs 135007, as the gate-end events recorded.
+        claim: 'While the reviewer''s own `yarn test` gate run was in progress, `gate-wait --work-item WI-0325 --agent sdlc-reviewer --timeout 80` exited 0 with the run as `ended-without-result` and null exitCode, waitMs and runMs (reviewer-gate-wait-real.json); the run ended later with exit 0 after 314.98 seconds (reviewer-gate-test.txt). The helper turnName of tests/claude-entry-dispatch/WI-0325.test.ts writes `<pid>-<run id>`.'
         tier: integration
         source: agent
     limitations:
-      - 'The merge-check command is not registered in this build, so no merge-check result is recorded.'
-      - 'The tests write the records themselves and start no real gate-run; the real use in EVID-004 shows gate-run and gate-wait agree, but it is not a test.'
-      - 'No guidelines file exists on master, so no escalation area applies.'
-      - 'The default bound of 90 seconds was not waited out; it is shown by the printed timeoutSeconds and by a run without --timeout that is still waiting after 3 seconds.'
+      - 'work-item merge-check is not registered in this build, so no merge-check result is recorded.'
+      - 'The sleep-based reproduction used one work item and agent in a temporary repository; the load-run counting in `ahead` was found by reading the code, not run.'
+      - 'The fix is not reviewed: the criteria not named in FIND-001 were judged on the code as it is.'
     nonClaims:
       - This decision does not approve deployment, publication or production readiness.
     executionReceipt:
-      executionId: WI-0325-30000000_EXEC-REVIEW-001
+      executionId: WI-0325-30000000_EXEC-REVIEW-002
       status: succeeded
