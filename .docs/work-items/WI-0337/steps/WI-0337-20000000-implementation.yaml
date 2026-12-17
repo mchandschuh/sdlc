@@ -65,7 +65,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -130,4 +130,89 @@ task:
       - "Create tests/git-hooks/WI-0337.test.ts with the case TC-HOOK-READ-ONLY-REGISTRY: a repository built as the strategy's FIX-HOOK-REPOSITORY describes (hook setup as in tests/git-hooks/WI-0294.test.ts, but no schemas path in the index), the read-only registry in the environment of each commit, and two commits that each add one new work item. It carries exactly one `// SDLC-TEST-CASE: WI-0337-10000000_TC-HOOK-READ-ONLY-REGISTRY` line."
       - "Before the source change, run the new tests once and record that they fail on the unchanged source, with the failure text, in the verification entries; then make the change and run them again."
       - "Run yarn typecheck, yarn build, yarn test and node ./bin/cli.js work-item validate --work-item WI-0337 --json after the final edit, and record each outcome in a verification.tests entry."
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "validateTaskPayload in src/core/work-item-validation.ts makes its temporary copy of the schema registry owner-writable after the copy and before the relaxed schema is written, so the write succeeds and the temporary directory is removed whatever the modes of the registry it was copied from. Four marked tests in two new files prove the report for planned tasks over a read-only registry, the removal of the copy, and the pre-commit hook's result, on the route that copies the registry. Master already validates the relaxed schema in process on the default route, so the copy route is taken for a validator other than the bundled one (SDLC_SCHEMA_VALIDATE) and the in-process fallback; the change is for that route (limitations)."
+      changes:
+        - id: WI-0337-20000000_CHANGE-001
+          type: production-code
+          summary: "src/core/work-item-validation.ts: the node:fs/promises import gains chmod and lstat; the new function makeOwnerWritable adds the owner's read and write bits to every directory (0700) and file (0600) below a path, keeping the other bits; validateTaskPayload calls it once on the copy, between the cp of the schemas and the write of the relaxed schema. Nothing else changes: the in-process route, the findings, the report contract, the lifecycle relaxation, validateAgainstSchema and the schema-validate cleanup are as they were."
+          objectiveRefs:
+            - WI-0337-20000000_OBJ-001
+            - WI-0337-20000000_OBJ-002
+          paths:
+            - src/core/work-item-validation.ts
+        - id: WI-0337-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/work-item-validate-read-only-registry.test.ts (new): the cases TC-REPORT-READ-ONLY-WORK-ITEM, TC-REPORT-READ-ONLY-TASK and TC-REPORT-READ-ONLY-FINDINGS, run in process over a temporary planning repository (FIX-PLANNED-REPOSITORY) and a read-only copy of the schemas (FIX-READ-ONLY-REGISTRY), with SDLC_CONFIG, SDLC_HOME, SDLC_SCHEMA_VALIDATE and TMPDIR set for each run and restored afterwards. Each read-only test first checks that no entry of the copy is writable, and teardown restores write permission before removal."
+          objectiveRefs:
+            - WI-0337-20000000_OBJ-001
+            - WI-0337-20000000_OBJ-002
+          paths:
+            - tests/work-item-validate-read-only-registry.test.ts
+        - id: WI-0337-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/git-hooks/WI-0337.test.ts (new): the case TC-HOOK-READ-ONLY-REGISTRY, in a temporary repository whose index holds no schemas path, with the hooks installed and the built CLI of this checkout; two commits, each adding one work item, with SDLC_CONFIG and SDLC_SCHEMA_VALIDATE in the environment of each commit; each commit is compared with the report of work-item validate over the same staged records."
+          objectiveRefs:
+            - WI-0337-20000000_OBJ-003
+          paths:
+            - tests/git-hooks/WI-0337.test.ts
+        - id: WI-0337-20000000_CHANGE-004
+          type: documentation
+          summary: "The test strategy record (WI-0337-10000000) of this branch: task.status defined to awaiting-review; one strategy addition, the case WI-0337-10000000_TC-GATES (operational, purpose beginning Added during implementation), with its coverage entry COV-005 and its entry in minimumRequiredTestCaseRefs. Reason: the planned cases name no gate case, and verification.tests needs one testCaseRefs entry for each quality-gate command. No planned case is changed."
+          objectiveRefs:
+            - WI-0337-20000000_OBJ-001
+            - WI-0337-20000000_OBJ-002
+            - WI-0337-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0337/steps/WI-0337-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0337-10000000#test-case/WI-0337-10000000_TC-REPORT-READ-ONLY-WORK-ITEM
+          path: tests/work-item-validate-read-only-registry.test.ts
+          selector: WI-0337-10000000_TC-REPORT-READ-ONLY-WORK-ITEM prints the work-item validation report for planned tasks over a read-only registry and removes the copy
+          traceMarker: "SDLC-TEST-CASE: WI-0337-10000000_TC-REPORT-READ-ONLY-WORK-ITEM"
+        - testCaseRef: WI-0337-10000000#test-case/WI-0337-10000000_TC-REPORT-READ-ONLY-TASK
+          path: tests/work-item-validate-read-only-registry.test.ts
+          selector: WI-0337-10000000_TC-REPORT-READ-ONLY-TASK prints the task validation report for a planned implementation task over a read-only registry and removes the copy
+          traceMarker: "SDLC-TEST-CASE: WI-0337-10000000_TC-REPORT-READ-ONLY-TASK"
+        - testCaseRef: WI-0337-10000000#test-case/WI-0337-10000000_TC-REPORT-READ-ONLY-FINDINGS
+          path: tests/work-item-validate-read-only-registry.test.ts
+          selector: WI-0337-10000000_TC-REPORT-READ-ONLY-FINDINGS prints the findings of a planned review record that breaks its schema over a read-only registry
+          traceMarker: "SDLC-TEST-CASE: WI-0337-10000000_TC-REPORT-READ-ONLY-FINDINGS"
+        - testCaseRef: WI-0337-10000000#test-case/WI-0337-10000000_TC-HOOK-READ-ONLY-REGISTRY
+          path: tests/git-hooks/WI-0337.test.ts
+          selector: WI-0337-10000000_TC-HOOK-READ-ONLY-REGISTRY accepts a commit that adds a valid planned work item and refuses one whose planned record breaks its schema, over a read-only registry
+          traceMarker: "SDLC-TEST-CASE: WI-0337-10000000_TC-HOOK-READ-ONLY-REGISTRY"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0337-20000000_OBJ-001
+        - WI-0337-20000000_OBJ-002
+        - WI-0337-20000000_OBJ-003
+      tests:
+        - id: WI-0337-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0337-10000000#test-case/WI-0337-10000000_TC-REPORT-READ-ONLY-WORK-ITEM
+            - WI-0337-10000000#test-case/WI-0337-10000000_TC-REPORT-READ-ONLY-TASK
+            - WI-0337-10000000#test-case/WI-0337-10000000_TC-REPORT-READ-ONLY-FINDINGS
+            - WI-0337-10000000#test-case/WI-0337-10000000_TC-HOOK-READ-ONLY-REGISTRY
+          target: tests/work-item-validate-read-only-registry.test.ts tests/git-hooks/WI-0337.test.ts
+          command: node_modules/.bin/vitest run tests/work-item-validate-read-only-registry.test.ts tests/git-hooks/WI-0337.test.ts
+          status: passed
+          result: "Fail without the change, on the copy route: with the line makeOwnerWritable(relaxedRegistry) removed from the current source (HEAD of the rebased branch, same file), all four cases fail with EACCES: the three command cases with `EACCES: permission denied, unlink .../WI-0001-10000000-schemas/README.md` (the copy cannot be removed; the command exits 1 with no report), the findings case with EACCES on standard error, and the hook case with an invalid report for WI-0101 and an EACCES line (.claude/.scratch/WI-0337/implementer-external-route-before-fix-r3.txt). With the change the four cases pass (`Test Files 2 passed`, `Tests 4 passed`) (.claude/.scratch/WI-0337/implementer-external-route-after-fix-r3.txt). Pass either way, on the default route: on the rebased master with the change removed and the validator not named, the same four scenarios pass, because the bundled validator validates the relaxed schema in process and never copies the registry (.claude/.scratch/WI-0337/implementer-master-base-tests-r3.txt); the copy route is therefore reached only through SDLC_SCHEMA_VALIDATE, which the cases name. Earlier, on the base before the rebase (2be3abdf, where the default route still copied), the unchanged validator failed all four with EACCES and the changed one passed them (.claude/.scratch/WI-0337/implementer-proof-before-fix-r2.txt, implementer-proof-after-fix-r2.txt)."
+        - id: WI-0337-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0337-10000000#test-case/WI-0337-10000000_TC-GATES
+          target: The WI-0337 context branch
+          command: "yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0337 --json (each through STATE gate-run, in the worktree, after the final code edit); STATE validate --work-item WI-0337; node ./bin/cli.js work-item trace --work-item WI-0337; STATE hook precommit testCase on the staged paths"
+          status: passed
+          result: "Each command run after the final code edit, through STATE gate-run in the worktree: `yarn typecheck` exit 0 (.claude/.scratch/WI-0337/implementer-final-r3-typecheck.txt); `yarn build` exit 0 (implementer-final-r3-build.txt); `yarn test` exit 0, 128 test files passed, 1726 tests passed, 1 skipped (1727), in one run (implementer-final-r3-test.txt; the run was under load, and no test failed); `node ./bin/cli.js work-item validate --work-item WI-0337 --json` exit 0 with five of five objects valid (implementer-final-r3-workitem-validate.json). Then `STATE validate --work-item WI-0337` exit 0 (implementer-state-validate-final-r3.txt); `node ./bin/cli.js work-item trace --work-item WI-0337` reports the gaps of the uncommitted tree only (the test files and markers are not yet in HEAD) and the execution row of this case, which passed (implementer-trace-r3.txt; re-run after the commit); `hook precommit testCase` on the staged paths exit 0 with the four markers added (implementer-precommit-testcase-r3.txt)."
+    limitations:
+      - "Master already fixes the observed failure on the default route. On the rebased branch the in-process route of validateDocumentInProcess (added by f26ca04c and 3228fc17 on 2026-12-16) validates the relaxed schema without a copy when SDLC_SCHEMA_VALIDATE is unset, so the request's sequence (work-item validate and task validate over a read-only registry, default validator) passes without this change. The change is needed on the copy route only: a validator named by SDLC_SCHEMA_VALIDATE, and the fallback when the in-process route returns undefined. The request's bundle 0.16.0-2ce15003cb4f predates the in-process route."
+      - "The cases run the copy route by naming, in SDLC_SCHEMA_VALIDATE, an executable shell script of the config directory that runs bin/schema-validate.js with Node.js. The test-case procedure of the strategy names no validator, and the planned fixture did not say which one; the choice is the implementer's and the reviewer judges it. Without it the cases pass on the unchanged source, so they prove nothing about the change."
+      - "The hook case runs the built copy of this checkout's dist/; yarn build ran after the last code edit, before yarn test. The implementation task's steps were left as planned; the build note of the planned step is recorded here."
+      - "The full suite was run under load (load average above 10): one run, 128 files passed, 1726 tests passed, 1 skipped, exit 0 (.claude/.scratch/WI-0337/implementer-final-r3-test.txt)."
+      - "The read-only registry is a temporary copy with write permission removed; it proves the copy route on this machine, not the behaviour of an installed bundle elsewhere."

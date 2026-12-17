@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -99,4 +99,108 @@ task:
         ref: .docs/work-items/WI-0337/steps/WI-0337-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1, branch tip 917d233f. No high finding. validateTaskPayload now makes its temporary copy of the schema registry
+      owner-writable before the relaxed schema is written, so work-item validate and task validate print their report over a
+      read-only registry on the route that copies the registry, and the copy is removed. work-item trace lists every acceptance
+      criterion with a passing case, exactly one implementation and marker per executable case; the full suite passes (1727
+      tests, 1726 passed, 1 skipped, 0 failed); typecheck, build and the work-item validation pass. Mutating the change away
+      makes all four marked tests fail with the EACCES the request names. Two lesser observations are recorded as not pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: >-
+          The only source change is the import of chmod and lstat, the new function makeOwnerWritable (adds the owner's read and
+          write bits to every directory and file below a path, keeps the other bits, skips symbolic links), and one call between
+          the cp of the schemas and the write of the relaxed schema in validateTaskPayload. The in-process route, the findings,
+          the lifecycle relaxation, the report contract, validateAgainstSchema and the schema-validate cleanup are as they were.
+          WI-0337_REQ_001 and its criteria (the report and exit 0 for valid planned tasks including an implementation that
+          depends on the strategy; a report with valid false, findings naming the record and an empty standard error for a
+          broken review record), REQ_002 (no sdlc-work-item-validation- entry left under TMPDIR) and REQ_003 (the hook accepts
+          and refuses as the command's report decides, no EACCES) are met on the copy route.
+        evidenceRefs:
+          - WI-0337-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: >-
+          Each of the four executable cases has one implementation entry and one marker above a test whose title contains its id
+          (trace: 10 rows, 0 gaps, 0 unresolved). The read-only tests assert first that no entry of the copied registry is
+          writable, so they cannot pass vacuously as a user that writes everything. I removed the makeOwnerWritable call from a
+          copy of the branch outside the worktree: all four tests fail, the three command cases with EACCES on unlink of
+          WI-0001-...-schemas/README.md (exit 1 and no report, or EACCES on standard error), the hook case with an invalid
+          report and the EACCES line. No existing test or marker changed (the diff adds two test files and edits no other test).
+          The case added during implementation, TC-GATES, is operational, justified (the planned cases name no gate case), covered
+          by COV-005 and the minimum required list, and has a passed verification entry; it needs no marker. Every changed path
+          is in the task's ownedPaths or is a WI-0337 record (the strategy edit follows the practice of earlier work items); no
+          forbiddenFileWrites entry (schemas/, scripts/git_hooks.mjs, src/cli/, .sdlc/, .claude/hooks/) changed. The tests use
+          temporary repositories, a temporary configuration, SDLC_HOME and TMPDIR directories, restore the environment and the
+          modes afterwards, and read no live .docs, HOME or network. yarn typecheck, yarn build, yarn test and node ./bin/cli.js
+          work-item validate --work-item WI-0337 --json pass through STATE gate-run, and STATE validate passes.
+        evidenceRefs:
+          - WI-0337-20000000#result/implementation
+        findingRefs:
+          - '#finding/WI-0337-30000000_FIND-001'
+          - '#finding/WI-0337-30000000_FIND-002'
+    findings:
+      - id: WI-0337-30000000_FIND-001
+        severity: informational
+        status: not-applicable
+        message: >-
+          Lesser, not pursued. Master already validates the relaxed task schema in process (validateDocumentInProcess) when
+          SDLC_SCHEMA_VALIDATE is unset, so the request's sequence over a read-only registry passes without this change; the fix
+          protects only the copy route (a validator named by SDLC_SCHEMA_VALIDATE, and the fallback when the in-process route
+          returns undefined). The implementer records this and the tests name the validator to reach that route. The change is
+          still correct, small and requested; nothing more to do.
+        criterionRefs:
+          - '#criterion/CRIT-001'
+        affectedRefs:
+          - src/core/work-item-validation.ts
+        evidenceRefs:
+          - WI-0337-20000000#result/implementation
+      - id: WI-0337-30000000_FIND-002
+        severity: informational
+        status: not-applicable
+        message: >-
+          Lesser, not pursued. The hook test copies this checkout's built dist, so its commit half exercises the fix only after
+          yarn build; the other hook tests do the same, and the gates build before the suite. My mutation of src alone failed the
+          hook test through its work-item validate half, not through the commit half.
+        criterionRefs:
+          - '#criterion/CRIT-002'
+        affectedRefs:
+          - tests/git-hooks/WI-0337.test.ts
+        evidenceRefs: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0337-20000000#result/implementation
+        claim: 'git diff master...HEAD (tip 917d233f) was read in full: src/core/work-item-validation.ts, the two new test files and the strategy and implementation records. Every changed path is owned or a WI-0337 record.'
+        tier: static
+        source: agent
+      - id: EVID-002
+        kind: validation
+        ref: WI-0337-20000000#result/implementation
+        claim: 'yarn typecheck, yarn build and yarn test exit 0 through STATE gate-run (1727 tests, 1726 passed, 1 skipped, 0 failed; .claude/.scratch/WI-0337/reviewer-test.json); node ./bin/cli.js work-item validate --work-item WI-0337 --json exit 0 with no invalid object (reviewer-wi-validate.txt); STATE validate --work-item WI-0337 exit 0; sdlc work-item trace: 10 rows, 0 gaps, 0 unresolved references.'
+        tier: integration
+        source: agent
+      - id: EVID-003
+        kind: validation
+        ref: WI-0337-20000000#result/implementation
+        claim: 'Fail-without-change reproduced: with the makeOwnerWritable call deleted from a copy of the branch outside the worktree, all four marked tests fail with EACCES on unlink of the copied README.md.'
+        tier: unit
+        source: agent
+    limitations:
+      - 'sdlc work-item merge-check is not registered in this build (Unknown arguments), so no merge-check result is recorded. The repository has no .docs/repository-guidelines.md, so it declares no escalation area and nothing escalated.'
+      - 'The read-only registry is a temporary copy with write permission removed; it proves the copy route on this machine, not the behaviour of an installed bundle elsewhere, and a user that can write everything is guarded against by the tests only through their precondition check.'
+    nonClaims:
+      - This decision does not approve a release, deployment, remote publication or production readiness.
+    executionReceipt:
+      executionId: WI-0337-30000000_EXEC-REVIEW-001
+      status: succeeded

@@ -47,7 +47,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -260,6 +260,24 @@ task:
           - FIX-READ-ONLY-REGISTRY
         limitations:
           - The test needs the built CLI of this checkout; the implementer runs yarn build before it, as the other hook tests do.
+      - id: WI-0337-10000000_TC-GATES
+        title: Run the quality gates of the implementation task after the final edit
+        type: operational
+        requirementLevel: required
+        purpose: "Added during implementation: Positive case for every requirement of WI-0337, because the three report cases and the hook case do not prove that the typecheck, the build, the full suite and the work-item validation pass together after the final edit."
+        procedure:
+          executionMode: operational
+          target: The WI-0337 context branch
+          steps:
+            - Run `git diff --name-only master...HEAD` and read that only the implementation task's ownedPaths and paths under .docs/work-items/WI-0337/ are changed.
+            - Run `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0337 --json`, each through the gate runner, after the final edit.
+        expectedOutcome: Only owned paths and the work item's records change, and every command exits 0.
+        passCriteria: The diff lists no path outside the implementation task's ownedPaths and the WI-0337 records. Each of the four commands exits 0 in its own run after the final edit, recorded in a verification.tests entry of the implementation result with its exit code and, for the test suite, its file and test counts.
+        evidenceTier: cli-audit
+        fixtureRefs: []
+        limitations:
+          - The gates prove the repository's own suite and validation; they do not prove the read-only registry of an installed bundle on another machine.
+
     fixtures:
       - id: FIX-READ-ONLY-REGISTRY
         name: read-only-schema-registry
@@ -329,11 +347,31 @@ task:
         testCaseRefs:
           - WI-0337-10000000_TC-HOOK-READ-ONLY-REGISTRY
         rationale: The hook's acceptance and refusal are compared with the command's report on the same index.
+      - id: COV-005
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+          - REQ-001-AC-002
+          - REQ-002
+          - REQ-002-AC-001
+          - REQ-003
+          - REQ-003-AC-001
+        invariantRefs:
+          - WI-0337-10000000_INV-001
+        objectiveRefs:
+          - WI-0337-10000000_OBJ-001
+          - WI-0337-10000000_OBJ-002
+          - WI-0337-10000000_OBJ-003
+          - WI-0337-10000000_OBJ-004
+        testCaseRefs:
+          - WI-0337-10000000_TC-GATES
+        rationale: "Added during implementation: the quality gates of the task after the final edit, which every requirement of the work item depends on."
     minimumRequiredTestCaseRefs:
       - WI-0337-10000000_TC-REPORT-READ-ONLY-WORK-ITEM
       - WI-0337-10000000_TC-REPORT-READ-ONLY-TASK
       - WI-0337-10000000_TC-REPORT-READ-ONLY-FINDINGS
       - WI-0337-10000000_TC-HOOK-READ-ONLY-REGISTRY
+      - WI-0337-10000000_TC-GATES
     recommendedTestCaseRefs: []
     evidenceLimitations:
       - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
