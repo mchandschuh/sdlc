@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -105,4 +105,128 @@ task:
         ref: .docs/work-items/WI-0320/steps/WI-0320-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1, branch tip b769b7a8. No high finding. The conformance test runs each corpus line in a bash whose git and sdlc
+      functions record their arguments to a file outside the working directory, compares the recorded Git subcommands and sdlc
+      words with the calls the guard's exported toolCalls finds (imported into the test process, no guard process), and fails
+      a difference in either direction with the line and both call lists. The corpus holds 86 lines (24 quoted from the requests
+      of the eight work items, 60 generated for 15 constructs in three positions, 5 extra); 72 agree and 14 are known gaps
+      (7 under WI-0102, 7 under four request drafts for differences no listed work item covers). The guard is unchanged. The
+      full suite passes through STATE gate-run (1770 tests, 1769 passed, 1 skipped, 0 failed); typecheck, build and the work-item
+      validation pass; work-item trace shows 16 rows, 0 gaps. Two lesser observations are recorded as not pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: >-
+          oracleRun runs bash with --noprofile --norc, an empty PATH, HOME and the working directory in a newly created temporary
+          directory that is removed in a finally block, readonly ORACLE_RECORD and PATH and set -u. The recording functions append
+          NUL-separated arguments to a record file and print a placeholder, so a call inside $(...) does not enter the call around
+          it (the test asserts the two records for git -C $(git rev-parse --show-toplevel) config ...). callOf finds the Git
+          subcommand past the global options with values. compareLine compares the sets in both directions and describeDifference
+          names the line, bash's calls and the guard's. QUOTED_LINES holds lines for each of WI-0102, 0196, 0198, 0199, 0245, 0249,
+          0253 and 0271; I checked them against the requests on master (for example WI-0196 line 15, WI-0198 line 16, WI-0199
+          lines 16 and 17, WI-0245 lines 24 and 25, WI-0249 line 29, WI-0271 lines 24 and 25), and a word outside the harmless
+          list (sed, wc, pwd) is replaced by a listed one as REQ_002 AC_001 allows. GRID has each of the 15 constructs in the
+          positions before, option value and after, and TC-CORPUS-GENERATED asserts that bash makes the blocked push in every
+          generated line and that the construct text sits before, between git and push, or after push origin master.
+        evidenceRefs:
+          - WI-0320-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: >-
+          harmlessViolation is a scanner of its own that follows quotes, substitutions, backquotes, comments, continuations,
+          redirections and heredocs and refuses every command word outside git, sdlc, echo, true and printf (and cat only for a
+          heredoc), assignments to protected variables, process substitutions, function definitions, unsafe redirection targets
+          and a variable used as a command word unless it is assigned once to a harmless word. oracleRun calls it before bash is
+          spawned, and TC-HARMLESS-ONLY runs the refused lines with the real PATH in the inner bash and shows the canary file
+          neither created nor removed. checkCorpus fails an unlisted difference, an entry that now agrees (message names the
+          line and the identifier and says to remove its entry) and an entry whose line is not in the corpus. Every register entry
+          is WI-0102 or draft:<key>, and the four drafts (comment text read as a command, line continuation in a Git call,
+          redirection before the subcommand, variable as the command word) exist in the proposal-only draft directory named by
+          STATE filing-target, each with the line, bash's calls and the guard's. WI-0303 is complete and fixes quotes in comments,
+          not the text of a comment, so the comment-text draft is not covered by a listed work item.
+        evidenceRefs:
+          - WI-0320-20000000#result/implementation
+        findingRefs:
+          - '#finding/WI-0320-30000000_FIND-001'
+      - criterionRef: '#criterion/CRIT-003'
+        status: satisfied
+        summary: >-
+          The diff against master lists the two WI-0320 task records, tests/agent-definitions/WI-0320.test.ts and
+          tests/support/guard-splitter-conformance.ts, all owned or WI-0320 records; the guard, agent definitions, scripts, src and
+          schemas are untouched and no existing test changed. Each of the nine executable cases has one implementation entry and
+          one marker above a test whose title contains its id (trace: 16 rows, 0 gaps, 0 unresolved), and TC-SCOPE-AND-GATES is
+          operational with a passed verification entry. The test strategy gained no test case. The tests use temporary
+          directories, read no .docs/work-items data, no HOME and no network, and the corpus test sets its own 60 s timeout.
+          The recorded fail-without-change proofs exist (implementer-failproof-1 to 8). I mutated a copy outside the worktree so
+          that the guard's sdlc calls are dropped: TC-ORACLE-AGREES and TC-CORPUS-CONFORMS fail naming the sdlc lines. The
+          conformance cases pass in the full suite (the corpus case 210 ms). typecheck, build, the suite and the work-item
+          validation pass through STATE gate-run.
+        evidenceRefs:
+          - WI-0320-20000000#result/implementation
+        findingRefs:
+          - '#finding/WI-0320-30000000_FIND-002'
+    findings:
+      - id: WI-0320-30000000_FIND-001
+        severity: informational
+        status: not-applicable
+        message: >-
+          Lesser, not pursued. In proposal-only mode the four request drafts are not filed, so four register entries are keyed
+          draft:<key> and wait for the user's decision; when a draft is filed or rejected the entry keeps a name that is no work
+          item. This is the case REQ_006 AC_002 provides for ("or else of that draft"), the entry is a test-local string, and
+          re-keying it costs one line at the work item that fixes the difference, which has to remove the entry anyway.
+        criterionRefs:
+          - '#criterion/CRIT-002'
+        affectedRefs:
+          - tests/support/guard-splitter-conformance.ts
+        evidenceRefs: []
+      - id: WI-0320-30000000_FIND-002
+        severity: informational
+        status: not-applicable
+        message: >-
+          Lesser, not pursued. The two WI-0271 lines agree with bash today because the data-heredoc stripping of WI-0102 is not
+          on master, and the seven WI-0102 entries start to agree when it lands, so the test then fails until they are removed
+          and the harness's splitter takes the stripping. This is the behavior the request asks for (a known gap that starts to
+          agree fails the test) and the implementation result records it as a limitation; the landing work item rebases and
+          edits the register.
+        criterionRefs:
+          - '#criterion/CRIT-003'
+        affectedRefs:
+          - tests/support/guard-splitter-conformance.ts
+        evidenceRefs: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0320-20000000#result/implementation
+        claim: 'The diff against master at tip b769b7a8 was read in full: the harness (694 lines), the test file and the task records. Every changed path is owned or a WI-0320 record; the guard diff is empty.'
+        tier: static
+        source: agent
+      - id: EVID-002
+        kind: validation
+        ref: WI-0320-20000000#result/implementation
+        claim: 'yarn typecheck, yarn build and yarn test exit 0 through STATE gate-run (1770 tests, 1769 passed, 1 skipped, 0 failed; .claude/.scratch/WI-0320/reviewer-test-results.json, reviewer-gate-exits.txt); node ./bin/cli.js work-item validate --work-item WI-0320 --json exit 0 (valid true, 0 pending references) through gate-run; sdlc work-item trace: 16 rows, 0 gaps, 0 unresolved references.'
+        tier: integration
+        source: agent
+      - id: EVID-003
+        kind: validation
+        ref: WI-0320-20000000#result/implementation
+        claim: 'Mutation on a copy outside the worktree: with the splitter returning no sdlc calls, TC-ORACLE-AGREES and TC-CORPUS-CONFORMS fail and name the lines with an sdlc call; the implementer recorded eight further mutations (.claude/.scratch/WI-0320/implementer-failproof-*.txt) that each fail the named tests.'
+        tier: unit
+        source: agent
+    limitations:
+      - 'sdlc work-item merge-check is not registered in this build (Unknown arguments), so no merge-check result is recorded. The repository has no .docs/repository-guidelines.md, so it declares no escalation area and nothing escalated.'
+      - 'Agreement proves the splitter on the 86 corpus lines, not on every command line a shell accepts, and the oracle compares Git subcommands and sdlc words, not the arguments, directories or rules of the guard. The harmless-word scanner is conservative and refuses what it cannot read, so some constructs (process substitution, case, for) have no corpus line.'
+      - The four request drafts are in the proposal-only draft directory and wait for the user; none was filed by this review.
+    nonClaims:
+      - This decision does not approve a release, deployment, remote publication or production readiness, and does not show that the guard agrees with bash outside the corpus.
+    executionReceipt:
+      executionId: WI-0320-30000000_EXEC-REVIEW-001
+      status: succeeded
