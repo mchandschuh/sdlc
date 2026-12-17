@@ -73,8 +73,8 @@ A jump is not a failed gate, but it is a finding.
 
 When a file is named:
 
-1. Run it alone, twice: `npx vitest run --maxWorkers=1 --minWorkers=1 <file>`. Compare with its line in
-   `reference-timings.tsv`. When the time is back to normal, the machine was busy.
+1. Run it alone, twice: `npx vitest run --poolOptions.forks.maxForks=1 --poolOptions.forks.minForks=1 <file>`.
+   Compare with its line in `reference-timings.tsv`. When the time is back to normal, the machine was busy.
 2. When it stays slow, find the commit: run the file at the merge base in a separate worktree (run `yarn build` there), and
    at commits in between if needed.
 3. Find the cause (next section), and fix it when your work item introduced it.
@@ -91,8 +91,8 @@ After a deliberate change of the times, write the reference again from a full, p
 Measure before you change anything: plausible explanations were wrong more than once here.
 
 - The JSON report holds the time of every test (`assertionResults[].duration`).
-- Profile the test worker: `npx vitest run --maxWorkers=1 --minWorkers=1 --poolOptions.forks.execArgv=--cpu-prof
-  --poolOptions.forks.execArgv=--cpu-prof-dir=<directory> <file>`. Much `(idle)` time means waiting for a child process or a
+- Profile the test worker: `npx vitest run --poolOptions.forks.maxForks=1 --poolOptions.forks.minForks=1
+  --poolOptions.forks.execArgv=--cpu-prof --poolOptions.forks.execArgv=--cpu-prof-dir=<directory> <file>`. Much `(idle)` time means waiting for a child process or a
   timer; much `spawn` or `spawnSync` means too many processes.
 - Profile a Node child: add `--cpu-prof --cpu-prof-dir=<directory>` to the `NODE_OPTIONS` of the environment the test gives it.
 - After a change in `src/`, run `yarn build` first: many tests run the compiled `dist/`.

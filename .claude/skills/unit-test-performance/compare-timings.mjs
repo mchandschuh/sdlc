@@ -18,7 +18,8 @@ Options:
   --reference <file>  The reference to read, and the file --update writes.
                       Default: reference-timings.tsv beside this script.
   --update            Write the times of the report to the reference file instead of comparing. Use a report of a full,
-                      passing run with a single worker (--maxWorkers=1 --minWorkers=1). Writes no other file.
+                      passing run with a single worker (--poolOptions.forks.maxForks=1
+                      --poolOptions.forks.minForks=1). Writes no other file.
   --help              Print this help and write nothing.
 
 A file is reported as
