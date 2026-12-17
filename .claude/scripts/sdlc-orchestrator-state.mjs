@@ -24,6 +24,21 @@
 //            process of the command (the shell and all its descendants, found with `ps` when the signal
 //            arrives), not only to the shell: dash does not exec the last command of `sh -c`, so the gate
 //            is a grandchild of gate-run. The command stays in gate-run's process group.
+//   load-run --work-item <ID> --agent <name> --command <command line>
+//            Run a command that loads the host on purpose (test processes started side by side, or test runs
+//            started so that they overlap) as gate-run runs one: once, through the shell, in the current
+//            directory, with its output and exit code passed through unchanged, no output of its own, no retry,
+//            and the same forwarding of SIGINT, SIGTERM and SIGHUP. It takes its place in the queue of the gate
+//            turns, and starts its command only when no gate run of another work item (gate-run,
+//            primary-gates, primary-gates-rerun, primary-gates-verify and its probes) is ahead of it in that
+//            queue; the gate runs of other work items that start waiting after it wait for its command to end,
+//            so it is not passed while it waits. Gate runs of its own work item are not held back by it, and it
+//            takes no part in `gateConcurrency`. A load-run whose process has ended in any way holds nothing
+//            back. It logs a `load-start` event before it waits and a `load-end` event (with waitMs, runMs and
+//            exitCode) when the command ends, each with the run id, work item, agent and command, and no gate
+//            event. A missing --agent or --command, or a --work-item that is not a work-item identifier
+//            (`steward` included), exits 1 before anything starts or is logged. No limit applies to the
+//            processes its command starts.
 //   status                                Print the entry session, claims, locks and per-item state.
 //
 //   claim   --work-item <ID|steward|stability-improver> --stage <stage> --agent <name> [--round <n>]
@@ -745,9 +760,30 @@ function runPassingThrough(args, cwd, environment) {
 }
 
 /**
- * The turn files of the other live gate-run processes, each with its ticket number, or null while that
- * process is still choosing one. A file whose process is dead is removed: its name is unique to that dead
- * run, so no live run can lose its file this way.
+ * The name of the turn file of a run: `<pid>-<runId>`, and for a run that names a work item (gate-run, load-run)
+ * `<pid>-<runId>-<kind>-<hex of the work item>`, `<kind>` being 0 for a gate run and 1 for a load-run. Only the
+ * name carries the kind and the work item: the file's content stays the bare ticket and the name keeps the form
+ * GATE_TURN_FILE accepts, so a state script of an earlier version, which a running agent may still hold in
+ * memory, reads these files as the ordinary turns of gate runs.
+ */
+function turnFileName(runId, kind, workItemId) {
+  if (workItemId === null) return `${process.pid}-${runId}`;
+  return `${process.pid}-${runId}-${kind === 'load' ? 1 : 0}-${Buffer.from(workItemId, 'utf8').toString('hex')}`;
+}
+
+const TURN_NAME_SUFFIX = /^[1-9][0-9]*-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:-([01])-((?:[0-9a-f]{2})+))?$/u;
+
+/** The kind (`gate` or `load`) and the work item (null when the name has none) a turn file name carries. */
+function turnOwner(name) {
+  const match = TURN_NAME_SUFFIX.exec(name);
+  return { kind: match?.[1] === '1' ? 'load' : 'gate', workItemId: match?.[2] === undefined ? null : Buffer.from(match[2], 'hex').toString('utf8') };
+}
+
+/**
+ * The turn files of the other live gate-run, load-run and primary-gates processes, each with its ticket
+ * number (null while that process is still choosing one), its kind and its work item (null for a run that
+ * names none). A file whose process is dead is removed: its name is unique to that dead run, so no live
+ * run can lose its file this way.
  */
 function otherTurns(directory, own) {
   const turns = [];
@@ -764,7 +800,7 @@ function otherTurns(directory, own) {
     } catch {
       continue; // removed in the meantime: that run has ended
     }
-    turns.push({ name, number: /^[1-9][0-9]*$/u.test(content) ? Number(content) : null });
+    turns.push({ name, number: /^[1-9][0-9]*$/u.test(content) ? Number(content) : null, ...turnOwner(name) });
   }
   return turns;
 }
@@ -772,22 +808,34 @@ function otherTurns(directory, own) {
 /**
  * Waits until this run holds one of `limit` turns shared by every worktree of the repository (Lamport's
  * bakery, for `limit` holders). The file is created empty (choosing), then given a ticket one above every
- * ticket it can see; a run starts once no other run is choosing and fewer than `limit` live runs hold a
- * lower ticket (ties broken by name). The file keeps its name while it changes from choosing to a ticket,
- * so a concurrent directory listing never misses it. Nothing is ever freed by a cleanup the run itself has
- * to perform: a run whose process has died holds nothing.
+ * ticket it can see; a run starts once no other run is choosing and the runs ahead of it (a lower ticket,
+ * ties broken by name) allow it, the kind and the work item of each run being those of its file name (see
+ * turnFileName):
+ *   - a gate run needs fewer than `limit` gate runs ahead, and no load-run of another work item ahead,
+ *     whether that load-run waits or runs its command;
+ *   - a load-run needs no gate run of another work item ahead, and takes no part in the limit; gate runs of
+ *     its own work item neither hold it back nor are held back by it.
+ * A run that names no work item (primary-gates and its probes) is of no work item, so every load-run holds
+ * it back and is held back by it. Nothing is ever freed by a cleanup the run itself has to perform: a run
+ * whose process has died holds nothing.
  */
 async function takeGateTurn(directory, own, limit) {
+  const { kind, workItemId } = turnOwner(own);
   mkdirSync(directory, { recursive: true });
   const path = join(directory, own);
   closeSync(openSync(path, 'wx'));
   const number = 1 + Math.max(0, ...otherTurns(directory, own).map((turn) => turn.number ?? 0));
   writeFileSync(path, String(number));
+  const ofAnotherWorkItem = (turn) => turn.workItemId === null || turn.workItemId !== workItemId;
   for (;;) {
     const others = otherTurns(directory, own);
     if (!others.some((turn) => turn.number === null)) {
-      const ahead = others.filter((turn) => turn.number < number || (turn.number === number && turn.name < own)).length;
-      if (ahead < limit) return path;
+      const ahead = others.filter((turn) => turn.number < number || (turn.number === number && turn.name < own));
+      const ready =
+        kind === 'load'
+          ? !ahead.some((turn) => turn.kind === 'gate' && ofAnotherWorkItem(turn))
+          : ahead.filter((turn) => turn.kind === 'gate').length < limit && !ahead.some((turn) => turn.kind === 'load' && ofAnotherWorkItem(turn));
+      if (ready) return path;
     }
     await sleep(GATE_TURN_POLL_MS);
   }
@@ -798,6 +846,62 @@ function exitStatus(code, signal) {
   if (code !== null) return code;
   const number = osConstants.signals[signal];
   return Number.isInteger(number) ? 128 + number : 1;
+}
+
+/**
+ * gate-run and load-run: log `<kind>-start`, wait for the turn of the run (see takeGateTurn), run `command`
+ * once through the shell in the current directory with the output of this process, log `<kind>-end` and
+ * return the status of the command (128 plus the signal number when a signal ended it). A signal that
+ * arrives while the command runs is delivered to every process of the command, and to no process outside it;
+ * before that, the run ends without starting it.
+ */
+async function runCounted(root, { kind, workItemId, agent, command, limit }) {
+  const directory = join(stateDirectory(root), 'gate-turns');
+  const runId = randomUUID();
+  const own = turnFileName(runId, kind, workItemId);
+  const run = { runId, workItemId, agent, command };
+  const startedAt = Date.now();
+  logEvent(root, { type: `${kind}-start`, ...run });
+
+  let child;
+  const onSignal = (signal) => {
+    if (child) {
+      const below = descendantsOf(child.pid);
+      // The shell first, so that it starts no further command; then everything it started.
+      child.kill(signal);
+      for (const pid of below) {
+        try {
+          process.kill(pid, signal);
+        } catch {
+          // already gone
+        }
+      }
+      return;
+    }
+    rmSync(join(directory, own), { force: true });
+    process.exit(exitStatus(null, signal));
+  };
+  for (const signal of FORWARDED_SIGNALS) process.on(signal, onSignal);
+  try {
+    const turnPath = await takeGateTurn(directory, own, limit);
+    const commandStart = Date.now();
+    const ended = await new Promise((resolveRun) => {
+      child = spawn(command, { shell: true, stdio: 'inherit', cwd: process.cwd() });
+      child.on('error', (error) => resolveRun({ error }));
+      child.on('exit', (code, signal) => resolveRun({ code, signal }));
+    });
+    const commandEnd = Date.now();
+    rmSync(turnPath, { force: true });
+    if (ended.error) {
+      console.error(`sdlc-orchestrator-state: could not start the command: ${ended.error.message}`);
+    }
+    const exitCode = ended.error ? 127 : exitStatus(ended.code, ended.signal);
+    logEvent(root, { type: `${kind}-end`, ...run, waitMs: commandStart - startedAt, runMs: commandEnd - commandStart, exitCode });
+    return exitCode;
+  } finally {
+    for (const signal of FORWARDED_SIGNALS) process.off(signal, onSignal);
+    rmSync(join(directory, own), { force: true });
+  }
 }
 
 const REQUEST_ACTIONS = { approve: 'accepted', reject: 'rejected' };
@@ -1103,54 +1207,15 @@ const commands = {
     const command = required(options, 'command');
     const limit = loadConfig(root).gateConcurrency;
     if (!Number.isInteger(limit) || limit < 1) throw new UsageError(`gateConcurrency must be an integer of at least 1, not ${JSON.stringify(limit)}`);
-    const directory = join(stateDirectory(root), 'gate-turns');
-    const runId = randomUUID();
-    const own = `${process.pid}-${runId}`;
-    const run = { runId, workItemId, agent, command };
-    const startedAt = Date.now();
-    logEvent(root, { type: 'gate-start', ...run });
+    return runCounted(root, { kind: 'gate', workItemId, agent, command, limit });
+  },
 
-    // A signal to gate-run goes to every process of its command while it runs, and to no process outside the
-    // command; before that, the run ends without starting it.
-    let child;
-    const onSignal = (signal) => {
-      if (child) {
-        const below = descendantsOf(child.pid);
-        // The shell first, so that it starts no further command; then everything it started.
-        child.kill(signal);
-        for (const pid of below) {
-          try {
-            process.kill(pid, signal);
-          } catch {
-            // already gone
-          }
-        }
-        return;
-      }
-      rmSync(join(directory, own), { force: true });
-      process.exit(exitStatus(null, signal));
-    };
-    for (const signal of FORWARDED_SIGNALS) process.on(signal, onSignal);
-    try {
-      const turnPath = await takeGateTurn(directory, own, limit);
-      const commandStart = Date.now();
-      const ended = await new Promise((resolveRun) => {
-        child = spawn(command, { shell: true, stdio: 'inherit', cwd: process.cwd() });
-        child.on('error', (error) => resolveRun({ error }));
-        child.on('exit', (code, signal) => resolveRun({ code, signal }));
-      });
-      const commandEnd = Date.now();
-      rmSync(turnPath, { force: true });
-      if (ended.error) {
-        console.error(`sdlc-orchestrator-state: could not start the command: ${ended.error.message}`);
-      }
-      const exitCode = ended.error ? 127 : exitStatus(ended.code, ended.signal);
-      logEvent(root, { type: 'gate-end', ...run, waitMs: commandStart - startedAt, runMs: commandEnd - commandStart, exitCode });
-      return exitCode;
-    } finally {
-      for (const signal of FORWARDED_SIGNALS) process.off(signal, onSignal);
-      rmSync(join(directory, own), { force: true });
-    }
+  // As gate-run, with its own events and its own place in the turns (see takeGateTurn); no limit applies to it.
+  async 'load-run'(root, options) {
+    const workItemId = workItem(options);
+    const agent = required(options, 'agent');
+    const command = required(options, 'command');
+    return runCounted(root, { kind: 'load', workItemId, agent, command, limit: Infinity });
   },
 
   status(root) {
