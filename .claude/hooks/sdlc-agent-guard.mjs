@@ -41,6 +41,10 @@
 // `lock`, `unlock` and `flag` commands of the state script. It writes no file apart from the request draft every role may
 // queue.
 //
+// Questions (WI-0312): the inbox write commands `sdlc question ask`, `answer`, `resolve` and `withdraw` change repository
+// state. Every role, the roles that otherwise change nothing included, may ask, resolve and withdraw a question; only the
+// dispatcher runs `answer`, and only to record an answer the user gave. `question list` and `question show` change nothing.
+//
 // The guard is a best-effort backstop, not a sandbox: shell redirection, indirect writes and scripts
 // that call Git themselves are not analysed. The merge rules are temporary and are to be removed once
 // agents merge through a deterministic `sdlc work-item merge` command.
@@ -644,8 +648,13 @@ function sdlcAction(call) {
   if (index >= 0 && ['new', 'start', 'update-priority', 'withdraw', 'accept', 'reject', 'reconsider', 'abandon', 'update-dependents'].includes(call.words[index + 1])) return `work-item ${call.words[index + 1]}`;
   const ref = call.words.indexOf('ref');
   if (ref >= 0 && call.words[ref + 1]?.startsWith('migrate-')) return 'ref migrate';
+  const question = call.words.findIndex((word, position) => word === 'question' && QUESTION_WRITE_COMMANDS.has(call.words[position + 1]));
+  if (question >= 0) return `question ${call.words[question + 1]}`;
   return undefined;
 }
+
+/** The `sdlc question` commands that write the inbox (WI-0312); `list` and `show` only read it. */
+const QUESTION_WRITE_COMMANDS = new Set(['ask', 'answer', 'resolve', 'withdraw']);
 
 /** The commands of the state script that the request acceptor runs: the main-checkout lock around a decision, and the flag. */
 const REQUEST_ACCEPTOR_STATE_COMMANDS = new Set(['lock', 'unlock', 'flag', 'escalate']);
@@ -993,6 +1002,15 @@ function checkBash(role, command, cwd) {
   }
   for (const call of calls) {
     const subcommand = call.subcommand;
+    // The inbox write commands (WI-0312): every role may ask, resolve and withdraw, so no rule that keeps a role from
+    // changing repository state applies to them; only the dispatcher answers. Only this call is exempt, never the others of the line.
+    const action = call.tool === 'sdlc' ? sdlcAction(call) : undefined;
+    if (action?.startsWith('question ')) {
+      if (action === 'question answer' && role !== 'dispatcher') {
+        return 'only the dispatcher runs sdlc question answer, and only to record an answer the user gave; agents ask, resolve and withdraw questions';
+      }
+      continue;
+    }
     if (call.tool === 'sdlc' && sdlcAction(call) === 'work-item new') {
       return 'no agent files work-item requests: write the request as a draft with the Write tool into the draft directory that `filing-target` of the state script prints (requires-approval/ of the sdlc main checkout, or the local drafts/ directory of the sdlc home); the request filer files the drafts the user approves';
     }

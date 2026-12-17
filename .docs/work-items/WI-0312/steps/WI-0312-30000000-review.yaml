@@ -52,7 +52,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -104,4 +104,77 @@ task:
       ref: .docs/work-items/WI-0312/steps/WI-0312-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of WI-0312-question-guard-rules at tip f0e90a86 (one implementation commit over master 94c6532d). Decision: accepted, with no high finding. No escalation area applies: master has no .docs/repository-guidelines.md, so there are no areas to touch.
+      The guard (.claude/hooks/sdlc-agent-guard.mjs) gains QUESTION_WRITE_COMMANDS and a branch of sdlcAction that returns `question <command>` for the words `question` directly followed by ask, answer, resolve or withdraw, after the work-item and ref checks, so a work-item or ref call keeps its own action. checkBash handles such a call first in its per-call loop: `question answer` for a role other than dispatcher returns a reason that names `question answer` and the dispatcher; every other question write call `continue`s, so no role rule (read-only, dispatcher, strategy-reviewer, scope-request-reviewer, stability-improver, rebaser, request-acceptor) applies to it. Only that call is exempt; the other calls of the line are decided as before, and checkSharedConfig still runs after the loop. `question list` and `show` stay unrecognized. The header comment gains a WI-0312 paragraph. The work item's amends of WI-0272_REQ_004 (request-acceptor may ask, resolve and withdraw, still not answer) is what the code does.
+      Gates through STATE gate-run --agent sdlc-reviewer on the branch tip: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (121 files passed, 1708 tests passed, 1 skipped, 0 failed; log .claude/.scratch/WI-0312/reviewer-test.txt), work-item validate WI-0312 --json exit 0, STATE validate exit 0. work-item trace: 6 rows, 0 gaps, 0 unresolved references; each of the three executable cases has one implementation entry and one marker at tests/agent-definitions/WI-0312.test.ts, and TC-SCOPE-AND-GATES is operational with a passing execution. work-item amendments: every requirement and criterion in force; the one amends link (WI-0272_REQ_004, WI-0272 complete) is consistent with the code. git diff --name-only master...HEAD lists only the guard, the new test file and records under .docs/work-items/WI-0312/; no existing test file changed.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: 'Met: ask, resolve and withdraw are recognized through both launchers and take the early `continue` for every role, so the read-only-style rules cannot block them. TC-ASK-RESOLVE-WITHDRAW iterates every entry of the exported ROLES (asserting the twelve named roles are present) with both launchers and passes.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: 'Met: `question answer` returns the dispatcher-only reason for every role but dispatcher, including as the second call of `sdlc question show ... && sdlc question answer ...`, and the dispatcher is allowed with both launchers. TC-ANSWER-DISPATCHER-ONLY asserts exit 2 and both `question answer` and `dispatcher` in stderr for every other role; the recorded fail-without-change run fails it on the unchanged guard (the old guard allowed the command to every role).'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: 'Met: list and show stay allowed to every role; for the six read-only-style roles a `question ask && work-item withdraw` line gets byte for byte the stderr of `work-item withdraw` alone, and the dispatcher stays blocked for `question answer && work-item withdraw`, because the exemption is per call. The universal rules, merge-as-is and escalation-decide checks run before the loop and checkSharedConfig after it, both unchanged. The diff stays within ownedPaths and the records, no existing test changes, the tests use fixtureRepository temporary repositories only, and the gates pass.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs:
+      - '#finding/WI-0312-30000000_FIND-001'
+    findings:
+    - id: WI-0312-30000000_FIND-001
+      severity: informational
+      status: open
+      message: 'Two properties of the rule, neither a defect against the requirements. (a) The question write commands are recognized by the word `question` directly followed by ask, answer, resolve or withdraw anywhere in an sdlc call (a work-item or ref command in the same call wins), as the work-item commands are recognized, not by a parsed command path; a mistaken match only exempts a call from the role rules that block it, for commands such as `sdlc <other> question ask`, which sdlcAction does not govern anyway. (b) `sdlc question answer --help` is blocked for a role other than the dispatcher, because the help-call rule lists no question command; the implementer recorded this. Not pursued: no change of behavior is required, and the help-call rule belongs to WI-0240.'
+      criterionRefs:
+      - '#criterion/CRIT-003'
+      affectedRefs:
+      - .claude/hooks/sdlc-agent-guard.mjs
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0312-20000000#result/implementation
+      claim: The reviewer read work-item.json, every task record, the amendments, the full git diff master...HEAD (guard, new test file, task records), the surrounding checkBash and sdlcAction code, and the implementer fail-without-change record.
+      tier: inspection
+      source: agent
+    - id: EVID-002
+      kind: test
+      ref: tests/agent-definitions/WI-0312.test.ts
+      claim: 'Through STATE gate-run --agent sdlc-reviewer on tip f0e90a86: yarn typecheck exit 0 (.claude/.scratch/WI-0312/reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), yarn test exit 0 (reviewer-test.txt): 121 files passed, 1708 tests passed, 1 skipped, 0 failed; the three executable WI-0312 cases passed.'
+      tier: integration
+      source: host
+    - id: EVID-003
+      kind: command
+      ref: .docs/work-items/WI-0312/work-item.json
+      claim: work-item validate WI-0312 --json exit 0 (.claude/.scratch/WI-0312/reviewer-validate.json); STATE validate exit 0; work-item trace shows 6 rows, 0 gaps; work-item amendments shows every requirement in force.
+      tier: cli-audit
+      source: host
+    limitations:
+    - 'work-item merge-check is not registered in this build (the CLI reports unknown arguments for it), so there is no merge-check result.'
+    - I did not re-run the fail-without-change run; I relied on the implementer's recorded output and on reading the tests against the code. TC-ASK-RESOLVE-WITHDRAW and TC-OTHER-RULES-KEPT pass on the old guard as well, by plan (they pin decisions the change must keep); I checked by reading that an over-broad exemption, or a block of ask, resolve or withdraw, would fail them.
+    - The guard was exercised through its hook entry in temporary repositories, not in a live agent session. Other open work items (WI-0102, WI-0240, WI-0303, WI-0217, WI-0271, WI-0327) also change the guard; a rebase over a landed one that stops on a conflict needs a re-review.
+    nonClaims:
+    - This review is not an approval to deploy or publish; integration into master is the integrator's step. It does not establish how the `sdlc question` commands (WI-0205, WI-0206) behave.
+    executionReceipt:
+      executionId: WI-0312-30000000_EXEC-REVIEW-R1
+      status: succeeded
