@@ -52,7 +52,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -110,4 +110,93 @@ task:
       ref: .docs/work-items/WI-0311/steps/WI-0311-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1, branch tip 606fa839. No high finding. The routing of answered questions, the carryOut, ask and withdraw lists, the questions
+      list with the watcher signature, and the response schema meet WI-0311_REQ_001 to WI-0311_REQ_007. work-item trace shows 11 rows, 0 gaps;
+      the full suite passes through gate-run (1733 tests, 1732 passed, 1 skipped, 0 failed; all 10 WI-0311 tests pass); typecheck, build, the
+      schema gate and the work-item validation pass. Two lesser observations are recorded as not pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: >-
+          routeAnsweredQuestions reads each answered question's answer.action.kind; continue holds nothing and feeds questionsLine, which buildPrompt appends as the last prompt line of every start entry of the question's origin or blocks work items, in id order. clear-flag, restart-planning, release-claim and unlock with values carryOutCommand can carry hold their blocks with `answer to HQ-#### is being carried out`, and every other action, an unbuildable dispatcher answer and an unreadable action hold them with `answered HQ-####; the step is yours: <answer>` (text, else the option label); steward holds nothing. holdForAnsweredQuestions runs after the open-question hold over the same stages, appends to the reason of a blocked item after `; ` and keeps its dependsOn. Resolved and withdrawn questions are not routed. TC-CONTINUE-QUESTIONS-LINE, TC-CARRIED-OUT-HOLD and TC-USER-STEP-HOLD assert the exact prompts, stages, reasons and start entries and pass.
+        evidenceRefs:
+          - WI-0311-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: >-
+          carryOut has one entry for each answered question whose dispatcher action carryOutCommand can build (work-item id where the command needs one, lock in integrator, main-checkout, steward, branch), with the exact commands and a shell-quoted override, in id order; an unbuildable answer is the user's step (HQ-0006 and HQ-0007 in TC-CARRY-OUT-LIST). ask is built from the conditions snapshotted before the inbox holds (kind tagged at each push site) and from the needs-user attention entries, with the keys, origins, blocks, titles, texts, options and ids of the scope, and each entry completes to a valid human-question/v1 question; an entry is left out while a question with its key is open or answered (resolved and withdrawn do not suppress). withdraw lists only open needs-user questions whose key is no reported condition, suppressed ones counting as reported. TC-CARRY-OUT-LIST, TC-ASK-ENTRIES, TC-ASK-OTHER-CONDITIONS, TC-ASK-LEFT-OUT and TC-WITHDRAW-LIST pass.
+        evidenceRefs:
+          - WI-0311-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-003'
+        status: satisfied
+        summary: >-
+          The report lists questionId and state of every inbox entry with a known state, in id order, and actionableSignature adds them (none for a report without the member), so an added entry or an answer changes the signature and a commit outside .docs does not (TC-WATCH-SIGNATURE passes).
+        evidenceRefs:
+          - WI-0311-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-004'
+        status: satisfied
+        summary: >-
+          The schema requires ask, carryOut, withdraw and questions as arrays of closed objects, and TC-RESPONSE-SCHEMA validates a report with all four non-empty and rejects each with the member removed or an extra entry property; the schema gate passes. The diff touches only the implementation task's ownedPaths and .docs/work-items/WI-0311/, no forbiddenFileWrites entry (agents, hooks, question commands, question schemas, dispatch commands, golden help files). The three changed existing tests (WI-0173 TC-ANSWERED-RELEASES, WI-0252 TC-OTHER-QUESTIONS-HOLD-NOTHING, WI-0091 expected literal) change only expected values for the Questions line or the four empty members, keep their markers and titles, gain no WI-0311 marker and are named in the result. Each executable case has exactly one marker (work-item trace 11 rows, 0 gaps); the operational case is reproduced by the gates and the validation. The implementer's fail-before run shows all 10 new tests fail without the change.
+        evidenceRefs:
+          - WI-0311-20000000#result/implementation
+        findingRefs: []
+    findings:
+      - id: WI-0311-30000000_FIND-001
+        severity: informational
+        status: not-applicable
+        message: >-
+          Lesser, not pursued. The carryOut command for an answered unlock of the integrator lock names no --target, so it always releases the lock of the primary branch; a question about the integrator lock of another merge target is offered only the user action by ask, as the scope says, so no entry of this classification yields the mismatch, and a later work item that asks other unlock questions can add the target with the entry it needs.
+        criterionRefs:
+          - '#criterion/CRIT-002'
+        affectedRefs:
+          - src/core/work-item-dispatch-agents.ts
+        evidenceRefs:
+          - WI-0311-20000000#result/implementation
+      - id: WI-0311-30000000_FIND-002
+        severity: informational
+        status: not-applicable
+        message: >-
+          Lesser, not pursued. The branch was cut at d740ead8 and the primary branch has moved (706213fa); it changed the response schema (a draft workItem pattern) and tests/claude-entry-dispatch.test.ts (two lines) elsewhere than this work item, and git merge-tree reports a clean merge. The integrator rebases, and a rebase without a conflict needs no re-review.
+        criterionRefs:
+          - '#criterion/CRIT-004'
+        affectedRefs: []
+        evidenceRefs: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0311-20000000#result/implementation
+        claim: The diff of master...HEAD (tip 606fa839) was read in full, classification code, response schema, watcher script and both test files, and every changed path is inside ownedPaths or the work item's records.
+        tier: static
+        source: agent
+      - id: EVID-002
+        kind: validation
+        ref: WI-0311-20000000#result/implementation
+        claim: 'sdlc work-item trace --work-item WI-0311 reports 11 rows, 0 gaps, 0 unresolved references. yarn test through gate-run writes .claude/.scratch/WI-0311/reviewer-test-results.json (1733 tests, 1732 passed, 1 skipped, 0 failed; all 10 WI-0311 tests passed); yarn typecheck and yarn build exit 0 through gate-run; the schema gate and STATE validate --work-item WI-0311 exit 0.'
+        tier: integration
+        source: agent
+      - id: EVID-003
+        kind: validation
+        ref: WI-0311-20000000#result/implementation
+        claim: The recorded fail-before run (.claude/.scratch/WI-0311/implementer-fail-before.txt, 10 of 10 new tests fail against the unchanged classification, schema and watcher) shows the tests can fail; the exact-equality assertions on prompts, reasons, commands, keys and option actions would fail under a change of any of them.
+        tier: unit
+        source: referenced-result
+    limitations:
+      - 'The merge-check command is not registered in this build, so no merge-check result is recorded.'
+      - 'The tests classify temporary repositories through the preview adapter; no dispatcher session ran, and the dispatcher does not act on ask, carryOut or withdraw until item 6 of the design.'
+      - 'No mutation of the production code was run; the fail-without-change proof is the implementer record plus reasoning over the assertions.'
+    nonClaims:
+      - This decision does not approve deployment, remote publication or production readiness.
+    executionReceipt:
+      executionId: WI-0311-30000000_EXEC-REVIEW-001
+      status: succeeded
