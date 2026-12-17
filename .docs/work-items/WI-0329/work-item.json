@@ -1,0 +1,228 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0329",
+  "status": "planned",
+  "title": "gate-run: do not execute a command a second time while the same agent's run of it for the same work item is still waiting or running",
+  "type": "feature",
+  "priority": "low",
+  "authoredBy": "sdlc-stability-improver WI-0267",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Make `STATE gate-run` (.claude/scripts/sdlc-orchestrator-state.mjs) join a run in progress instead of executing its command a second time: a call whose work item, agent, command and working directory equal those of a `gate-run` that is still waiting for a turn or running takes no turn, waits until that run has ended, prints one line that names it, exits with its exit code and logs a `gate-join` event that names it. A run whose process is gone does not count, a call that differs in one of the four values or comes after the run ended executes as today, and `--allow-duplicate true` forces execution. The implementer, reviewer and integrator definitions say so and a test pins the sentence.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0329-gate-run-join-in-progress",
+      "created": false,
+      "rationale": "Isolates the gate-run change, the three agent definitions and the tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nObserved in the sdlc repository (~/src/github/sdlc) by the stability review of WI-0157, WI-0192,\nWI-0195, WI-0245 and WI-0267, all merged on 2026-12-02. Sources: the `gate-start` and `gate-end` events of the\norchestrator event log (2,066 finished gate runs from 2026-11-29T21:40Z to 2026-12-02T18:38Z), and the\ntranscript of the round 1 reviewer of WI-0267 (dispatcher session started 2026-12-01T20:00:07Z). All times are\nUTC.\n\n`STATE gate-run` (`.claude/scripts/sdlc-orchestrator-state.mjs`) gives every call a run id and a turn of its\nown. Nothing compares a new call with the runs that are still waiting for a turn or running. An agent that no\nlonger knows whether its first call is alive starts the same command again, and both execute.\n\nIn the reviewed work items, WI-0267, review round 1, on 2026-12-02:\n\n- 16:50:22: the reviewer started `yarn typecheck`, `yarn build` and `yarn test --reporter=json\n  --outputFile=<worktree>/.claude/.scratch/WI-0267/reviewer-test.json` in one background call, each through\n  `gate-run`, each writing to a file in its scratch directory.\n- 16:50:25 and 16:50:26: it read the output files, which were empty because the first run was still waiting\n  for a turn.\n- 16:50:29 and 16:51:42: it started the same three commands again in the foreground.\n- Result: all three gates ran twice. The two suite runs (16:51:55 to 16:53:48 and 16:52:03 to 16:54:37, 93\n  seconds each) ran side by side in one worktree, wrote the same `--outputFile`, and held both of the two\n  gate turns (`gateConcurrency` 2) at the same time. In those minutes a run of one named test of WI-0192 that\n  takes 1.2 seconds waited 62.8 seconds (started 16:52:00) and then 147.8 seconds (started 16:53:04).\n\nIn the whole event log, six agent runs started a command while their own earlier run of the same command for\nthe same work item had not ended, ten second runs in all:\n\n| When | Work item, agent | Command | State of the first run when the second started |\n| --- | --- | --- | --- |\n| 2026-12-01 20:57:11 | WI-0119, reviewer | `yarn typecheck` | waiting for a turn since 177 s |\n| 2026-12-01 20:59:20 | WI-0119, reviewer | `yarn build` | waiting since 86 s |\n| 2026-12-01 21:00:13 | WI-0178, integrator | `yarn build` | waiting since 146 s |\n| 2026-12-01 21:03:03 | WI-0178, integrator | `yarn test` | running (99 s run; the second ran 79 s more) |\n| 2026-12-01 21:28:00 | WI-0243, reviewer | `yarn test --reporter=json ...` | running (91 s run; the second ran 1,080 s and failed) |\n| 2026-12-01 21:43:15 | WI-0239, reviewer | `yarn typecheck` | waiting since 51 s |\n| 2026-12-02 16:42:23 | WI-0119, implementer | `yarn typecheck` | waiting since 158 s |\n| 2026-12-02 16:50:29 | WI-0267, reviewer | `yarn typecheck` | waiting since 6 s |\n| 2026-12-02 16:51:42 | WI-0267, reviewer | `yarn build` | waiting since 6 s |\n| 2026-12-02 16:52:03 | WI-0267, reviewer | the suite with the JSON reporter | running since 8 s |\n\nThree of the ten are full-suite runs. The integrator of WI-0178 held the integrator lock while its second\nsuite ran (to 21:07:30 instead of 21:04:41).\n\nThe data a check needs exists: every waiting or running `gate-run` has a turn file named after its process id\nand run id in `<git-common-dir>/sdlc-orchestrator/gate-turns/`, and its `gate-start` event names the work\nitem, the agent and the command.\n\nChecked for a duplicate: none. Nearest:\n\n- the draft `WI-0177-sdlc-stability-improver-gate-wait-command` gives an agent a way to wait for runs it has\n  started; its scope limits say \"No change to `gate-run`\", so a second call still executes;\n- the draft `WI-0139-sdlc-stability-improver-gate-repeat-after-record-edit` reuses a run that has ended with\n  exit 0 on an unchanged tree, never a run still in progress, and never for the reviewer;\n- the draft `WI-0190-sdlc-stability-improver-gate-sequence-one-turn` (one turn for a sequence of gates) and\n  WI-0108, WI-0177 and WI-0228 (complete) do not compare a call with the runs in progress.\n\n## Required behavior\n\n- A `STATE gate-run` call whose work item, agent, command and working directory equal those of a `gate-run`\n  that is still waiting for a turn or running does not execute the command and takes no turn.\n- Such a call waits until the earlier run has ended, prints one line that names that run (its run id and\n  when it started), and exits with that run's exit code. It logs an event of its own type that names the run\n  it joined, so that the event log shows the call and shows that nothing ran twice.\n- A run whose `gate-run` process is gone does not count as in progress: the new call executes as it does\n  today.\n- A call that differs in the work item, the agent, the command or the working directory executes as it does\n  today. So does a call made after the earlier run has ended: repeating a gate on purpose stays possible.\n- An option forces execution beside a run in progress, for the comparisons the definitions allow.\n- The reviewer, implementer and integrator definitions say, next to the `STATE gate-run` rule, that a second\n  call of a command in progress joins the first run and returns its result, and the agent-definition tests\n  pin the sentence.\n- Tests cover: a second call while the first waits for a turn, a second call while the first runs, the exit\n  code and the logged events of both, a first run whose process has died, a call that differs in one of the\n  four values, and the forcing option.\n\n## Scope limits\n\n- No change to how turns are given, to the value of `gateConcurrency`, or to which commands are gates.\n- The output of the earlier run is not copied to the joining call; it stays where the first call sent it.\n- No reuse of a run that has ended; that is the draft `WI-0139-sdlc-stability-improver-gate-repeat-after-record-edit`.\n- `STATE gate-wait`, the gate sequence and `primary-gates` are the requests named above, not this one.\n- The time limits of an agent session's tool calls are not changed.\n",
+    "sha256": "4c108e2d24c455d3ee1824a0cbb7cf6d9c7f05aa65ab6a3332bec36d63e4d4b3"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "gate-run-joins-a-run-in-progress",
+      "description": "In the `gate-run` command of .claude/scripts/sdlc-orchestrator-state.mjs, a call that finds a run with the same work item, agent, command and working directory still waiting for a turn or running (its `gate-run` process alive) does not execute, takes no turn, waits for that run to end, prints one line naming it on stderr, exits with its exit code and logs a `gate-join` event; the working directory is recorded in the `gate-start` event for the comparison. The usage comment of the command says so.",
+      "reason": "Request, \"Required behavior\" bullets 1, 2 and 3."
+    },
+    {
+      "name": "execution-cases-and-option",
+      "description": "A run whose process is gone, a call that differs in one of the four values, a call after the earlier run ended, and a call with `--allow-duplicate true` execute as today.",
+      "reason": "Request, \"Required behavior\" bullets 3, 4 and 5."
+    },
+    {
+      "name": "definitions",
+      "description": "The sentence of REQ_004 is added to .claude/agents/sdlc-implementer.md, sdlc-reviewer.md and sdlc-integrator.md next to the `STATE gate-run` rule, and a test pins it in tests/agent-definitions/WI-0329.test.ts.",
+      "reason": "Request, \"Required behavior\" bullet 6."
+    },
+    {
+      "name": "tests",
+      "description": "tests/claude-entry-dispatch/WI-0329.test.ts runs `gate-run` as child processes in temporary repositories with fake gates and covers a second call while the first waits and while it runs, the exit codes and events, a dead first run, a call that differs in each of the four values, and the option.",
+      "reason": "Request, \"Required behavior\" bullet 7; the state script's tests go in tests/claude-entry-dispatch/<work-item id>.test.ts."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "turns-limit-and-gate-list",
+      "description": "Do not change how turns are given (the turn files, their names and content, the ticket order), the value or default of `gateConcurrency`, which commands are gates, or the output and result of `primary-gates`.",
+      "reason": "Request, \"Scope limits\": \"No change to how turns are given, to the value of `gateConcurrency`, or to which commands are gates.\"",
+      "forbiddenFileWrites": [
+        "config/defaults.json",
+        ".sdlc/config.json",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "output-not-copied",
+      "description": "Do not copy the output of the earlier run to the joining call, and do not make the joining call wait for or read it: the output stays where the first call sent it.",
+      "reason": "Request, \"Scope limits\": \"The output of the earlier run is not copied to the joining call\".",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-reuse-of-ended-runs",
+      "description": "Do not reuse the result of a run that has ended; a call made after the earlier run ended executes.",
+      "reason": "Request, \"Scope limits\": \"No reuse of a run that has ended; that is the draft WI-0139-sdlc-stability-improver-gate-repeat-after-record-edit.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-requests",
+      "description": "Do not add `STATE gate-wait`, a gate sequence or a change to `primary-gates` and do not change the time limits of an agent session's tool calls.",
+      "reason": "Request, \"Scope limits\": \"`STATE gate-wait`, the gate sequence and `primary-gates` are the requests named above, not this one.\" and \"The time limits of an agent session's tool calls are not changed.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read or write this repository's .docs data, its orchestrator state or event log, the user's HOME or configuration, or the network.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0329_REQ_001",
+        "name": "join-a-run-in-progress",
+        "description": "A `STATE gate-run` call whose work item, agent, command and working directory equal those of a `gate-run` that is still waiting for a turn or running must not execute the command and must take no turn. It must wait until the earlier run has ended, print one line that names that run (its run id and when it started), exit with that run's exit code, and log an event of its own type that names the run it joined. The output of the earlier run is not copied to the joining call.",
+        "reason": "Request, \"Required behavior\" bullets 1 and 2, bullet 3 for the fifth criterion (a run whose `gate-run` process is gone does not count as in progress, also while a call waits on it), and \"Scope limits\": \"The output of the earlier run is not copied to the joining call\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0329_REQ_001_AC_001",
+            "description": "While a first `gate-run` is still waiting for a turn, a second call with the same work item, agent, command and working directory does not start the command and takes no turn; the command is started exactly once, when the first run gets its turn, and the first and the second call both exit with the command's exit code, 7 in the test."
+          },
+          {
+            "id": "WI-0329_REQ_001_AC_002",
+            "description": "While a first `gate-run` is running its command, a second call with the same work item, agent, command and working directory does not start the command, takes no turn and does not exit before the first run has ended; the command is started exactly once, and the first and the second call both exit with the command's exit code, 7 in the test."
+          },
+          {
+            "id": "WI-0329_REQ_001_AC_003",
+            "description": "The joining call writes exactly one line to stderr, and that line contains the run id of the run it joined and the time that run started as its `gate-start` event gives it; the joining call writes nothing to stdout, although the command writes to stdout, where only the first call's stdout carries it."
+          },
+          {
+            "id": "WI-0329_REQ_001_AC_004",
+            "description": "The event log holds exactly one `gate-start` and one `gate-end` event for the command, those of the first run, and one `gate-join` event whose `joinedRunId` is the first run's run id, whose `runId` is another run id, and that carries the work item, agent and command of the call; the joining call logs no `gate-start` and no `gate-end` event of its own."
+          },
+          {
+            "id": "WI-0329_REQ_001_AC_005",
+            "description": "When the process of the run a call joined ends without a `gate-end` event for that run (it was killed), the call executes the command itself as a call with no run in progress: it starts the command, logs its own `gate-start` and `gate-end` events and exits with its own command's exit code."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0108_REQ_001",
+            "kind": "amends",
+            "reason": "A call that joins a run in progress does not run its command line (WI-0108_REQ_001_AC_001) and does not wait for a turn of its own to run it (WI-0108_REQ_001_AC_003): the command runs once, in the run it joined. Every call that executes keeps the whole of WI-0108_REQ_001, and WI-0313_REQ_002 amends the same requirement for `load-run`."
+          },
+          {
+            "ref": "WI-0108_REQ_004_AC_001",
+            "kind": "amends",
+            "reason": "A call that joins a run in progress logs a `gate-join` event instead of `gate-start` and `gate-end`, and `gate-start` also carries the working directory of the run as `cwd`, which the comparison needs; every call that executes its command logs both events as before, with the same fields."
+          },
+          {
+            "ref": "WI-0108_REQ_005_AC_001",
+            "kind": "amends",
+            "reason": "A call that joins a run in progress runs no command, so it has no gate output: it writes one line of its own to stderr and nothing to stdout. A call that executes its command still passes the gate's output through byte for byte with nothing added."
+          },
+          {
+            "ref": "WI-0108_REQ_005_AC_002",
+            "kind": "amends",
+            "reason": "A call that joins a run in progress starts no command at all; the command is started once by the run joined. Every call that executes starts its command exactly once and never retries it, also when it fails."
+          }
+        ]
+      },
+      {
+        "id": "WI-0329_REQ_002",
+        "name": "execute-when-nothing-is-in-progress",
+        "description": "A run whose `gate-run` process is gone must not count as in progress, and a call that differs in the work item, the agent, the command or the working directory, or that is made after the earlier run has ended, must execute as it does today.",
+        "reason": "Request, \"Required behavior\" bullets 3 and 4.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0329_REQ_002_AC_001",
+            "description": "When the `gate-run` process of an earlier run with the same four values has been killed with SIGKILL while its command ran, so that it logged no `gate-end` event, a new call starts the command, logs its own `gate-start` and `gate-end` events, logs no `gate-join` event and exits with its own command's exit code."
+          },
+          {
+            "id": "WI-0329_REQ_002_AC_002",
+            "description": "While a first run is running its command, a second call that differs from it in only one of the work item, the agent, the command and the working directory starts its own command while the first still runs, and logs no `gate-join` event; each of the four values is varied on its own."
+          },
+          {
+            "id": "WI-0329_REQ_002_AC_003",
+            "description": "A call with the same four values as an earlier run that has ended starts the command again, logs its own `gate-start` and `gate-end` events, logs no `gate-join` event and exits with the command's exit code."
+          }
+        ]
+      },
+      {
+        "id": "WI-0329_REQ_003",
+        "name": "option-forces-execution",
+        "description": "The option `--allow-duplicate true` of `STATE gate-run` must make the call execute its command beside a run in progress with the same four values, as it does today. The option takes a value because the option parser of the state script requires one for every option.",
+        "reason": "Request, \"Required behavior\" bullet 5: \"An option forces execution beside a run in progress, for the comparisons the definitions allow.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0329_REQ_003_AC_001",
+            "description": "While a first run is running its command, a call with the same four values and `--allow-duplicate true` starts the command while the first still runs, logs its own `gate-start` and `gate-end` events, logs no `gate-join` event and exits with its command's exit code."
+          }
+        ]
+      },
+      {
+        "id": "WI-0329_REQ_004",
+        "name": "definitions-say-a-second-call-joins",
+        "description": "The implementer, reviewer and integrator definitions must say, next to the `STATE gate-run` rule, that a second call of a command in progress joins the first run and returns its result, and the agent-definition tests must pin the sentence.",
+        "reason": "Request, \"Required behavior\" bullet 6.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0329_REQ_004_AC_001",
+            "description": "Each of .claude/agents/sdlc-implementer.md, sdlc-reviewer.md and sdlc-integrator.md contains, in the same paragraph or list item as its sentence \"Repeated full-suite runs made for a comparison ... go through `STATE gate-run` too.\", the sentence \"A second `STATE gate-run` call with the same work item, agent, command and working directory as a run that is still waiting or running joins that run instead of starting the command again, and ends with its exit code; add `--allow-duplicate true` to run it beside the first, for a comparison.\", and the sentences that were there are unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0329_REQ_005",
+        "name": "other-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: how turns are given, `gateConcurrency` and which commands are gates stay as they are, and the repository quality gates pass.",
+        "reason": "Request, \"Scope limits\": no change to how turns are given, to the value of `gateConcurrency`, to which commands are gates, or to the time limits of an agent session's tool calls.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0329_REQ_005_AC_001",
+            "description": "The tests of tests/orchestrator-gate-run.test.ts, tests/orchestrator-branch-refresher.test.ts and tests/agent-definitions.test.ts pass with no change to them; the branch changes only the implementation task's ownedPaths and paths under .docs/work-items/WI-0329/, and none of the non-goals' forbiddenFileWrites; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0329 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0329/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "An orchestrator script command no longer starts a command a second time while the same call's run is in progress, and gains one option and one event type; no sdlc CLI command, schema, hook or published contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

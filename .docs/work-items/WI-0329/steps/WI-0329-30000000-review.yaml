@@ -1,0 +1,115 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0329
+taskUid: WI-0329-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0329-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the join of a gate-run call to a run in progress
+objective: Independently review the WI-0329 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0329/work-item.json
+    - .docs/work-items/WI-0329/steps/WI-0329-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0329/steps/WI-0329-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/agents/sdlc-implementer.md
+    - .claude/agents/sdlc-reviewer.md
+    - .claude/agents/sdlc-integrator.md
+  informational:
+    - .docs/work-items/WI-0108/work-item.json
+    - .docs/work-items/WI-0228/work-item.json
+dependsOn:
+  - WI-0329-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0329/steps/WI-0329-30000000-review.yaml
+  commitSubject: "WI-0329: review(orchestrator): inspect gate-run joining a run"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0329
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the join of a gate-run call to a run in progress, the cases that execute, the option, the definitions, the unchanged turns and tests, the new tests, the diff scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0329-20000000
+      result:
+        ref: WI-0329-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: A call whose work item, agent, command and working directory equal those of a run that waits or runs starts no command and takes no turn, waits for the run, prints one stderr line with the run id and start time, writes nothing to stdout, logs one `gate-join` event and no `gate-start` or `gate-end`, and exits with the run's exit code; a joined run killed without a `gate-end` leaves the call to execute.
+        purpose: Verify the join.
+        required: true
+        evidenceRefs:
+          - WI-0329-20000000#result/implementation
+      - id: CRIT-002
+        statement: A run whose process is gone, a call that differs in each one of the four values, a call after the run ended, and a call with `--allow-duplicate true` execute as before; the comparison does not match on fewer than the four values.
+        purpose: Verify the cases that execute and the option.
+        required: true
+        evidenceRefs:
+          - WI-0329-20000000#result/implementation
+      - id: CRIT-003
+        statement: How turns are given, `gateConcurrency`, the gate list, the signal forwarding and the output pass-through of an executing call are unchanged; the three definitions carry the sentence of WI-0329_REQ_004_AC_001 in the paragraph of the comparison sentence and reword nothing.
+        purpose: Verify that nothing else changes.
+        required: true
+        evidenceRefs:
+          - WI-0329-20000000#result/implementation
+      - id: CRIT-004
+        statement: Only the owned paths and WI-0329 records change; the existing tests are unchanged; each executable test case has exactly one marker and the operational case has a verification entry; tests read no .docs data, live state or HOME; and the gates pass.
+        purpose: Verify scope, traceability and gates.
+        required: true
+        evidenceRefs:
+          - WI-0329-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0329-20000000#result/implementation
+        purpose: Inspect the state script, the definitions and the tests.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not prove how live agents behave when their second call joins a run, and does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0329/steps/WI-0329-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
