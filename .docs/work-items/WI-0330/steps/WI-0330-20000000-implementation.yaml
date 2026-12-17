@@ -85,7 +85,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -165,4 +165,136 @@ task:
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0330-10000000_TC-* id, with the id in the test title. TC-STABLE-UNDER-LOAD, TC-NOTHING-WEAKENED, TC-SCOPE-UNCHANGED and TC-GATES are recorded runs and get no marker."
       - "Record TC-STABLE-UNDER-LOAD: five rounds. Today `STATE gate-run` lets only `gateConcurrency` (2) runs execute across all worktrees, so three overlapping runs cannot all go through it: start the measured `yarn test` through `STATE gate-run` and, at the same moment, the two further `yarn test` runs of the same tree directly as background runs in the worktree, as the deliberate load measurement the request asks for (WI-0313 is the request that would give such measurements a rule). Record the three start times, which must be within 5 seconds of each other, each end time, the measured exit status and its test counts. If a round fails, lower `maxForks` (within 1 to 4) and repeat from the first round. Flag the work item with `STATE flag` only when the rounds still fail at `maxForks` of 1, or when the agent guard refuses the direct runs (WI-0327 makes the guard refuse test-runner commands outside `STATE gate-run`): how to produce the load, or choosing option C, D or E, is the user's decision."
       - Run yarn typecheck, yarn build, yarn test and work-item validate after the final edit, and record TC-NOTHING-WEAKENED, TC-SCOPE-UNCHANGED and TC-GATES in verification.tests entries with the counts.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: >-
+        vitest.config.ts sets test.hookTimeout to 120000 and test.poolOptions.forks to minForks 1 and maxForks 2; every hook call of seven install test files and the WI-0295 test that lacked a timeout
+        has one (afterAll(cleanupWorlds, 120_000), afterEach(removeTemporaryDirectories, 120_000) in WI-0298, the afterAll of WI-0295 closes with TIME_LIMIT_MS); four marked tests in the new file
+        tests/vitest-config/WI-0330.test.ts.
+      changes:
+        - id: WI-0330-20000000_CHANGE-CONFIG
+          type: configuration
+          summary: vitest.config.ts gains hookTimeout 120_000 and poolOptions.forks { minForks 1, maxForks 2 } with comments; exclude and setupFiles are unchanged.
+          objectiveRefs:
+            - WI-0330-20000000_OBJ-001
+          paths:
+            - vitest.config.ts
+        - id: WI-0330-20000000_CHANGE-HOOKS
+          type: test-code
+          summary: >-
+            Explicit hook timeout argument only: `afterAll(cleanupWorlds)` becomes `afterAll(cleanupWorlds, 120_000)` in WI-0287, WI-0287-bind, WI-0287-commands, WI-0287-terminal, WI-0288, WI-0290 and WI-0298,
+            `afterEach(removeTemporaryDirectories)` of WI-0298 gets 120_000, and the multi-line `afterAll` of tests/sdlc-development/WI-0295.test.ts closes with `TIME_LIMIT_MS` (300_000). No other line of those
+            files changed; WI-0290-acceptance, WI-0299 and WI-0299-init already had `afterAll(cleanupWorlds, 120_000)` and are not touched.
+          objectiveRefs:
+            - WI-0330-20000000_OBJ-001
+          paths:
+            - tests/install/WI-0287-bind.test.ts
+            - tests/install/WI-0287-commands.test.ts
+            - tests/install/WI-0287-terminal.test.ts
+            - tests/install/WI-0287.test.ts
+            - tests/install/WI-0288.test.ts
+            - tests/install/WI-0290.test.ts
+            - tests/install/WI-0298.test.ts
+            - tests/sdlc-development/WI-0295.test.ts
+        - id: WI-0330-20000000_CHANGE-TESTS
+          type: test-code
+          summary: Four marked tests in tests/vitest-config/WI-0330.test.ts (configuration values, a TypeScript parse of the hook calls of the eleven files with a self-check of the parser on a good and a bad snippet, and a child vitest run).
+          objectiveRefs:
+            - WI-0330-20000000_OBJ-001
+          paths:
+            - tests/vitest-config/WI-0330.test.ts
+      testImplementations:
+        - testCaseRef: WI-0330-10000000#test-case/WI-0330-10000000_TC-HOOK-TIMEOUT
+          path: tests/vitest-config/WI-0330.test.ts
+          selector: WI-0330-10000000_TC-HOOK-TIMEOUT sets the hook timeout of the repository configuration to 120 s
+          traceMarker: 'SDLC-TEST-CASE: WI-0330-10000000_TC-HOOK-TIMEOUT'
+        - testCaseRef: WI-0330-10000000#test-case/WI-0330-10000000_TC-EXPLICIT-HOOK-TIMEOUTS
+          path: tests/vitest-config/WI-0330.test.ts
+          selector: WI-0330-10000000_TC-EXPLICIT-HOOK-TIMEOUTS gives every hook call of the install suites and the WI-0295 test a timeout of at least 120 s
+          traceMarker: 'SDLC-TEST-CASE: WI-0330-10000000_TC-EXPLICIT-HOOK-TIMEOUTS'
+        - testCaseRef: WI-0330-10000000#test-case/WI-0330-10000000_TC-WORKER-CAP
+          path: tests/vitest-config/WI-0330.test.ts
+          selector: WI-0330-10000000_TC-WORKER-CAP caps the forked test workers at a fixed small number with a lower bound
+          traceMarker: 'SDLC-TEST-CASE: WI-0330-10000000_TC-WORKER-CAP'
+        - testCaseRef: WI-0330-10000000#test-case/WI-0330-10000000_TC-CAP-STARTS
+          path: tests/vitest-config/WI-0330.test.ts
+          selector: WI-0330-10000000_TC-CAP-STARTS starts and passes a vitest run with the configured pool and timeout options
+          traceMarker: 'SDLC-TEST-CASE: WI-0330-10000000_TC-CAP-STARTS'
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0330-20000000_OBJ-001
+        - WI-0330-20000000_OBJ-002
+      tests:
+        - id: WI-0330-20000000_EXEC-NEW-TESTS
+          type: unit
+          testCaseRefs:
+            - WI-0330-10000000#test-case/WI-0330-10000000_TC-HOOK-TIMEOUT
+            - WI-0330-10000000#test-case/WI-0330-10000000_TC-EXPLICIT-HOOK-TIMEOUTS
+            - WI-0330-10000000#test-case/WI-0330-10000000_TC-WORKER-CAP
+            - WI-0330-10000000#test-case/WI-0330-10000000_TC-CAP-STARTS
+          command: yarn vitest run tests/vitest-config/WI-0330.test.ts
+          status: passed
+          result: >-
+            4 passed after the change (maxForks 4 at the first run, maxForks 2 in the committed tip; the full suites below ran the file at maxForks 2). Fail-without-change proof, run with the new test file against the
+            unchanged vitest.config.ts and the unchanged hook lines (.claude/.scratch/WI-0330/implementer-pre-change-run.txt): 3 failed and 1 passed. TC-HOOK-TIMEOUT failed (expected undefined to be 120000),
+            TC-EXPLICIT-HOOK-TIMEOUTS failed (tests/install/WI-0287-bind.test.ts: afterAll (line 32) has no timeout), TC-WORKER-CAP failed (maxForks is not an integer). TC-CAP-STARTS passes either way: the child run
+            uses only the pool values read from the repository configuration, and an unchanged configuration has none, so it starts with the vitest defaults; it fails only for a cap that vitest 2.1.9 refuses
+            (maxForks alone), which is the failure it guards against; a scratch child run of the same test with `poolOptions.forks { maxForks: 2 }` alone exited 1 with no test run, so the check does fail for such a cap. The explicit-timeout test also checks its own parser on a bad snippet (a missing argument, 119_999, a name bound to 10_000 and an unbound name:
+            4 problems reported) and a good one (a name bound to 300_000 and a literal 120_000: none). tests/live-work-items-guard.test.ts and tests/vitest-collection.test.ts, which read vitest.config.ts, passed
+            with the change.
+        - id: WI-0330-20000000_EXEC-LOAD
+          type: operational
+          testCaseRefs:
+            - WI-0330-10000000#test-case/WI-0330-10000000_TC-STABLE-UNDER-LOAD
+          target: five rounds on the committed tip a97d06ac of the context branch, maxForks 2, 2026-12-04 18:52 to 19:59
+          status: passed
+          result: >-
+            Five rounds, each started a measured `yarn test` (through STATE gate-run, whose command is a wrapper that writes its own start time) and two further `yarn test` runs of the same tree (direct background
+            runs; the agent guard did not refuse them) together: start spread 0.04 s, 0.17 s, 0.16 s, 0.16 s and 0.15 s. The measured run of every round exited 0 with 113 test files passed (113) and 1664 tests passed,
+            1 skipped (1665), no failed test and no "Hook timed out" (0 occurrences in all 15 outputs); durations of the measured runs 788 s, 878 s, 813 s, 842 s and 708 s, the other two runs within 5 s of them
+            and also exit 0 with the same counts. Host load average (1 minute, sampled every 30 s) ranged 6 to 38 during rounds 2 to 5 and up to 78 in round 1 before the measured run got its gate turn; iowait at most 7 percent; at
+            most 71 vitest processes on the host (every worktree). The one skipped test is the `it.runIf(process.env.SDLC_TEST_WITHOUT_LIVE_DATA === '1')` test WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA of tests/live-work-items-guard.test.ts, a file this branch does not change; the total of 1665 is master's 1661 plus the 4 tests this branch adds (one new file of four tests, none removed; master's count is derived from the diff, master was not run). TWO DEVIATIONS from a plain `yarn test`: (1) the TMPDIR of
+            all three runs of every round was ~/.cache/sdlc-wi0330-tmp/<run> on the disk, because the tmpfs /tmp of the host has 1048576 inodes of which 93 to 95 percent were used by leaked `sdlc-*`
+            fixture directories, so plain runs failed with ENOSPC (see the earlier attempts); (2) the host was quieter than during the failures that the request names. Earlier attempts, kept in
+            .claude/.scratch/WI-0330/attempt1 to attempt4-disk-tmpdir: attempt 1 and 2 (maxForks 4, plain /tmp): the measured run failed with ENOSPC in 16 tests and in 20 tests of 12 files, no "Hook timed out";
+            attempt 3 (TMPDIR inside the worktree): 716 failed tests, a measurement artifact because fixtures must not sit inside a repository, discarded; attempt 4 (maxForks 4, TMPDIR on the disk): round 1 passed
+            (1664 tests, 586 s), round 2 failed with 30 test timeouts (10 of the default 5000 ms, 10 of 30000 ms, 6 of 60000 ms, 2 of 120000 ms, 2 of 180000 ms, the explicit timeouts of tests in files this item does not own) and
+            no "Hook timed out", at a host load average of 70 to 105 with 42 vitest processes; the round was stopped and maxForks lowered from 4 to 2, as the task prescribes, and the five rounds above restarted from round 1. No
+            round was gated on external load. A global `testTimeout` was not set (REQ_001 records that it is not needed for the reported hook failures); only a host that is saturated as in attempt 4 still fails
+            default 5000 ms tests, which is an open question for the owner.
+        - id: WI-0330-20000000_EXEC-NOTHING-WEAKENED
+          type: inspection
+          testCaseRefs:
+            - WI-0330-10000000#test-case/WI-0330-10000000_TC-NOTHING-WEAKENED
+          target: git diff master...HEAD -- tests/ on the committed tip
+          status: passed
+          result: >-
+            The changed lines of existing test files are exactly: `afterAll(cleanupWorlds)` to `afterAll(cleanupWorlds, 120_000)` in tests/install/WI-0287-bind.test.ts, WI-0287-commands.test.ts, WI-0287-terminal.test.ts,
+            WI-0287.test.ts, WI-0288.test.ts, WI-0290.test.ts and WI-0298.test.ts; `afterEach(removeTemporaryDirectories)` to `afterEach(removeTemporaryDirectories, 120_000)` in WI-0298.test.ts; and the closing `});` of the
+            afterAll in tests/sdlc-development/WI-0295.test.ts to `}, TIME_LIMIT_MS);`. No test, assertion, marker line or title changed, none was deleted; the added lines hold no `.skip`, `.todo`, `.only`, `xit(` or `xdescribe(`
+            (grep of the added lines: none); the only added `SDLC-TEST-CASE` lines are the four of tests/vitest-config/WI-0330.test.ts (and their traceMarker entries in the task record).
+        - id: WI-0330-20000000_EXEC-SCOPE
+          type: cli-audit
+          testCaseRefs:
+            - WI-0330-10000000#test-case/WI-0330-10000000_TC-SCOPE-UNCHANGED
+          target: git diff --name-only master...HEAD on the final commit
+          status: passed
+          result: >-
+            The names are .docs/work-items/WI-0330/steps/WI-0330-20000000-implementation.yaml and .docs/work-items/WI-0330/steps/WI-0330-10000000-test-strategy.yaml, vitest.config.ts, tests/install/WI-0287-bind.test.ts,
+            WI-0287-commands.test.ts, WI-0287-terminal.test.ts, WI-0287.test.ts, WI-0288.test.ts, WI-0290.test.ts, WI-0298.test.ts, tests/sdlc-development/WI-0295.test.ts and tests/vitest-config/WI-0330.test.ts: only
+            vitest.config.ts, paths under tests/ and paths under .docs/work-items/WI-0330/. No name under src/, schemas/, scripts/, .claude/, config/ or any other path.
+        - id: WI-0330-20000000_EXEC-GATES
+          type: cli-audit
+          testCaseRefs:
+            - WI-0330-10000000#test-case/WI-0330-10000000_TC-GATES
+          command: yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0330 --json
+          status: passed
+          result: >-
+            Run after the final edit of code and tests, on the committed tip a97d06ac (only the two task records changed afterwards), each through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (113 test files passed, 1664 tests passed, 1 skipped, 490 s; run as `TMPDIR=~/.cache/sdlc-wi0330-tmp/gate yarn test` because /tmp had 83k of 1048576 inodes free and plain runs failed with ENOSPC, see EXEC-LOAD); outputs in .claude/.scratch/WI-0330/implementer-final-typecheck.txt, implementer-final-build.txt, implementer-final-test.txt. STATE validate --work-item WI-0330, node ./bin/cli.js work-item validate --work-item WI-0330 --json and sdlc hook precommit testCase after the records were written: exit 0 (see the commit).
+    limitations:
+      - "The load acceptance ran with TMPDIR on the disk and on a host that was quieter than during the failures the request names (load average 6 to 38, iowait at most 7 percent); a host saturated as in the discarded round of attempt 4 (load 70 to 105) still fails tests with default 5000 ms or explicit 30 s to 180 s timeouts that this item does not own. testTimeout is not set."
+      - "The tmpfs /tmp of this host has 1048576 inodes and 93 to 95 percent are used by leaked `sdlc-*` fixture directories, so a plain `yarn test` can fail with ENOSPC; a request draft was queued as WI-0330-sdlc-implementer-leaked-test-fixtures-exhaust-tmp-inodes (proposal-only mode, <sdlc home>/repositories/sdlc-e02131d8/drafts/). No directory outside the worktree and my own TMPDIR was deleted."
+      - "The failing hook of the \"Hook timed out in 10000ms\" failures is not named by the kept outputs (.claude/.scratch/WI-0175/implementer-gate-yarn-test-r2.txt, WI-0300/implementer-suite-run-1.txt, WI-0270/implementer-final-yarn-test.txt in sibling worktrees): vitest reports `FAIL tests/install/WI-0287.test.ts [ tests/install/WI-0287.test.ts ]` with `Hook timed out in 10000ms` as a failed suite, naming the file only. Every beforeAll of those files already had 120 s to 300 s, so the 10 s hook was the one without a timeout, the afterAll(cleanupWorlds) of the file (WI-0287, WI-0287-commands, WI-0290, WI-0290-acceptance in the kept outputs, the last one before WI-0299 gave it 120_000)."
+      - "Five passes are the request's bar, not a guarantee; the host load was sampled every 30 s (23 to 33 samples per round) and never measured without these three runs. The cap of 2 is not shown to be needed: maxForks 4 passed a round at load about 38, and 2 passed five rounds at load 6 to 38; a value up to 4 is within REQ_003."

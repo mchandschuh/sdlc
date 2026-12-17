@@ -31,7 +31,7 @@ beforeAll(async () => {
   pinned = await createPinned(world);
 }, 300_000);
 
-afterAll(cleanupWorlds);
+afterAll(cleanupWorlds, 120_000);
 
 function archiveBinding(options: { readonly commit?: string } = {}) {
   return bindingFor(pinned, { archives: [{ url: ARCHIVE_URL, sha256: pinned.archiveSha256 }], ...options });

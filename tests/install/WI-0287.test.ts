@@ -21,7 +21,7 @@ beforeAll(async () => {
   checkout = await createCheckout(world, '1.0.0', { origin: 'https://example.invalid/owner/sdlc.git', tag: 'v1.0.0' });
 }, 120_000);
 
-afterAll(cleanupWorlds);
+afterAll(cleanupWorlds, 120_000);
 
 describe('WI-0287 the default installer run', { timeout: 300_000 }, () => {
   // SDLC-TEST-CASE: WI-0287-10000000_TC-GLOBAL-STEP

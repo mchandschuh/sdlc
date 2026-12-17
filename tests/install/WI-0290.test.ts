@@ -24,7 +24,7 @@ beforeAll(async () => {
   await makeRunnable(legacy);
 }, 120_000);
 
-afterAll(cleanupWorlds);
+afterAll(cleanupWorlds, 120_000);
 
 const removedLine = (item: { path: string; target: string }): string => `removed link ${item.path} (a link to ${item.target})`;
 const restoredLine = (item: { path: string; target: string }): string => `restored link ${item.path} (a link to ${item.target})`;

@@ -21,7 +21,7 @@ beforeAll(async () => {
   two = await createCheckout(world, '2.0.0');
 }, 120_000);
 
-afterAll(cleanupWorlds);
+afterAll(cleanupWorlds, 120_000);
 
 interface Binding {
   repositoryId: string;

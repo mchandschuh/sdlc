@@ -40,8 +40,8 @@ beforeAll(async () => {
   checkout = await createCheckout(await createWorld(), '1.0.0');
 }, 180_000);
 
-afterAll(cleanupWorlds);
-afterEach(removeTemporaryDirectories);
+afterAll(cleanupWorlds, 120_000);
+afterEach(removeTemporaryDirectories, 120_000);
 
 /** The first 32 hex characters of the sha256 of `text`: the identity of a repository without a binding or an origin. */
 function hash32(text: string): string {
