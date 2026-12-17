@@ -1,0 +1,216 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0334",
+  "status": "planned",
+  "title": "Model policy: typed rule evaluator and upgrade/default compatibility",
+  "type": "feature",
+  "priority": "medium",
+  "authoredBy": "personalpt owner (via Claude Code)",
+  "fromRepository": "personalpt",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Add the evaluator of the model policy, the third of five model-policy requests (WI-0332 to WI-0336): a pure function `evaluateModelPolicy` in the new module src/core/model-policy-evaluator.ts that, given a validated policy (WI-0332) and a stage context (WI-0333), selects a model by the typed `when` operators with their missing-leaf semantics (first match wins, then the role's default), with the upgrade of an upgraded planner chosen before any rule and a supplied function result applied last as the final authority (`applyModelFunctionResult`); make the built-in policy reproduce today's dispatch model selection (the WI-0294 `haiku` rule, the upgrade from `planner.upgradeModel` unless it equals `planner.model`), proved against the unchanged dispatch; keep the legacy `planner.model` and `planner.upgradeModel` behavior without a policy file and, with a selected policy, report a deprecation diagnostic that names `roles.planner.default` and `roles.planner.upgrade`; and document it in SKILL.md. Nothing calls the evaluator: the function worker is WI-0335 and the dispatch integration WI-0336.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0334-model-policy-evaluator",
+      "created": false,
+      "rationale": "Isolates the evaluator, the built-in policy fix, the documentation and the tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## What is wanted\n\nEvaluate the policy's rules against the context, with the upgrade and default order, and make the built-in policy reproduce today's model selection:\n\n- the typed `when` operators (scalar equality, membership, inclusive bounds, `not`, `exists`, AND, `any`, `all`, `not`, nesting limit) and the missing-leaf semantics;\n- the resolution order for an upgraded planner and for every other start;\n- the built-in policy (planner and implementer `default: null`, the WI-0294 routine/routine rule giving `haiku`, `upgrade` from the legacy `planner.upgradeModel`);\n- the legacy `planner.model` and `planner.upgradeModel` behaviour, with the diagnostic that names the replacement paths.\n\nThe evaluator is a pure function of the context and the policy. Dispatch does not call it yet (request E).\n\n## Why\n\nKeeping the evaluator and the built-in policy separate from dispatch lets the golden comparison with today's output be tested on its own.\n\n## Design\n\n_The design is in request A; see the reference in the dependency note above._\n\nThis request depends on request A (policy contract and resolver), `WI-0332`, and request B (stage context and counts). The shared design (policy file, `when` operators, resolution order, the function, context, decision evidence, lifecycle and compatibility) is in `.docs/work-items/WI-0332/work-item-request.md` on master, section \"Design\". Read it before planning; it is not repeated here. This request changes only what is listed below.\n\n## Requirements in this request\n\n### REQ_003 typed-rule-evaluation\n\nEvaluate ordered first-match rules against actual typed context paths without implicit aliases. Policy-selectable leaves are score.scores.<key>.level; planning.tier; planning.complexity.{planning,implementation,testing}; planning.{requirements,testCases,acceptanceCriteria,tasks,strategyRounds}.count; planning.upgraded; role, stage, round. Score keys match ^[a-z][A-Za-z0-9]*$. A scalar means strict typed equality, nonempty scalar list means membership, min/max inclusive finite numeric ranges, leaf {not: scalar} typed inequality, {exists: boolean} presence of a non-null leaf. A when mapping is AND across entries; any/all/not are reserved logical operators over nested when mappings (maximum four logical nesting levels, root level zero). Empty when is true. Missing/null leaves fail equality, membership, range and leaf not; exists:false succeeds; logical not negates the whole nested truth value. No coercion. A default applies when no rule matches.\n\n### REQ_006 upgrade-and-default-compatibility\n\nUse the existing upgrade predicate (planner-requested upgrade or existing failed-round threshold). For upgraded planner, if policy upgrade is present, select it before any rule; otherwise evaluate normal rules/default. The optional function is the final authority and may override an upgrade, including with null; this is explicit and auditable. Built-in policy preserves WI-0294 routine complexity plus routine effort => haiku for applicable roles and otherwise delegates to the existing definition where dispatch formerly omitted model. Built-in upgrade uses resolved legacy planner.upgradeModel and existing default. Preserve current planner.model behavior (reported unused in draft) rather than activating it silently. Custom policies supersede legacy model keys; document migration to roles.planner.default/upgrade and emit a deprecation/conflict diagnostic without changing selected policy. Config set/get/unset remains a separate feature; register modelPolicy with existing config validation and any already-existing editing surface.\n\n## Acceptance criteria\n\n- **REQ_003_AC_001.** The operator matrix demonstrates strict equality, membership, inclusive min/max and combined bounds, leaf negation, exists, AND, any/all/not, empty when, and four-level nesting; numeric zero is present and counts on bounds match; missing and null leaves fail ordinary predicates and match exists:false, with logical not negating nested truth.\n- **REQ_003_AC_002.** First matching rule wins, reversing two matching rules reverses the selected rule and model; no match uses default; explicit null delegates to the agent definition and remains an explained decision. Distinct score and planner complexity values select independently.\n- **REQ_006_AC_001.** Golden fixtures captured from pre-change dispatch cover planner/implementer stages, routine/routine, routine/moderate, high risk with routine/routine, missing score and upgrades. Effective model, agent definition, eligibility and legacy model omission/delegation remain equivalent; additive decision metadata and text explanations are permitted. Invalid-record behavior is tested separately as intentional fail-closed correction.\n- **REQ_006_AC_002.** Planner request and failed-round threshold independently trigger upgrade; present alias or null upgrade takes precedence over every rule; missing upgrade falls through to rules/default; below threshold does not trigger upgrade; implementer never uses planner upgrade. A valid function can override upgrade, and an undefined result preserves it.\n- **REQ_006_AC_003.** Without a policy file, legacy planner.upgradeModel retains historical behavior and planner.model retains historical behavior; with an explicit policy, legacy model settings cannot override it and migration diagnostics/documentation identify the replacement paths. Unsupported config editing commands are not introduced.\n\n## Test cases (proposals; the planner writes the concrete cases)\n\nThe strategy gave one case per acceptance criterion. Titles were generic; the planner must make each case concrete with its own fixture data and assertions. Inspection cases need a named checklist.\n\n- **TC-003-001** (unit, evidence unit): The operator matrix demonstrates strict equality, membership, inclusive min/max and combined bounds, leaf negation, exists, AND, any/all/not, empty when, and four-level nesting; numeric zero is present and counts on bounds match; missing and null leaves fail ordinary predicates and match exists:false, with logical not negating nested truth. Fixtures: FIX-003.\n- **TC-003-002** (unit, evidence unit): First matching rule wins, reversing two matching rules reverses the selected rule and model; no match uses default; explicit null delegates to the agent definition and remains an explained decision. Distinct score and planner complexity values select independently. Fixtures: FIX-003.\n- **TC-006-001** (integration, evidence integration): Golden fixtures captured from pre-change dispatch cover planner/implementer stages, routine/routine, routine/moderate, high risk with routine/routine, missing score and upgrades. Effective model, agent definition, eligibility and legacy model omission/delegation remain equivalent; additive decision metadata and text explanations are permitted. Invalid-record behavior is tested separately as intentional fail-closed correction. Fixtures: FIX-006.\n- **TC-006-002** (component, evidence component): Planner request and failed-round threshold independently trigger upgrade; present alias or null upgrade takes precedence over every rule; missing upgrade falls through to rules/default; below threshold does not trigger upgrade; implementer never uses planner upgrade. A valid function can override upgrade, and an undefined result preserves it. Fixtures: FIX-006.\n- **TC-006-003** (component, evidence component): Without a policy file, legacy planner.upgradeModel retains historical behavior and planner.model retains historical behavior; with an explicit policy, legacy model settings cannot override it and migration diagnostics/documentation identify the replacement paths. Unsupported config editing commands are not introduced. Fixtures: FIX-006.\n\n## Fixtures\n\n\n\nEvery test uses temporary repositories and sdlc homes, deterministic records and fake launch and provider boundaries. No test runs a real agent, uses provider credentials, or reads the owner's configuration.\n\n## Out of scope\n\n- Do not implement or claim a sandbox for arbitrary malicious extension code.\n- Do not change other agent model selection or agent definition selection.\n- No extends, per-item policy overrides, queue-wide analysis, cost/token budgets, or policy editing UI/commands that do not already exist.\n- Do not run real agents or providers as part of testing or access owner configuration.\n\n- Calling a function (request D) or changing dispatch output (request E).\n- Making `planner.model` effective. It stays reported as unused unless a policy sets it.\n\n## How we know it is done\n\n- Every acceptance criterion above holds, and each listed test case has a passing test or a documented inspection.\n- The gates pass: `yarn typecheck`, `yarn build`, `yarn test`, `yarn test:integration`.\n- Every public schema this request adds or changes validates its fixtures.\n- Any documentation of behaviour this request changes (SKILL.md, README, schemas' descriptions) is corrected in the same change.\n- Golden fixtures captured from the current build (planner and implementer; routine/routine, routine/moderate, high risk with routine/routine, missing score, upgrades) match the built-in policy's decisions, except the intentional fail-closed correction for invalid records.\n",
+    "sha256": "02b9cd10ca6b8a1509bf3c87f6aa14728408ee5cf5ef6bf8eb1a3ebc6bd82947"
+  },
+  "dependsOn": [
+    "WI-0332",
+    "WI-0333"
+  ],
+  "scope": [
+    {
+      "name": "rule-evaluator",
+      "description": "In the new module src/core/model-policy-evaluator.ts, `evaluateModelPolicy`: the typed `when` operators, the missing-leaf semantics, first match, the role's default, explicit `null` and the nesting limit.",
+      "reason": "Request, REQ_003 and \"What is wanted\", first bullet."
+    },
+    {
+      "name": "upgrade-order-and-function-result",
+      "description": "In the same module, the upgrade chosen before the rules for an upgraded planner, the implementer's exclusion, and `applyModelFunctionResult`, which applies a supplied function result last.",
+      "reason": "Request, REQ_006 and \"What is wanted\", second bullet."
+    },
+    {
+      "name": "built-in-equivalence",
+      "description": "In src/core/model-policy.ts, the built-in policy has no `upgrade` when `planner.upgradeModel` equals `planner.model`, so that its decisions equal today's dispatch.",
+      "reason": "Request, \"What is wanted\", third bullet: \"make the built-in policy reproduce today's model selection\"."
+    },
+    {
+      "name": "legacy-keys-and-diagnostic",
+      "description": "`modelPolicyDiagnostics` and the documented migration from `planner.model` and `planner.upgradeModel` to `roles.planner.default` and `roles.planner.upgrade`.",
+      "reason": "Request, \"What is wanted\", fourth bullet, and REQ_006."
+    },
+    {
+      "name": "documentation",
+      "description": "The model-policy passage of SKILL.md, section 7, gains the evaluation, the order, the built-in equivalence and the migration.",
+      "reason": "Request, \"How we know it is done\": \"Any documentation of behaviour this request changes (SKILL.md, README, schemas' descriptions) is corrected in the same change.\""
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in the new file tests/model-policy/WI-0334.test.ts, beside the WI-0332 and WI-0333 files.",
+      "reason": "Repository test policy: every work item adds its own test file."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "dispatch-unchanged",
+      "description": "Do not call the evaluator from the dispatch classification, the dispatch preview or any other runtime code, and do not change the dispatch-agents output or schema, the orchestrator library, the agent definitions, the context builder, the policy schema or the model any agent starts with (WI-0336).",
+      "reason": "Request: \"Dispatch does not call it yet (request E).\" Out of scope: \"changing dispatch output (request E)\", \"Do not change other agent model selection or agent definition selection.\"",
+      "forbiddenFileWrites": [
+        "src/core/work-item-dispatch-agents.ts",
+        "src/core/work-item-dispatch.ts",
+        ".claude/scripts/sdlc-dispatch-preview.mjs",
+        ".claude/scripts/sdlc-orchestrator-lib.mjs",
+        "schemas/sdlc-cli-work-item-dispatch-agents/",
+        "schemas/model-policy/",
+        "schemas/model-selection-context/",
+        "src/core/model-selection-context.ts",
+        ".claude/agents/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-function-loading",
+      "description": "Do not load, resolve, import or run a policy function or its module, start a worker, or implement `context.read`; `applyModelFunctionResult` takes a result that a caller supplies and has already validated (WI-0335). Claim no sandbox.",
+      "reason": "Out of scope: \"Calling a function (request D)\", \"Do not implement or claim a sandbox for arbitrary malicious extension code.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-editing-commands-or-overrides",
+      "description": "Add no command or option (`sdlc config set`, `get` or `unset` included), no `extends`, per-work-item policy override, queue-wide analysis or cost or token budget; do not make `planner.model` select a model.",
+      "reason": "Out of scope: \"No extends, per-item policy overrides, queue-wide analysis, cost/token budgets, or policy editing UI/commands that do not already exist\"; \"Making `planner.model` effective. It stays reported as unused unless a policy sets it.\"",
+      "forbiddenFileWrites": [
+        "src/cli/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data or orchestrator state, the user's HOME, configuration or sdlc home, or the network, and run no real agent or provider; they use temporary repositories and sdlc homes and in-memory contexts, item states and configurations.",
+      "reason": "Request, \"Fixtures\" and out of scope: \"Do not run real agents or providers as part of testing or access owner configuration.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0334_REQ_001",
+        "name": "typed-rule-evaluation",
+        "description": "`evaluateModelPolicy`, exported from the new module src/core/model-policy-evaluator.ts, is a pure and synchronous function of a validated policy (`ModelPolicy` of src/core/model-policy.ts, WI-0332) and a model-selection-context/v1 value (WI-0333): the same inputs give the same result and neither is changed, and it reads no file, clock, configuration or environment. For the context's `role` it takes that role's `rules` in order: the first rule whose `when` holds gives the model and the rule's name, and when no rule holds the role's `default` gives it; a `null` model is a decision (the agent definition decides), not an absence. A `when` is evaluated against the context's own paths, `score.scores.<key>.level`, `planning.tier`, `planning.complexity.{planning,implementation,testing}`, `planning.{requirements,testCases,acceptanceCriteria,tasks,strategyRounds}.count`, `planning.upgraded`, `role`, `stage` and `round`, with no alias between the score's `complexity` and the planner's: a scalar is strict typed equality, a non-empty list is membership, `min` and `max` are inclusive numeric bounds, `{not: scalar}` is typed inequality and `{exists: boolean}` tests for a non-null leaf; the entries of one `when` are ANDed; `any`, `all` and `not` combine nested `when` mappings, to four logical levels below the rule's `when`, and a deeper one gives a refusal, not a decision; an empty `when` holds; a missing or null leaf fails equality, membership, bounds and the leaf `not` and satisfies `exists: false`; nothing is coerced. Every result carries a non-empty `reason` that says which rule or default decided.",
+        "reason": "Request, REQ_003 typed-rule-evaluation, and \"What is wanted\", first bullet and last paragraph: \"Evaluate ordered first-match rules against actual typed context paths without implicit aliases ... A default applies when no rule matches.\" \"The evaluator is a pure function of the context and the policy.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0334_REQ_001_AC_001",
+            "description": "With hand-built contexts and policies: a scalar matches only the equal value of the same type (`round: 2` does not match a context round of \"2\", and `planning.upgraded: false` does not match a null leaf); a list matches a member and no other value; `min` and `max` are inclusive, alone and together, and a count of 0 is present, so `{max: 3}` matches it and `exists: true` holds; `{not: scalar}` matches a different present value and neither the same value nor a missing or null leaf; `exists: true` holds for a non-null leaf and `exists: false` for a missing or null one; the entries of one `when` are ANDed; `any`, `all` and `not` evaluate nested `when` mappings, a `not` over a predicate that fails for a missing leaf holds, an empty `when` holds, and four nested logical levels evaluate while a fifth gives a refusal that names the rule; a context without `score` or without `planning` makes every leaf under it missing."
+          },
+          {
+            "id": "WI-0334_REQ_001_AC_002",
+            "description": "The first matching rule decides: two rules that both hold select the first, and reversing their order selects the other rule and its model; when no rule holds the role's `default` decides, with its source reported as the default; a rule or default whose model is `null` gives a `null` model with a non-empty reason, and a `null` rule shadows later rules and the default; each role uses its own rules and default; and a rule on `score.scores.complexity.level` and a rule on `planning.complexity.planning` select independently when the score and the planner rate `complexity` differently."
+          },
+          {
+            "id": "WI-0334_REQ_001_AC_003",
+            "description": "Evaluating a deep-frozen policy and a deep-frozen context does not throw and leaves both deep-equal to copies taken before; ten repeated evaluations of the same inputs return deep-equal results, and a result serializes to JSON and parses back equal to itself."
+          }
+        ]
+      },
+      {
+        "id": "WI-0334_REQ_002",
+        "name": "upgrade-and-function-order",
+        "description": "The decision for one candidate start follows the existing upgrade predicate, which the context carries as `planning.upgraded` (the planner requested an upgrade, or the planner is revising after a `revise` round of at least `planner.upgradeAfterFailedRounds`). For a planner whose context says `planning.upgraded` is true, a present `roles.planner.upgrade` (an alias or `null`) is chosen first, before any rule and with the source `upgrade`; a missing `upgrade` falls through to the rules and the default. Without the upgrade condition the policy's `upgrade` is not used, and the implementer role never uses an upgrade. `applyModelFunctionResult(decision, result)`, in the same module, applies the result of the optional policy function as the final authority: `undefined` keeps the decision, and a `{model, reason}` that the function worker (WI-0335) has already validated replaces it, an upgrade included and also with `null`, with the source `function`, the function's reason and the replaced declarative decision kept beside it. Nothing here loads or runs a module, calls a function or validates its return (WI-0335).",
+        "reason": "Request, REQ_006 upgrade-and-default-compatibility: \"Use the existing upgrade predicate ... For upgraded planner, if policy upgrade is present, select it before any rule; otherwise evaluate normal rules/default. The optional function is the final authority and may override an upgrade, including with null; this is explicit and auditable.\" \"What is wanted\", second bullet. Out of scope: \"Calling a function (request D)\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0334_REQ_002_AC_001",
+            "description": "For a planner context with `planning.upgraded` true, an `upgrade` alias and an `upgrade` of `null` are each chosen before a rule that also holds (a `null` upgrade gives a `null` model with the source `upgrade`), and a missing `upgrade` falls through to the first matching rule and then to the default; with `planning.upgraded` false or null, or `planning` null, `upgrade` is not used; an implementer context whose `planning.upgraded` is true never uses the planner's `upgrade`. In temporary repositories, with contexts built by `buildModelSelectionContext`, a planner request (the item state's `planning.upgraded`) and a `plan-revise` start after a `revise` round at the failed-round threshold each give the upgrade independently of the other, and a `plan-revise` start one round below the threshold, and an implementer start, do not."
+          },
+          {
+            "id": "WI-0334_REQ_002_AC_002",
+            "description": "A function result of `undefined` leaves a decision of each source (`upgrade`, `rule`, `default`) unchanged; a `{model, reason}` with an alias replaces it, and with `null` replaces it with a `null` model, over an `upgrade` decision as over the others, giving the source `function` and the function's reason and keeping the replaced decision under `declarative`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0334_REQ_003",
+        "name": "built-in-policy-equivalence",
+        "description": "The built-in policy of `builtInModelPolicy` in src/core/model-policy.ts, evaluated for the context built for a planner or implementer start, gives the model that the dispatch classification gives that start entry today: `haiku` exactly when a score record that validates rates `complexity` and `levelOfEffort` both `routine` (`risk`, custom keys and the planner's own `complexity` are not read), otherwise `null`, so that no model is started; and for an upgraded planner, when `planner.upgradeModel` differs from `planner.model`, the upgrade model before the routine rule. When `planner.upgradeModel` equals `planner.model` dispatch has no upgrade, so the built-in policy has no `upgrade` and the routine rule applies, and `planner.model` is never selected as a model; the equality is claimed for the rows of the first criterion. A score record that does not validate gives no context (WI-0333) and so no decision: the fail-closed correction of the request, which no equivalence with today's dispatch is claimed for.",
+        "reason": "Request, REQ_006: \"Built-in policy preserves WI-0294 routine complexity plus routine effort => haiku for applicable roles and otherwise delegates to the existing definition where dispatch formerly omitted model. Built-in upgrade uses resolved legacy planner.upgradeModel and existing default. Preserve current planner.model behavior (reported unused in draft) rather than activating it silently.\" \"What is wanted\", third bullet. Acceptance REQ_006_AC_001 includes the separately tested invalid-record correction.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0334_REQ_003_AC_001",
+            "description": "In temporary repositories, for planner starts (`plan`, `plan-revise`) and implementer starts (`implement`, `rework`, `resume`) with `routine` complexity and `routine` level of effort, with `routine` and `moderate`, with `high` risk and `routine` complexity and level of effort, with no score record, and for planner starts with an upgrade (a planner request; the failed-round threshold), one round below the threshold, and with `planner.upgradeModel` equal to `planner.model`, the evaluation of `resolveModelPolicy`'s built-in policy over the built context gives, for every row, a model that equals the model of the start entry the unchanged `sdlc work-item dispatch agents` gives (`haiku`, the upgrade model, or no model when the evaluation gives `null`), and the committed literal expected for the row."
+          },
+          {
+            "id": "WI-0334_REQ_003_AC_002",
+            "description": "For a planning branch whose score record rates `routine` complexity and level of effort but does not validate against work-item-score/v1, the context builder gives a refusal and no context, so the evaluator has no input and gives no decision; this fail-closed result is asserted apart from the equivalence rows, and the model today's dispatch gives for that record is not claimed to be equivalent."
+          }
+        ]
+      },
+      {
+        "id": "WI-0334_REQ_004",
+        "name": "legacy-model-keys",
+        "description": "Without a policy file the built-in policy applies, and the legacy `planner.upgradeModel` and `planner.model` keep their historical behavior through it: `planner.upgradeModel` is the upgrade model of an upgraded planner unless it equals `planner.model`, and `planner.model` is only compared with it and never selects a model. With a selected policy from any other source, the decision does not depend on `planner.model` or `planner.upgradeModel`, and `modelPolicyDiagnostics(source, configuration)`, in src/core/model-policy-evaluator.ts, returns a deprecation diagnostic that names those keys and their replacement paths `roles.planner.default` and `roles.planner.upgrade`, changes no decision and does not change the selected policy; for the built-in policy it returns none. SKILL.md documents the evaluation, the built-in policy's equivalence and this migration; no configuration editing command is added.",
+        "reason": "Request, \"What is wanted\", fourth bullet, and REQ_006: \"Custom policies supersede legacy model keys; document migration to roles.planner.default/upgrade and emit a deprecation/conflict diagnostic without changing selected policy. Config set/get/unset remains a separate feature; register modelPolicy with existing config validation and any already-existing editing surface.\" Registering `modelPolicy` was done by WI-0332.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0334_REQ_004_AC_001",
+            "description": "In a temporary repository and sdlc home: with no policy file, a configured `planner.upgradeModel` of `fable` gives an upgraded planner the model `fable`, `planner.upgradeModel` equal to `planner.model` gives it no upgrade, and `planner.model` is never returned as a model whatever its value (`sonnet`, `haiku`, `opus`), its only effect being to remove the upgrade when it equals `planner.upgradeModel`; with a committed `.sdlc/model-policy.md` selected, changing `planner.model` and `planner.upgradeModel` in the configuration changes no decision and not the selection, and `modelPolicyDiagnostics` returns a diagnostic that names `planner.model`, `planner.upgradeModel`, `roles.planner.default` and `roles.planner.upgrade`, while for the built-in policy it returns none."
+          },
+          {
+            "id": "WI-0334_REQ_004_AC_002",
+            "description": "SKILL.md, in its model-policy passage, documents the evaluation (the leaves and operators with the missing-leaf rule, first match, default and explicit `null`), the upgrade order and the function's final authority, the built-in policy and its equivalence with today's selection including the missing `upgrade` when `planner.upgradeModel` equals `planner.model`, the legacy keys and the migration to `roles.planner.default` and `roles.planner.upgrade` with the diagnostic, that `planner.model` stays unused, and that no dispatch consults the evaluator yet and no configuration editing command exists."
+          }
+        ]
+      },
+      {
+        "id": "WI-0334_REQ_005",
+        "name": "evaluator-only",
+        "description": "Nothing in dispatch changes: no runtime code calls the evaluator, the dispatch classification and preview, the dispatch-agents response schema, the orchestrator library, the agent definitions, the context builder and the policy schema stay as they are, no command or option is added, `src/core/model-policy.ts` changes only the built-in policy's `upgrade` (and what passes it), and the quality gates pass.",
+        "reason": "Request, \"What is wanted\": \"The evaluator is a pure function of the context and the policy. Dispatch does not call it yet (request E).\" Out of scope: \"Calling a function (request D) or changing dispatch output (request E)\", \"Making `planner.model` effective\", \"policy editing UI/commands that do not already exist\". \"How we know it is done\": the gates pass. This is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0334_REQ_005_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists no path of src/core/work-item-dispatch-agents.ts, src/core/work-item-dispatch.ts, .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs, schemas/sdlc-cli-work-item-dispatch-agents/, schemas/model-policy/, schemas/model-selection-context/, src/core/model-selection-context.ts, src/cli/ or .claude/agents/; no file outside tests/ imports src/core/model-policy-evaluator.ts; `node ./bin/cli.js config --help` lists no command other than the ones it lists on master; `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 and `node ./bin/cli.js work-item validate --work-item WI-0334 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0334/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Adds an internal evaluator module and corrects the built-in policy so that it equals today's selection; no command, option, published schema, dispatch output or record changes, and nothing calls the evaluator yet.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
