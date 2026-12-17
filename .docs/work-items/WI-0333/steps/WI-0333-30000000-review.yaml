@@ -1,0 +1,108 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0333
+taskUid: WI-0333-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0333-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the model-selection stage context, its counts and its schema
+objective: Independently review the WI-0333 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0333/work-item.json
+  - .docs/work-items/WI-0333/steps/WI-0333-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0333/steps/WI-0333-20000000-implementation.yaml
+  - src/core/work-item-dispatch-agents.ts
+  - schemas/sdlc-task-test-strategy/v1/sdlc-task-test-strategy.schema.json
+  informational:
+  - .docs/work-items/WI-0332/work-item.json
+  - .claude/scripts/sdlc-orchestrator-state.mjs
+  - tests/support/claude-entry-dispatch.ts
+dependsOn:
+- WI-0333-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0333/steps/WI-0333-30000000-review.yaml
+  commitSubject: 'WI-0333: review(model-policy): inspect the stage context and its counts'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0333
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the schema, the builder, its counts and refusals, the new test file, and traceability, and confirm that nothing in dispatch changes.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0333-20000000
+      result:
+        ref: WI-0333-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: '`buildModelSelectionContext` reads every record with Git object reads at one source commit per stage (planning branch, or the primary branch while it does not exist, for planner stages; the primary branch for implementer stages; or the pinned commit), never the working tree or the index; keeps the full score record apart from the planner''s complexity; gives null for missing records and values and keeps zeros and false; refuses malformed or ambiguous records with a stable diagnostic and no context; and returns plain JSON that validates against the closed schema with only the documented configuration projection.'
+      purpose: Verify WI-0333_REQ_001.
+      required: true
+      evidenceRefs:
+      - WI-0333-20000000#result/implementation
+    - id: CRIT-002
+      statement: The requirement, acceptance-criterion, test-case, task and round counts are exact, carry `{paths, schema, commit}`, are null while their record is missing or unfinished, select the one non-superseded finished strategy and refuse ambiguity and duplicates; tier, declined rounds and upgrade state follow `classifyPlanning`'s determination for planner starts and are null for implementer starts.
+      purpose: Verify WI-0333_REQ_002.
+      required: true
+      evidenceRefs:
+      - WI-0333-20000000#result/implementation
+    - id: CRIT-003
+      statement: No dispatch, orchestrator-library, agent or record-schema file and no existing test changes; nothing outside tests/ imports the builder; the diff stays within ownedPaths and the work item's records; each executable WI-0333 case has exactly one marker; the tests use only temporary repositories, a temporary HOME and sdlc home and in-memory item states and configurations; and the gates pass.
+      purpose: Verify WI-0333_REQ_003, the non-goals, tests, and traceability.
+      required: true
+      evidenceRefs:
+      - WI-0333-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0333-20000000#result/implementation
+      purpose: Inspect the production, schema and test changes.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0333/steps/WI-0333-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null

@@ -1,0 +1,184 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0333",
+  "status": "planned",
+  "title": "Model policy: stage context and canonical planning counts",
+  "type": "feature",
+  "priority": "medium",
+  "authoredBy": "personalpt owner (via Claude Code)",
+  "fromRepository": "personalpt",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Add the stage context of the model policy, the second of five model-policy requests (WI-0332 to WI-0336): a builder in the new module src/core/model-selection-context.ts that builds a model-selection-context/v1 value for one planner or implementer start from records read with Git object reads at one pinned source commit (the planning branch for `plan` and `plan-revise`, the primary branch for `implement`, `rework` and `resume`), with the work item and its request, the validated score record or null, the planning object with the canonical requirement, acceptance-criterion, test-case, task and strategy-round counts (each with its source paths, schema version and commit, null when its record is missing or not yet defined), the planner tier, declined rounds and upgrade state, the branch names, the source and trusted-policy commits and a closed non-secret configuration projection; and the closed schema schemas/model-selection-context/v1/model-selection-context.schema.json. A malformed or ambiguous record gives a refusal with a stable diagnostic instead of a context. No rule is evaluated (WI-0334), no function runs and `context.read` is not provided (WI-0335), and dispatch does not call the builder (WI-0336).",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0333-model-selection-context",
+      "created": false,
+      "rationale": "Isolates the context builder, its schema and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## What is wanted\n\nBuild the versioned stage context `model-selection-context/v1` from pinned, authoritative records, and compute the canonical counts the policy rules can select on:\n\n- the context fields (role, stage, round, work item metadata and request, the validated score record or null, the planning object or null, branch names, pinned source and policy commits, the non-secret configuration projection);\n- requirement, acceptance-criteria, test-case, task, strategy-round and declined-round counts, each with its source path, schema version and commit;\n- the rule that a missing or unfinished record gives `null`, never `0`.\n\nThe context is built and tested here; no rule is evaluated and dispatch output does not change.\n\n## Why\n\nThe rules of request C and the explanation of request E need these values, derived one way and pinned to a commit.\n\n## Design\n\n_The design is in request A; see the reference in the dependency note above._\n\nThis request depends on request A (policy contract and resolver), `WI-0332`. The shared design (policy file, `when` operators, resolution order, the function, context, decision evidence, lifecycle and compatibility) is in `.docs/work-items/WI-0332/work-item-request.md` on master, section \"Design\". Read it before planning; it is not repeated here. This request changes only what is listed below.\n\n## Requirements in this request\n\n### REQ_004 stage-context\n\nBuild a versioned model-selection-context/v1 from pinned authoritative SDLC records, not mutable working-tree state. Provide role, stage (plan, plan-revise, implement, rework, resume), nonnegative round, workItem metadata and request, full validated score record or null, planning object or null, primaryBranch/planningBranch and pinned source and trusted-policy commit identities, selected nonsecret configuration projection (model aliases and upgrade settings), and the mediated read capability. Score retains scoredBy, scoredAt and scores.<key>.{level,rationale}; planning retains tier, complexity, counts and source identifiers, strategyRounds.count/declinedRounds, upgraded. Each role/stage reads the planning ref for planner starts and the primary ref for implementer starts, including merged planning records. Missing stage fields are null (dynamic absent score keys resolve as missing); missing records are not inferred as routine. Validate records using their registered schema versions; distinguish absent from malformed/ambiguous.\n\n### REQ_005 canonical-counts\n\nCalculate requirements.count from work-item.json requirements.items, acceptanceCriteria.count from the sum of each requirement acceptanceCriteria array length, testCases.count from the authoritative selected test-strategy result.testCases (including required and recommended cases), and tasks.count from canonical task envelopes for this item. Resolve the current authoritative strategy through existing task routing/lifecycle at the pinned ref; do not count superseded or historical strategies again. Count strategy rounds and declined round IDs from authoritative orchestration round records; use the existing planner tier/upgrade determination. Validate unique IDs and record source path(s), schema version and commit for each count. A missing authoritative record or not-yet-defined strategy yields null, not zero; a valid empty collection yields zero only where schema permits it. Do not add duplicate count fields to work-item records.\n\n## Acceptance criteria\n\n- **REQ_004_AC_001.** For plan and plan-revise, score/work-item/planning artifacts are taken from the pinned planning commit; for implement, rework and resume, from the pinned primary commit. Conflicting files on other refs or in the worktree cannot change the context; refs and commits reported identify the actual source.\n- **REQ_004_AC_002.** The context retains full validated score metadata and custom keys separately from planner complexity. Absent records or optional leaves are null/missing, not routine or zero; schema-invalid, malformed or ambiguous authoritative records produce a stable stage diagnostic and no start. A legitimate zero count and false upgrade state remain present.\n- **REQ_004_AC_003.** The function-visible context has the declared version, work-item metadata/request, score and planning metadata, stage identity and only the documented nonsecret resolved configuration projection. No credentials, arbitrary configuration or mutable host handles are supplied.\n- **REQ_005_AC_001.** Requirements and acceptance-criteria counts equal array length and the sum of nested criteria respectively, including unequal criteria per requirement. Duplicate IDs or malformed arrays are invalid rather than counted; source paths, schema and commit identify the canonical work-item record.\n- **REQ_005_AC_002.** Test-case count uses all entries in the selected authoritative strategy result (required plus recommended) and excludes superseded strategies; an absent or unfinished strategy yields null; an ambiguous selection or invalid result fails the stage rather than choosing arbitrarily. A small-plan rule with routine planning, at most 3 requirements and 8 tests selects haiku at the boundary and not with 4 requirements or 9 tests.\n- **REQ_005_AC_003.** Task count, tier, round count, declined round IDs and upgraded state come from the canonical task and orchestration records, without counting unrelated items or duplicate/historical records. Missing optional metrics are null and unavailable upgrade evidence cannot be treated as a successful upgrade trigger.\n\n## Test cases (proposals; the planner writes the concrete cases)\n\nThe strategy gave one case per acceptance criterion. Titles were generic; the planner must make each case concrete with its own fixture data and assertions. Inspection cases need a named checklist.\n\n- **TC-004-001** (integration, evidence integration): For plan and plan-revise, score/work-item/planning artifacts are taken from the pinned planning commit; for implement, rework and resume, from the pinned primary commit. Conflicting files on other refs or in the worktree cannot change the context; refs and commits reported identify the actual source. Fixtures: FIX-004.\n- **TC-004-002** (component, evidence component): The context retains full validated score metadata and custom keys separately from planner complexity. Absent records or optional leaves are null/missing, not routine or zero; schema-invalid, malformed or ambiguous authoritative records produce a stable stage diagnostic and no start. A legitimate zero count and false upgrade state remain present. Fixtures: FIX-004.\n- **TC-004-003** (unit, evidence unit): The function-visible context has the declared version, work-item metadata/request, score and planning metadata, stage identity and only the documented nonsecret resolved configuration projection. No credentials, arbitrary configuration or mutable host handles are supplied. Fixtures: FIX-004.\n- **TC-005-001** (unit, evidence unit): Requirements and acceptance-criteria counts equal array length and the sum of nested criteria respectively, including unequal criteria per requirement. Duplicate IDs or malformed arrays are invalid rather than counted; source paths, schema and commit identify the canonical work-item record. Fixtures: FIX-005.\n- **TC-005-002** (component, evidence component): Test-case count uses all entries in the selected authoritative strategy result (required plus recommended) and excludes superseded strategies; an absent or unfinished strategy yields null; an ambiguous selection or invalid result fails the stage rather than choosing arbitrarily. A small-plan rule with routine planning, at most 3 requirements and 8 tests selects haiku at the boundary and not with 4 requirements or 9 tests. Fixtures: FIX-005.\n- **TC-005-003** (integration, evidence integration): Task count, tier, round count, declined round IDs and upgraded state come from the canonical task and orchestration records, without counting unrelated items or duplicate/historical records. Missing optional metrics are null and unavailable upgrade evidence cannot be treated as a successful upgrade trigger. Fixtures: FIX-005.\n\n## Fixtures\n\n\n\nEvery test uses temporary repositories and sdlc homes, deterministic records and fake launch and provider boundaries. No test runs a real agent, uses provider credentials, or reads the owner's configuration.\n\n## Out of scope\n\n- Do not implement or claim a sandbox for arbitrary malicious extension code.\n- Do not change other agent model selection or agent definition selection.\n- No extends, per-item policy overrides, queue-wide analysis, cost/token budgets, or policy editing UI/commands that do not already exist.\n- Do not run real agents or providers as part of testing or access owner configuration.\n\n- Evaluating `when` rules and the upgrade predicate (request C).\n- Running a function or reading repository files through `context.read` (request D).\n- Changing `dispatch agents` output (request E).\n\n## How we know it is done\n\n- Every acceptance criterion above holds, and each listed test case has a passing test or a documented inspection.\n- The gates pass: `yarn typecheck`, `yarn build`, `yarn test`, `yarn test:integration`.\n- Every public schema this request adds or changes validates its fixtures.\n- Any documentation of behaviour this request changes (SKILL.md, README, schemas' descriptions) is corrected in the same change.\n- Each count in the context has a source path, schema version and commit in the output of the test fixtures.\n",
+    "sha256": "1600cbe94e453b52e9de03acd095b53370c27b733ec5fd4359fab8399398f786"
+  },
+  "dependsOn": [
+    "WI-0332"
+  ],
+  "scope": [
+    {
+      "name": "context-builder",
+      "description": "In the new module src/core/model-selection-context.ts, the builder of the stage context: the pinned source commit per stage, the work item and its request, the score record, the planning object, the branch names, the source and policy commits, the configuration projection, and the refusal with a stable diagnostic.",
+      "reason": "Request, REQ_004 and \"What is wanted\", first and third bullets."
+    },
+    {
+      "name": "canonical-counts",
+      "description": "In the same module, the requirement, acceptance-criterion, test-case, task and strategy-round counts with their provenance, the selection of the current test strategy, the declined rounds, the tier and the upgrade state.",
+      "reason": "Request, REQ_005 and \"What is wanted\", second and third bullets."
+    },
+    {
+      "name": "context-schema",
+      "description": "The closed schema schemas/model-selection-context/v1/model-selection-context.schema.json (https://schemas.handschuh.dev/sdlc/model-selection-context/v1) with descriptions and examples.",
+      "reason": "Request, \"Build the versioned stage context `model-selection-context/v1`\" and \"How we know it is done\": every public schema this request adds validates its fixtures."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in the new file tests/model-policy/WI-0333.test.ts, beside the WI-0332 file, built on temporary Git repositories.",
+      "reason": "Repository test policy: every work item adds its own test file."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "dispatch-unchanged",
+      "description": "Do not call the builder from the dispatch classification, the dispatch preview or any other runtime code, and do not change the dispatch-agents output or schema, the orchestrator library, the agent definitions or the model any agent starts with (WI-0336).",
+      "reason": "Request: \"The context is built and tested here; no rule is evaluated and dispatch output does not change.\" Out of scope: \"Changing `dispatch agents` output (request E)\", \"Do not change other agent model selection or agent definition selection.\"",
+      "forbiddenFileWrites": [
+        "src/core/work-item-dispatch-agents.ts",
+        "src/core/work-item-dispatch.ts",
+        ".claude/scripts/sdlc-dispatch-preview.mjs",
+        ".claude/scripts/sdlc-orchestrator-lib.mjs",
+        "schemas/sdlc-cli-work-item-dispatch-agents/",
+        ".claude/agents/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-evaluation-function-or-read",
+      "description": "Do not evaluate `when` rules or the upgrade-before-rules order, do not load or run a policy function, and do not implement `context.read`; the context is data only (WI-0334, WI-0335).",
+      "reason": "Out of scope: \"Evaluating `when` rules and the upgrade predicate (request C)\", \"Running a function or reading repository files through `context.read` (request D).\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-count-fields-in-records",
+      "description": "Add no count field to work-item, task or score records, and do not change their schemas.",
+      "reason": "Request, REQ_005: \"Do not add duplicate count fields to work-item records.\"",
+      "forbiddenFileWrites": [
+        "schemas/work-item/",
+        "schemas/sdlc-task-envelope/",
+        "schemas/sdlc-task-test-strategy/",
+        "schemas/work-item-score/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-extends-overrides-or-editing",
+      "description": "Add no `extends`, per-work-item policy override, queue-wide analysis, cost or token budget, or policy editing command, and claim no sandbox for extension code.",
+      "reason": "Out of scope: \"No extends, per-item policy overrides, queue-wide analysis, cost/token budgets, or policy editing UI/commands that do not already exist\", \"Do not implement or claim a sandbox for arbitrary malicious extension code.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data or orchestrator state, the user's HOME, configuration or sdlc home, or the network, and run no real agent or provider; they use temporary repositories and in-memory item states and configurations.",
+      "reason": "Request, \"Fixtures\" and out of scope: \"Do not run real agents or providers as part of testing or access owner configuration.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0333_REQ_001",
+        "name": "stage-context",
+        "description": "A builder, `buildModelSelectionContext` exported from the new module src/core/model-selection-context.ts, builds the stage context model-selection-context/v1 (https://schemas.handschuh.dev/sdlc/model-selection-context/v1) for one planner or implementer start, from the work item ID, the stage (`plan`, `plan-revise`, `implement`, `rework` or `resume`), the round, the orchestrator item state of the work item, the resolved orchestrator configuration and the trusted-policy commit that the `resolveModelPolicy` result of WI-0332 names (null when it names none). It reads records only with Git object reads at one pinned source commit, never from a working tree or the index: for `plan` and `plan-revise` the tip of `<ID>-planning`, or of the primary branch while that branch does not exist; for `implement`, `rework` and `resume` the tip of the primary branch (`master`, otherwise `main`); or the commit the caller pins. The context is a JSON value with `schema`, `role`, `stage`, `round`, `workItem` (`id`, `title`, `status`, `priority`, `request`), `score` (the validated score record, or null), `planning` (REQ_002, or null), `branches` (`primary`, `planning`), `source` (`ref`, `commit`), `policyCommit` and `configuration` (`modelAliases`, and `planner` with `model`, `upgradeModel` and `upgradeAfterFailedRounds`). A record is validated against the schema version it names; a missing record or value is null, never `routine` or 0, and a malformed or ambiguous record gives a refusal with a stable diagnostic and no context. No rule is evaluated (WI-0334), the read capability `context.read` is not part of the context (WI-0335), and nothing in dispatch calls the builder (WI-0336).",
+        "reason": "Request, REQ_004: \"Build a versioned model-selection-context/v1 from pinned authoritative SDLC records, not mutable working-tree state. Provide role, stage (plan, plan-revise, implement, rework, resume), nonnegative round, workItem metadata and request, full validated score record or null, planning object or null, primaryBranch/planningBranch and pinned source and trusted-policy commit identities, selected nonsecret configuration projection (model aliases and upgrade settings), and the mediated read capability. ... Each role/stage reads the planning ref for planner starts and the primary ref for implementer starts, including merged planning records. Missing stage fields are null (dynamic absent score keys resolve as missing); missing records are not inferred as routine. Validate records using their registered schema versions; distinguish absent from malformed/ambiguous.\" \"What is wanted\": \"Build the versioned stage context `model-selection-context/v1` from pinned, authoritative records\". The read capability is left out: out of scope, \"Running a function or reading repository files through `context.read` (request D)\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0333_REQ_001_AC_001",
+            "description": "In a temporary repository: for `plan` and `plan-revise` the work-item, request, score, task and round values of the context come from the tip of `<ID>-planning`, and `source` names `refs/heads/<ID>-planning` and the commit `git rev-parse` gives for it; for `plan` while that branch does not exist they come from the primary branch, and `source` names it; for `implement`, `rework` and `resume` they come from the tip of the primary branch, and `source` names `refs/heads/<primary>` and its commit. A different score record, work-item.json, task record or round record on the other of the two branches, on the work item's context branch, in the index or in the working tree does not change the context, and with a source commit pinned by the caller a commit added to the branch afterwards does not change it. `policyCommit` is the commit the `resolveModelPolicy` result names for a policy committed on the primary branch, and null for the built-in policy."
+          },
+          {
+            "id": "WI-0333_REQ_001_AC_002",
+            "description": "The context's `score` is the committed score record with `schema`, `workItemId`, `scoredBy`, `scoredAt` and every key of `scores`, custom keys included, each with its `level` and `rationale`; it is kept apart from `planning.complexity`, which holds `complexity.planning`, `implementation` and `testing` of work-item.json (each null when absent), so a score `complexity` of `high` and a planner `complexity.planning` of `routine` both appear unchanged. A missing score record gives `score` null, a custom key the record does not hold is absent from `score.scores`, and no missing value is replaced by `routine` or 0, while a task count of 0 (no task records) and an `upgraded` of false are present as 0 and false. A score record that is not JSON, does not validate against work-item-score/v1 or names another work item, a work-item.json that does not validate against the work-item schema it names, and a request that breaks the request document rule each give a refusal: no context, and a diagnostic with a stable `code`, the stage, the work item, the record path and the source commit, identical when the build is repeated."
+          },
+          {
+            "id": "WI-0333_REQ_001_AC_003",
+            "description": "Every context the builder returns validates against schemas/model-selection-context/v1/model-selection-context.schema.json, which is closed at every level, requires `schema` to be https://schemas.handschuh.dev/sdlc/model-selection-context/v1, and whose examples validate in the schema gate. `role` is `planner` for `plan` and `plan-revise` and `implementer` for `implement`, `rework` and `resume`, and `round` is the non-negative integer given; another stage, and a negative or non-integer round, are refused. `configuration` holds exactly `modelAliases` (`sonnet`, `opus`, `haiku`, `fable`) and `planner` with `model`, `upgradeModel` and `upgradeAfterFailedRounds` of the resolved configuration; no other configuration value (such as gates, the commit trailer, caps, paths or registries), no environment variable, no repository root or sdlc home path, and no function, class instance or other host handle is in the context, which serializes to JSON and parses back equal to itself."
+          }
+        ]
+      },
+      {
+        "id": "WI-0333_REQ_002",
+        "name": "canonical-counts",
+        "description": "The context's `planning` object holds `tier`, `complexity`, `requirements`, `acceptanceCriteria`, `testCases`, `tasks`, `strategyRounds` (with `declinedRounds`) and `upgraded`. Each count is `{ count, source }`, `source` naming the record paths, the schema version and the source commit it was counted from, and `count` is null when its record is missing or not yet defined. `requirements.count` is the length of work-item.json's `requirements.items` and `acceptanceCriteria.count` the sum of the lengths of their `acceptanceCriteria`; `testCases.count` is the number of entries of `result.testCases` of the one current test-strategy task; `tasks.count` is the number of this work item's task records; `strategyRounds.count` is the number of its strategy-review round records; `tier`, `declinedRounds` and `upgraded` come from the orchestrator item state and the round records as the dispatch classification determines them for a planner start. `planning` is an object for every planner start, and for an implementer start whose source commit holds the work item's work-item.json; otherwise it is null. Identifiers are checked for uniqueness, and no count is written into a work-item, task or score record.",
+        "reason": "Request, REQ_005: \"Calculate requirements.count from work-item.json requirements.items, acceptanceCriteria.count from the sum of each requirement acceptanceCriteria array length, testCases.count from the authoritative selected test-strategy result.testCases (including required and recommended cases), and tasks.count from canonical task envelopes for this item. Resolve the current authoritative strategy through existing task routing/lifecycle at the pinned ref; do not count superseded or historical strategies again. Count strategy rounds and declined round IDs from authoritative orchestration round records; use the existing planner tier/upgrade determination. Validate unique IDs and record source path(s), schema version and commit for each count. A missing authoritative record or not-yet-defined strategy yields null, not zero; a valid empty collection yields zero only where schema permits it. Do not add duplicate count fields to work-item records.\" REQ_004: \"planning retains tier, complexity, counts and source identifiers, strategyRounds.count/declinedRounds, upgraded.\" \"What is wanted\": \"the rule that a missing or unfinished record gives `null`, never `0`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0333_REQ_002_AC_001",
+            "description": "For a work-item.json with three requirements holding 1, 4 and 2 acceptance criteria, `requirements.count` is 3 and `acceptanceCriteria.count` is 7, each with `source.paths` [`.docs/work-items/<ID>/work-item.json`], `source.schema` the record's `schema` URI and `source.commit` the source commit. A requirement ID or an acceptance-criterion ID that occurs twice, and a `requirements.items` or `acceptanceCriteria` that is not an array, give a refusal naming the record instead of a count. While the source commit holds no work-item.json (a `plan` start), both counts are null."
+          },
+          {
+            "id": "WI-0333_REQ_002_AC_002",
+            "description": "Among the work item's test-strategy task records at the source commit, a record whose status is `superseded` is never selected or counted. With exactly one other record, whose status is `defined`, `awaiting-review` or `complete` and whose `result.status` is `defined`, `testCases.count` is the number of all entries of its `result.testCases`, required and recommended, with `source.paths` its path, `source.schema` its `taskSchema` and `source.commit` the source commit. No such record, or one whose status is `planned`, `active`, `blocked` or `deferred` or whose `result.status` is not `defined`, gives `testCases.count` null. Two or more records that are not `superseded`, a selected record that does not validate against its `taskSchema`, and a test-case ID that occurs twice in it give a refusal. For a plan rated `routine` (work-item.json `complexity.planning` `routine`, and the item state's tier `routine` at a planner start), plans of 3 requirements and 8 test cases, of 4 and 8, and of 3 and 9 give `planning.complexity.planning` `routine` and exactly those counts at `plan-revise`, with `planning.tier` `routine`, and at `implement`, where `planning.tier` is null: the values a small-plan rule (`planning.complexity.planning: routine` or `planning.tier: routine`, `planning.requirements.count: {max: 3}`, `planning.testCases.count: {max: 8}`) reads, which the evaluator of WI-0334 applies."
+          },
+          {
+            "id": "WI-0333_REQ_002_AC_003",
+            "description": "`tasks.count` is the number of task records directly under the work item's `stepsPath` at the source commit, each valid against task-envelope/v1 and naming this work item, leaving out records whose status is `superseded`, with `source.paths` the counted records, `source.schema` the task-envelope/v1 URI and the source commit; task records of other work items are not counted, a `stepsPath` without task records gives 0, and a `taskUid` that occurs twice or a record naming another work item gives a refusal. `strategyRounds.count` is the number of `round-<n>.json` records under the work item's `strategy-review/` at the source commit (0 when there is none), with `source.schema` null because round records name no schema; a round number that occurs twice, a record that is not JSON, and a record whose `round` or `workItemId` disagrees with its file name or work item give a refusal. For a planner start, `tier` is the item state's `planning.tier` (null when it records none), `declinedRounds` holds the round of a `findings-declined` planning status recorded in the item state (empty otherwise), and `upgraded` is true when the item state records `planning.upgraded` true, or when the stage is `plan-revise`, the newest round record's verdict is `revise` and its round is at least `planner.upgradeAfterFailedRounds`, and false otherwise. For an implementer start, whose planning state is cleared when the plan lands, `tier`, `declinedRounds` and `upgraded` are null, also when the given item state still holds planning values."
+          }
+        ]
+      },
+      {
+        "id": "WI-0333_REQ_003",
+        "name": "dispatch-unchanged",
+        "description": "Nothing in dispatch changes: no runtime code calls the builder, the dispatch classification and preview, the dispatch-agents response schema, the orchestrator library, the agent definitions and the record schemas stay as they are, no existing test changes, and the quality gates pass.",
+        "reason": "Request, \"What is wanted\": \"The context is built and tested here; no rule is evaluated and dispatch output does not change.\" Out of scope: \"Changing `dispatch agents` output (request E)\". REQ_005: \"Do not add duplicate count fields to work-item records.\" \"How we know it is done\": \"The gates pass\". This is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0333_REQ_003_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists no path of src/core/work-item-dispatch-agents.ts, src/core/work-item-dispatch.ts, .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs, schemas/sdlc-cli-work-item-dispatch-agents/, .claude/agents/, schemas/work-item/, schemas/sdlc-task-envelope/, schemas/sdlc-task-test-strategy/ or schemas/work-item-score/, and no existing test file; no file outside tests/ imports src/core/model-selection-context.ts; `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 (`schema-validate --root schemas` over every `*.schema.json`, the new schema included) and `node ./bin/cli.js work-item validate --work-item WI-0333 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0333/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a published schema (model-selection-context/v1) and a context builder module; no command, option, dispatch output or record schema changes, and nothing calls the builder yet.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
