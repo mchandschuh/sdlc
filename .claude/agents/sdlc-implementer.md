@@ -216,6 +216,10 @@ branch onto the primary branch. Never merge the primary branch into the branch.
   `STATE load-run --work-item <ID> --agent sdlc-implementer --command "<command>"`, never straight to the
   command: it waits until no gate run of another work item executes, holds those runs back while it runs,
   and passes the command's output and exit code through unchanged.
+- Before you leave the implementation task `implemented`, run `sdlc work-item evidence-check --work-item <ID>`
+  and read each finding it reports (`open-finding-on-accepted-review`, `criterion-not-evaluated`,
+  `evidence-stale`, `trace-gap`) with its path and remediation. The command only reports: its exit status is
+  no condition for finishing a task.
 - One commit per task, using the task's governance commitSubject and its required body sections. Stage
   exact paths only.
 
