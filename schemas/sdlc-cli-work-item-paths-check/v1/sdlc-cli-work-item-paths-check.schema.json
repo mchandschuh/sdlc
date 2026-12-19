@@ -1,0 +1,403 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.handschuh.dev/sdlc/cli-work-item-paths-check/v1",
+  "title": "SDLC CLI Work-Item Paths-Check v1",
+  "description": "Closed JSON response envelope for the work-item paths-check command: every path of git diff --name-status <primary>...<context branch> (the two sides of a rename each) with the tasks that own it, the forbiddenFileWrites entries of the work item's non-goals that contain it, the scope approval commit that granted it, and whether it is a lifecycle file, and the findings: the paths that no task owns and the forbidden paths without a grant. Computed from committed Git objects; the command writes nothing.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "workItemId",
+    "primaryBranch",
+    "contextBranch",
+    "mergeBase",
+    "paths",
+    "findings",
+    "valid"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://schemas.handschuh.dev/sdlc/cli-work-item-paths-check/v1",
+      "description": "The versioned response contract used by the work-item paths-check command.",
+      "examples": [
+        "https://schemas.handschuh.dev/sdlc/cli-work-item-paths-check/v1"
+      ]
+    },
+    "workItemId": {
+      "type": "string",
+      "description": "The work-item identifier, as requested with --work-item.",
+      "pattern": "^[A-Z]{1,10}-[0-9]+$",
+      "examples": [
+        "WI-0321"
+      ]
+    },
+    "primaryBranch": {
+      "type": "string",
+      "description": "The primary branch the diff is taken against: master, otherwise main.",
+      "minLength": 1,
+      "examples": [
+        "master"
+      ]
+    },
+    "contextBranch": {
+      "type": "string",
+      "description": "The context.branch.name of the work item's work-item.json on the primary branch.",
+      "minLength": 1,
+      "examples": [
+        "WI-0321-paths-check"
+      ]
+    },
+    "mergeBase": {
+      "type": "string",
+      "description": "The merge base commit of the primary branch and the context branch, whose task records and work-item.json give the boundary.",
+      "pattern": "^[0-9a-f]{40,64}$",
+      "examples": [
+        "0123456789abcdef0123456789abcdef01234567"
+      ]
+    },
+    "paths": {
+      "type": "array",
+      "description": "Every path of the three-dot name-status diff in diff order, a renamed file as its old path (renamed-from) and its new path (renamed-to).",
+      "items": {
+        "$ref": "#/$defs/CheckedPath"
+      },
+      "examples": [
+        [
+          {
+            "path": ".claude/scripts/sdlc-dispatch-preview.mjs",
+            "change": "modified",
+            "owners": [
+              "WI-0321-20000000"
+            ],
+            "lifecycle": false,
+            "forbidden": [],
+            "granted": null
+          }
+        ]
+      ]
+    },
+    "findings": {
+      "type": "array",
+      "description": "One entry for each non-lifecycle path that no task owns, and one for each forbiddenFileWrites entry that holds a path no approval commit granted.",
+      "items": {
+        "$ref": "#/$defs/Finding"
+      },
+      "examples": [
+        [
+          {
+            "path": ".claude/hooks/guard.mjs",
+            "kind": "forbidden",
+            "tasks": [
+              "WI-0321-20000000"
+            ],
+            "nonGoal": "report-only",
+            "entry": ".claude/hooks/"
+          }
+        ]
+      ]
+    },
+    "valid": {
+      "type": "boolean",
+      "description": "True exactly when findings is empty; the command then exits 0.",
+      "examples": [
+        true
+      ]
+    }
+  },
+  "$defs": {
+    "CheckedPath": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One changed path with its ownership, forbidden entries, grant and lifecycle status.",
+      "required": [
+        "path",
+        "change",
+        "owners",
+        "lifecycle",
+        "forbidden",
+        "granted"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The repository-relative path as Git lists it.",
+          "minLength": 1,
+          "examples": [
+            ".claude/scripts/sdlc-dispatch-preview.mjs"
+          ]
+        },
+        "change": {
+          "type": "string",
+          "description": "How the branch changes the path: added, modified, deleted, type-changed, renamed-from (the old path of a rename) or renamed-to (the new path).",
+          "enum": [
+            "added",
+            "modified",
+            "deleted",
+            "type-changed",
+            "renamed-from",
+            "renamed-to"
+          ],
+          "examples": [
+            "modified"
+          ]
+        },
+        "owners": {
+          "type": "array",
+          "description": "The uids of the tasks of the work item that own the path: an ownedPaths entry of their record at the merge base covers it, or an entry that a scope approval commit added to their record covers it. Sorted.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "examples": [
+            [
+              "WI-0321-20000000"
+            ]
+          ]
+        },
+        "lifecycle": {
+          "type": "boolean",
+          "description": "True for the work item's work-item.json and the files under its steps directory, which give no finding.",
+          "examples": [
+            false
+          ]
+        },
+        "forbidden": {
+          "type": "array",
+          "description": "The forbiddenFileWrites entries of the work item's non-goals, as written, that contain the path.",
+          "items": {
+            "$ref": "#/$defs/ForbiddenHit"
+          },
+          "examples": [
+            [
+              {
+                "nonGoal": "report-only",
+                "entry": ".claude/hooks/"
+              }
+            ]
+          ]
+        },
+        "granted": {
+          "description": "The scope approval commit that granted the forbidden path (it added exactly this path to the ownedPaths of its task and its message names the path and the entries that hold it), or null.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/Grant"
+            }
+          ],
+          "examples": [
+            null,
+            {
+              "commit": "0123456789abcdef0123456789abcdef01234567",
+              "task": "WI-0321-20000000"
+            }
+          ]
+        }
+      },
+      "examples": [
+        {
+          "path": ".claude/hooks/guard.mjs",
+          "change": "modified",
+          "owners": [
+            "WI-0321-20000000"
+          ],
+          "lifecycle": false,
+          "forbidden": [
+            {
+              "nonGoal": "report-only",
+              "entry": ".claude/hooks/"
+            }
+          ],
+          "granted": {
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "task": "WI-0321-20000000"
+          }
+        }
+      ]
+    },
+    "ForbiddenHit": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A forbiddenFileWrites entry of a non-goal that contains a path.",
+      "required": [
+        "nonGoal",
+        "entry"
+      ],
+      "properties": {
+        "nonGoal": {
+          "type": "string",
+          "description": "The name of the non-goal.",
+          "examples": [
+            "report-only"
+          ]
+        },
+        "entry": {
+          "type": "string",
+          "description": "The forbiddenFileWrites entry as written in work-item.json.",
+          "minLength": 1,
+          "examples": [
+            ".claude/hooks/"
+          ]
+        }
+      },
+      "examples": [
+        {
+          "nonGoal": "report-only",
+          "entry": ".claude/hooks/"
+        }
+      ]
+    },
+    "Grant": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A scope approval commit that granted a forbidden path.",
+      "required": [
+        "commit",
+        "task"
+      ],
+      "properties": {
+        "commit": {
+          "type": "string",
+          "description": "The approval commit, subject '<ID>: scope: extend ownedPaths of <taskUid>'.",
+          "pattern": "^[0-9a-f]{40,64}$",
+          "examples": [
+            "0123456789abcdef0123456789abcdef01234567"
+          ]
+        },
+        "task": {
+          "type": "string",
+          "description": "The uid of the task whose ownedPaths the commit extended.",
+          "minLength": 1,
+          "examples": [
+            "WI-0321-20000000"
+          ]
+        }
+      },
+      "examples": [
+        {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "task": "WI-0321-20000000"
+        }
+      ]
+    },
+    "Finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A changed path that the work item's boundary does not allow.",
+      "required": [
+        "path",
+        "kind",
+        "tasks",
+        "nonGoal",
+        "entry"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The changed path.",
+          "minLength": 1,
+          "examples": [
+            ".claude/hooks/guard.mjs"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "description": "not-owned: no task owns the path. forbidden: the path is inside a forbiddenFileWrites entry that no approval commit granted for it.",
+          "enum": [
+            "not-owned",
+            "forbidden"
+          ],
+          "examples": [
+            "forbidden"
+          ]
+        },
+        "tasks": {
+          "type": "array",
+          "description": "The uids of the tasks that own the path: empty for not-owned, the owners of a forbidden path (empty when none owns it). Sorted.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "examples": [
+            [
+              "WI-0321-20000000"
+            ]
+          ]
+        },
+        "nonGoal": {
+          "description": "The name of the non-goal whose entry holds the path; null for not-owned.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "examples": [
+            "report-only",
+            null
+          ]
+        },
+        "entry": {
+          "description": "The forbiddenFileWrites entry as written; null for not-owned.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 1
+            }
+          ],
+          "examples": [
+            ".claude/hooks/",
+            null
+          ]
+        }
+      },
+      "examples": [
+        {
+          "path": ".claude/hooks/guard.mjs",
+          "kind": "forbidden",
+          "tasks": [
+            "WI-0321-20000000"
+          ],
+          "nonGoal": "report-only",
+          "entry": ".claude/hooks/"
+        },
+        {
+          "path": "src/other.ts",
+          "kind": "not-owned",
+          "tasks": [],
+          "nonGoal": null,
+          "entry": null
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "schema": "https://schemas.handschuh.dev/sdlc/cli-work-item-paths-check/v1",
+      "workItemId": "WI-0321",
+      "primaryBranch": "master",
+      "contextBranch": "WI-0321-paths-check",
+      "mergeBase": "0123456789abcdef0123456789abcdef01234567",
+      "paths": [
+        {
+          "path": ".claude/scripts/sdlc-dispatch-preview.mjs",
+          "change": "modified",
+          "owners": [
+            "WI-0321-20000000"
+          ],
+          "lifecycle": false,
+          "forbidden": [],
+          "granted": null
+        }
+      ],
+      "findings": [],
+      "valid": true
+    }
+  ]
+}

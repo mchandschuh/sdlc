@@ -195,7 +195,9 @@ Report: decision; each amendment with the checks and their result; the commit; t
 - Each requirement and acceptance criterion is met by the code, not only asserted by a test.
 - Each test would fail if its behavior broke. Check the recorded fail-without-change proof, and spot-check
   it by reasoning or by mutating a temporary copy outside the worktree.
-- Non-goals and forbiddenFileWrites are respected, and every changed path is inside ownedPaths. A path
+- Non-goals and forbiddenFileWrites are respected, and every changed path is inside ownedPaths. Run
+  `sdlc work-item paths-check --work-item <ID>` and weigh each path it reports; it is a read-only report, and its
+  exit status is not a merge gate. A path
   granted by a scope request is the exception: when an approval commit on the branch (`<ID>: scope: extend
   ownedPaths of <taskUid>`) added a path to the task's ownedPaths and named it as forbidden, only that
   task may write exactly that path although it overlaps a forbiddenFileWrites entry; the rest of the

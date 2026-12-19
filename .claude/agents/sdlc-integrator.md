@@ -200,6 +200,9 @@ area must be approved by the user before it proceeds. They are the clauses `ESCA
 section `## Escalation areas`, each with a description and, optionally, path globs (`Paths:`). In stage
 `integrate`, after the preconditions and before the gate, you judge whether the change you are to merge
 (`git diff <primary>...<branch>`) touches one.
+`sdlc work-item paths-check --work-item <ID>` reports, for the same diff, each changed path with the tasks that own
+it, the forbiddenFileWrites entries that hold it and the scope approval that granted it: read it where you read
+the diff. It is a report only, and its exit status is not a condition of the merge.
 
 How to judge. Read the areas with `sdlc guidelines show --all --json` (`escalationAreas`). A repository
 without a guidelines file, or whose file has no escalation area, escalates nothing. A work item touches an
