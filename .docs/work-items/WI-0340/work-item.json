@@ -1,0 +1,342 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0340",
+  "status": "planned",
+  "title": "Make sdlc release check work in any repository, with release settings and a first baseline",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "sdlc-claude-entry (owner's roadmap and request of 2026-12-17)",
+  "fromRepository": "vector",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Make `sdlc release check` (WI-0216) work in any repository on the primary branch that WI-0338's resolver chooses, with WI-0216's version rule unchanged. The committed `.sdlc/config.json` gains the team policy key `release`: the release gates (by default the repository's `gates`), an optional installed-result check, the JSON files and properties that hold the version, and an optional content command. The check reports the release gates and the installed-result check without running them, fails gate `versions` when the version files disagree with one another or with the baseline, and runs the content command on the committed files of the tip with the computed version, without interpreting its output. A new command, `sdlc release baseline --version <X.Y.Z>`, records the first baseline of a repository once, in `.sdlc/release-baseline.json` naming the tip commit, for an empty repository and for an existing one at the version its files hold; it commits, tags and pushes nothing, and the user commits the record. The check takes the highest reachable annotated SemVer tag as before and otherwise the recorded first baseline, refuses without either, and refuses a broken chain of releases. The release decision is a pure function of committed state, the check writes nothing, and its `--json` report becomes sdlc-cli-release-check/v2.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0340-release-check-any-repository",
+      "created": false,
+      "rationale": "Isolates the generalized release check, the release settings, the first-baseline command, their schemas, help files and tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\nRoadmap item S03 of Vector's intake roadmap. Together with S04 it replaces the draft `vector-release-any-repository`, which was never queued.\n\n## Observed need\n\nThe owner wants releases, including the tag, to be a feature of sdlc, with the version computed from `versionSuggestion`. WI-0216 plans `sdlc release check` for the sdlc repository only: it names `master` and refuses without a baseline tag. Vector's four module repositories use `main` and npm, have no tag, and keep their version in several files.\n\n## Required behavior\n\n- `sdlc release check` works in every bound repository on its primary branch (S01). The version rule of WI-0216 does not change.\n- Release settings in the committed `.sdlc/config.json`: the release gates (by default the repository's `gates`), an optional check of the installed result, and the JSON files and properties that hold the version. The check fails when they disagree.\n- A repository can name a command that checks the content of the release for the computed version. sdlc does not interpret the content.\n- A first baseline is created once, by an explicit, recorded operation: for an empty repository, and for an existing one at the version and content it really has. Without it the check refuses. No earlier tag is invented or moved.\n- The release decision is a pure function over committed state. The check writes nothing.\n- Tests: an empty repository, an existing one, a missing baseline and a broken chain of releases; one on `main` with npm and two version files; and one shaped like sdlc.\n\nDepends on: S01, WI-0216. If WI-0216 is not implemented yet, the planner says whether changing its plan first is less work. The roadmap also names Vector's D01; only the content command connects them, so it does not block this item.\n\n## Scope limits\n\nNo commit, tag or push (S04, S06).\n",
+    "sha256": "8a7ea06bd1650e618af2b6e7ff63410088d9c7ff08f922525226b3049f70866a"
+  },
+  "dependsOn": [
+    "WI-0216",
+    "WI-0338"
+  ],
+  "scope": [
+    {
+      "name": "release-check-generalized",
+      "description": "Change src/core/release-check.ts and src/cli/commands/release/check.command.ts (created by WI-0216): the primary branch from WI-0338's resolver, the recorded first baseline and the chain of releases, gates `versions` and `content`, the release settings in the report, and the report sdlc-cli-release-check/v2 (new schema).",
+      "reason": "Request: \"`sdlc release check` works in every bound repository on its primary branch (S01)\", \"The check fails when they disagree\", \"A repository can name a command that checks the content of the release\", \"Without it the check refuses\" and \"The release decision is a pure function over committed state. The check writes nothing.\""
+    },
+    {
+      "name": "release-settings",
+      "description": "Add the team policy key `release` (`gates`, `installedCheck`, `versionFiles`, `contentCheck`) to .claude/scripts/sdlc-configuration.mjs, schemas/sdlc-config/v2/sdlc-config.schema.json and config/defaults.json.",
+      "reason": "Request: \"Release settings in the committed `.sdlc/config.json`: the release gates (by default the repository's `gates`), an optional check of the installed result, and the JSON files and properties that hold the version.\""
+    },
+    {
+      "name": "first-baseline-command",
+      "description": "Add `sdlc release baseline` (src/core/release-baseline.ts, src/cli/commands/release/baseline.command.ts), the record schema schemas/sdlc-release-baseline/v1/ and the response schema schemas/sdlc-cli-release-baseline/v1/, with its help metadata, golden help file and characterization rows.",
+      "reason": "Request: \"A first baseline is created once, by an explicit, recorded operation: for an empty repository, and for an existing one at the version and content it really has.\""
+    },
+    {
+      "name": "guide",
+      "description": "Describe the `release` setting, the first baseline and the two release commands in SKILL.md (the command table and the list of team policy keys of the committed file).",
+      "reason": "SKILL.md lists every command and every team policy key of the committed `.sdlc/config.json`; the new key and command would make both lists wrong."
+    },
+    {
+      "name": "tests",
+      "description": "Add tests/release/WI-0340.test.ts, whose tests build temporary repositories: an empty one, an existing one, a missing baseline, broken chains of releases, one on `main` with npm and two version files, and one shaped like sdlc; re-pin WI-0216's tests where the report and the gate list change, and add the new command to the pinned lists.",
+      "reason": "Request: \"Tests: an empty repository, an existing one, a missing baseline and a broken chain of releases; one on `main` with npm and two version files; and one shaped like sdlc.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-release-commit-tag-or-push",
+      "description": "Create no release commit, tag or push, and run neither the release gates nor the installed-result check: release creation is WI-0217 and WI-0341 (S04), automatic release and push WI-0343 (S06). Record no first baseline for the sdlc repository and set no `release` in its committed configuration.",
+      "reason": "Scope limit: \"No commit, tag or push (S04, S06).\"",
+      "forbiddenFileWrites": [
+        ".sdlc/",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "hooks-guard-installer",
+      "description": "Do not change the Git hooks (pre-push keeps its own `nextVersion`; WI-0218 changes it), the agent guard, the agent definitions, the installer, the launcher or the CLI launcher. Whether agents may run `sdlc release baseline` is not decided here.",
+      "reason": "The request asks for no hook, guard or installer change; WI-0341 (S04) decides who may run release commands.",
+      "forbiddenFileWrites": [
+        "scripts/",
+        ".claude/hooks/",
+        ".claude/agents/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "resolver-and-version-rule",
+      "description": "Do not change WI-0338's primary-branch resolver or WI-0216's version rule (the completed set, the impact and the raise).",
+      "reason": "Request: \"on its primary branch (S01). The version rule of WI-0216 does not change.\"",
+      "forbiddenFileWrites": [
+        "src/core/primary-branch.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-commands",
+      "description": "Do not change the behavior of any other command, including `work-item validate`, which gate R3 calls.",
+      "reason": "The request changes the release check and adds the first-baseline operation only.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-validation.ts",
+        "src/cli/commands/work-item/",
+        "src/cli/commands/task/",
+        "src/cli/commands/ref/",
+        "src/cli/commands/hook/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "content-format",
+      "description": "Define no release content format and no module format, and do not implement Vector's module release check (Vector's D01): sdlc only runs the named content command and reads its exit status.",
+      "reason": "Request: \"sdlc does not interpret the content.\" and \"The roadmap also names Vector's D01; only the content command connects them, so it does not block this item.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write this repository's own .docs data, tags or configuration, the user's HOME, sdlc home or Git configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Scope limit: \"No commit, tag or push (S04, S06).\"",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0340_REQ_001",
+        "name": "primary-branch",
+        "description": "`sdlc release check` must work in any repository, bound to an sdlc bundle or not (the sdlc repository itself is never bound), on its primary branch: it computes the release for the tip `T` of the primary branch that the resolver of src/core/primary-branch.ts (WI-0338) chooses for a read, and gate R1 requires that the checkout is on that branch, that `HEAD` is its tip and that no tracked file has an uncommitted change. The version rule of WI-0216 (the completed set since the baseline, its highest `versionSuggestion.impact`, and the baseline raised by that impact) does not change.",
+        "reason": "Request: \"`sdlc release check` works in every bound repository on its primary branch (S01). The version rule of WI-0216 does not change.\" S01 is WI-0338, whose resolver chooses the primary branch. \"Bound\" is not made a precondition: the request also asks for a test \"shaped like sdlc\", and the sdlc repository is never bound.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0340_REQ_001_AC_001",
+            "description": "In a repository whose only branch is `main`, which has no `.sdlc/binding.json`, an annotated SemVer tag on `main` and completed work items since that tag, the check computes the version from the tip of `main` by WI-0216's rule; R1 passes on a clean checkout of `main` and fails on a checkout of another branch that points at the same commit."
+          },
+          {
+            "id": "WI-0340_REQ_001_AC_002",
+            "description": "In a repository whose primary branch `trunk` is registered (`sdlc.primaryBranch` in its local Git configuration) and set as `primaryBranch` in its committed `.sdlc/config.json`, beside a `master` whose tags and completed work items differ, the check reports the baseline, the completed set and the version of `trunk`, and R1 fails while the checkout is on `master`."
+          },
+          {
+            "id": "WI-0340_REQ_001_AC_003",
+            "description": "In a repository shaped like sdlc (primary branch `master`, `package.json` `/version` as its version file, the `gates` `yarn typecheck`, `yarn build` and `yarn test`, annotated SemVer tags on `master`, a lightweight SemVer tag on `master` and annotated SemVer tags on commits that are not on `master`, and no recorded first baseline), the check reports as baseline the highest annotated SemVer tag reachable from `master`, with source `tag`, the completed set and the version WI-0216's rule gives, and passes gate `versions` while `package.json` holds the baseline version."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0216_REQ_001",
+            "kind": "amends",
+            "reason": "The release is computed for the tip of the primary branch that the resolver of WI-0338 chooses for a read, instead of the tip of `master`, in any repository; in a repository whose primary branch is `master` nothing changes. The rest of WI-0216_REQ_001 is amended by WI-0340_REQ_006."
+          },
+          {
+            "ref": "WI-0216_REQ_002",
+            "kind": "amends",
+            "reason": "Gate R1 requires the checkout on the resolved primary branch at its tip instead of on `master`; R2, R3 and R4 are unchanged, and gates `versions` (WI-0340_REQ_003) and `content` (WI-0340_REQ_004) follow R4."
+          },
+          {
+            "ref": "WI-0217_REQ_001",
+            "kind": "amends",
+            "reason": "`sdlc release create` runs the checks of `sdlc release check`; those checks now compute the release for the tip of the resolved primary branch instead of the `master` tip, and add the refusals of WI-0340_REQ_006 and gates `versions` and `content` after R4 (WI-0340_REQ_003, WI-0340_REQ_004). Create stops on each of them as it stops on a refusal or on R1 to R4. In a repository on `master` whose release tags form an unbroken chain and that has no recorded baseline, version files or content command, create behaves as WI-0217 states."
+          }
+        ]
+      },
+      {
+        "id": "WI-0340_REQ_002",
+        "name": "release-settings",
+        "description": "The committed `.sdlc/config.json` must accept the optional team policy key `release`, an object whose members are all optional: `gates` (an array of non-empty command strings, the release gates; when absent or null, the `gates` of the same committed file, and `[]` when it sets none), `installedCheck` (one non-empty command string that checks the installed result, or null), `versionFiles` (an array of `{ path, pointer }`: the repository-relative path of a JSON file, without a `..` segment, and an RFC 6901 JSON Pointer to the property that holds the version; `[]` when absent) and `contentCheck` (WI-0340_REQ_004). An invalid value is refused with a message that names the file and the key, as every configuration key is. `sdlc release check` reads `release` and `gates` from the `.sdlc/config.json` committed at `T` only, and reports the release gates and the installed-result check it finds there; it runs neither of them.",
+        "reason": "Request: \"Release settings in the committed `.sdlc/config.json`: the release gates (by default the repository's `gates`), an optional check of the installed result, and the JSON files and properties that hold the version.\" The check only reports the release gates and the installed-result check: they check the release commit and its installation, which exist only once `sdlc release create` builds them, and WI-0341 (S04) runs the gates \"on that exact tree\". The content command, by contrast, checks \"the content of the release for the computed version\", which the check computes (WI-0340_REQ_004).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0340_REQ_002_AC_001",
+            "description": "With `release.gates` absent, the check reports the `gates` of the `.sdlc/config.json` committed at `T` as its release gates, and with `release.gates` set it reports those instead; it reports `installedCheck` as configured, or null when it is not set; no release gate and no installed-result check is run (a configured command that would create a file creates none)."
+          },
+          {
+            "id": "WI-0340_REQ_002_AC_002",
+            "description": "A `release` or `gates` value set only in `<sdlc home>/config.json` or in the configuration layer `SDLC_CONFIG` names does not change the release gates, the installed-result check, the version files or the content check the check uses and reports."
+          },
+          {
+            "id": "WI-0340_REQ_002_AC_003",
+            "description": "An invalid `release` in the committed `.sdlc/config.json` (a `gates` that is not an array of non-empty strings, a `versionFiles` entry whose path is absolute or has a `..` segment or whose pointer does not start with `/`, or an unknown member) makes the check exit 1 with one line on standard error that names `.sdlc/config.json` and the key, with and without `--json`, and printing no version; `sdlc config show` run in that repository also exits 1 naming the file and the key."
+          }
+        ]
+      },
+      {
+        "id": "WI-0340_REQ_003",
+        "name": "version-files",
+        "description": "The check must read each property that `release.versionFiles` names, in the file committed at `T`, and gate `versions` must fail when they disagree: when a configured file is missing or is not JSON, a property is missing or does not hold a version `X.Y.Z`, or the values differ from one another or from the version of the baseline. The failure names each file and property concerned with the value it found. Without `versionFiles` the gate passes.",
+        "reason": "Request: \"... and the JSON files and properties that hold the version. The check fails when they disagree.\" The baseline is the version the repository has (WI-0340_REQ_005 records the first baseline at the version the files hold, and WI-0341 sets every version file in the release commit), so a file that differs from the baseline disagrees with the version the files hold; see the Decisions section of the planning commit.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0340_REQ_003_AC_001",
+            "description": "In a repository on `main` with `package.json` `/version` and `package-lock.json` `/version` as version files, both holding the baseline version at `T`, gate `versions` passes."
+          },
+          {
+            "id": "WI-0340_REQ_003_AC_002",
+            "description": "When one of the two files holds another version, when one holds a value that is not `X.Y.Z`, when a configured file is missing at `T`, and when both hold the same version that differs from the baseline version, gate `versions` fails, the check exits 1 naming `versions` as the first failing gate when R1 to R4 pass, and the output names each disagreeing file with its property and the value found."
+          }
+        ]
+      },
+      {
+        "id": "WI-0340_REQ_004",
+        "name": "content-check",
+        "description": "A repository must be able to name, in `release.contentCheck`, a command that checks the content of the release for the computed version. When the setting is a non-empty command and the check computes a version, the check runs the command once through the shell, with its working directory set to a temporary directory that holds the files committed at `T` (never the working tree) and is removed afterwards, and with the environment variables `SDLC_RELEASE_VERSION` (the computed version), `SDLC_RELEASE_BASELINE_VERSION` (the baseline version), `SDLC_RELEASE_COMMIT` (`T`), `SDLC_RELEASE_BASELINE_COMMIT` (the baseline's commit) and `SDLC_RELEASE_REPOSITORY` (the repository root); gate `content` passes when it exits 0 and fails otherwise. sdlc does not interpret the content: the command's output is not parsed and never appears on standard output. Without the setting the gate is reported as not configured and passes; when no version is computed the command is not run.",
+        "reason": "Request: \"A repository can name a command that checks the content of the release for the computed version. sdlc does not interpret the content.\" The command runs on the files of `T` so that the check \"writes nothing\" and the content checked is the committed content.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0340_REQ_004_AC_001",
+            "description": "A content command that records its environment variables and the names and bytes of the files in its working directory, and exits 0, sees the computed version, the baseline version, `T`, the baseline's commit and the repository root, and sees the files committed at `T`, without an uncommitted change or an untracked file of the working tree; gate `content` passes and standard output with `--json` is exactly one JSON report. In a repository without `contentCheck` the gate is reported as not configured and passes."
+          },
+          {
+            "id": "WI-0340_REQ_004_AC_002",
+            "description": "A content command that prints a line and exits 3 fails gate `content`; the check exits 1 naming `content` as the first failing gate when the other gates pass, and the printed line is not on standard output, with and without `--json`. When R2 fails because no work item in the completed set has an impact, the command is not run."
+          }
+        ]
+      },
+      {
+        "id": "WI-0340_REQ_005",
+        "name": "first-baseline",
+        "description": "`sdlc release baseline --version <X.Y.Z> [--json]` must create the first baseline of a repository once, as an explicit, recorded operation, for an empty repository and for an existing one at the version and content it really has. Run in a checkout on the primary branch (WI-0338's resolver, read) whose `HEAD` is its tip and that has no uncommitted change, it writes the record `.sdlc/release-baseline.json` into the working tree, valid against the new closed schema schemas/sdlc-release-baseline/v1/sdlc-release-baseline.schema.json, with `schema`, `version` (the given version), `commit` (the tip) and `recordedAt` (the UTC time of the run), and writes nothing else: it stages, commits, tags and pushes nothing and changes no ref; the user commits the record. It refuses with exit 1 and one line on standard error naming the cause, writing nothing, when the version is not `X.Y.Z`; when a configured version file (WI-0340_REQ_002) at the tip does not hold that version; when a record is already committed at the tip or present in the working tree; when an annotated SemVer tag is reachable from the tip (the repository has a baseline already); and when the checkout is not on the primary branch, `HEAD` is not its tip, or a tracked file has an uncommitted change. No tag is ever created, moved or deleted.",
+        "reason": "Request: \"A first baseline is created once, by an explicit, recorded operation: for an empty repository, and for an existing one at the version and content it really has. ... No earlier tag is invented or moved.\" and the scope limit \"No commit, tag or push (S04, S06).\" The operation therefore writes the record and makes no commit; the record names the tip commit, whose tree is the content the version belongs to. See the Decisions section of the planning commit.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0340_REQ_005_AC_001",
+            "description": "In an empty repository (one commit on the primary branch, no tag, no version file and no completed work item), `release baseline --version 0.0.0` exits 0, and the only change to the repository is the new untracked file `.sdlc/release-baseline.json`, valid against its schema, with version `0.0.0` and the tip as `commit`; refs, `HEAD`, the index and the tags are unchanged, and with `--json` the report is valid against schemas/sdlc-cli-release-baseline/v1/sdlc-cli-release-baseline.schema.json and names the record's path, version and commit."
+          },
+          {
+            "id": "WI-0340_REQ_005_AC_002",
+            "description": "In an existing repository without a tag whose configured version files hold `1.4.2` at the tip, and in which work items were completed before the tip, `release baseline --version 1.4.2` writes the record with version `1.4.2` and the tip as `commit`, and no tag is created or moved."
+          },
+          {
+            "id": "WI-0340_REQ_005_AC_003",
+            "description": "Each of these exits 1 with one line on standard error naming its cause, and leaves refs, tags, `HEAD`, the index and the working tree (the output of `git status --porcelain --ignored`, and the bytes of an existing record) unchanged: a `--version` of `1.4`; a `--version` of `1.5.0` while a configured version file holds `1.4.2`; a record committed at the tip; an untracked record in the working tree; an annotated SemVer tag reachable from the tip; a checkout on another branch; a checkout whose `HEAD` is behind the tip; and a tracked file with an uncommitted change."
+          }
+        ]
+      },
+      {
+        "id": "WI-0340_REQ_006",
+        "name": "baseline-and-chain",
+        "description": "The check must take as its baseline `B` the highest annotated SemVer tag reachable from `T`, as WI-0216 does, and, when none is reachable, the first baseline recorded in the `.sdlc/release-baseline.json` committed at `T`, with its version and commit; the report names the baseline's source (`tag` or `record`) and its commit. Without either it refuses with one line that says that no annotated SemVer tag is reachable from the primary branch and names `sdlc release baseline`. It also refuses with one line naming the cause, printing no version and no gate outcome, when the record committed at `T` is not valid JSON or not valid against its schema, and when the chain of releases is broken: the recorded commit is not reachable from `T`; an annotated SemVer tag reachable from `T` is on a commit that does not descend from the recorded commit (a release before the first baseline); or a release reachable from `T` (an annotated SemVer tag, or the recorded first baseline) is on a commit that descends from another release's commit without having a higher version.",
+        "reason": "Request: \"A first baseline is created once ... Without it the check refuses. No earlier tag is invented or moved.\" and the test \"a missing baseline and a broken chain of releases\". An annotated SemVer tag stays a baseline as in WI-0216, so the version rule does not change; a tag placed before the first baseline is an earlier tag invented after it. The request does not define a broken chain; Vector's roadmap (line 178 of .docs/workflows/intake/11-intake-roadmap.md in the vector repository) names \"missing and divergent baseline chains\"; see the Decisions section of the planning commit.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0340_REQ_006_AC_001",
+            "description": "With a first baseline `1.4.2` recorded at commit `C` and committed, no tag, one work item with impact `major` already `complete` at `C` and work items completed after `C` whose highest impact is `revision`, the check reports baseline `1.4.2` with source `record` and commit `C`, a completed set without the work item complete at `C`, and version `1.4.3`; after an annotated tag `1.4.3` on a later commit and a work item with impact `minor` completed after that tag, it reports baseline `1.4.3` with source `tag`, version `1.5.0` and no broken chain; in the empty repository with the recorded baseline `0.0.0` and one work item with impact `minor` completed after it, it reports version `0.1.0` and every gate passes."
+          },
+          {
+            "id": "WI-0340_REQ_006_AC_002",
+            "description": "In a repository whose only SemVer tags are a lightweight tag on the primary branch and an annotated tag on a commit that is not on it, and that has no record, the check exits 1 with one line that says that no annotated SemVer tag is reachable from the primary branch and names `sdlc release baseline`, with and without `--json`, and prints no version and no gate outcome; a committed record that is not valid JSON, and one without `commit`, are each refused with one line naming `.sdlc/release-baseline.json`."
+          },
+          {
+            "id": "WI-0340_REQ_006_AC_003",
+            "description": "Each of these makes the check exit 1 with one line that says that the chain of releases is broken and names the record or tag concerned, with and without `--json`, printing no version: a record whose commit is only on another branch; a record with an annotated SemVer tag reachable from `T` on an ancestor of the recorded commit; a record `1.0.0` followed by an annotated tag `0.9.0` on a later commit; and, without a record, an annotated tag `2.0.0` followed by an annotated tag `1.5.0` on a later commit."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0216_REQ_001",
+            "kind": "amends",
+            "reason": "When no annotated SemVer tag is reachable from the tip, the first baseline recorded in `.sdlc/release-baseline.json` at the tip is the baseline instead of a refusal; the check also refuses an invalid record and a broken chain of releases. With a reachable annotated SemVer tag the baseline is chosen as before."
+          },
+          {
+            "ref": "WI-0216_REQ_001_AC_003",
+            "kind": "amends",
+            "reason": "The refusal line still says that no annotated SemVer tag is reachable from the primary branch, and also names `sdlc release baseline`; a repository with a recorded first baseline is not refused."
+          }
+        ]
+      },
+      {
+        "id": "WI-0340_REQ_007",
+        "name": "pure-and-read-only",
+        "description": "The release decision (the baseline and its source, the chain verdict, the completed set and its impact, the version, the release settings and the outcome of gate `versions`) must be a pure function of committed state: `T`, the objects reachable from it and the repository's tags. Uncommitted and untracked changes, the checked-out branch and configuration layers other than the committed file do not change it. The check writes nothing: whether its gates pass or fail or it refuses, and also while the content command runs and writes into its working directory, the repository's refs, `HEAD`, index, working tree (tracked, untracked and ignored files) and list of worktrees are the same before and after.",
+        "reason": "Request: \"The release decision is a pure function over committed state. The check writes nothing.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0340_REQ_007_AC_001",
+            "description": "From a committed state in which every gate passes, uncommitted edits to `.sdlc/config.json`, `.sdlc/release-baseline.json` and a configured version file, an untracked `work-item.json` with status `complete` and an impact, and a checkout of another branch that points at `T`, leave the reported baseline, completed set, version, release gates and outcome of gate `versions` identical to the clean run; only R1 changes, to failing."
+          },
+          {
+            "id": "WI-0340_REQ_007_AC_002",
+            "description": "For a run in which every gate passes with a content command that writes a file into its working directory, a run in which gates fail, and a refusal, the repository's refs, `HEAD`, index entries, working tree (tracked, untracked and ignored files) and `git worktree list` output are the same before and after."
+          }
+        ]
+      },
+      {
+        "id": "WI-0340_REQ_008",
+        "name": "report-and-help",
+        "description": "`sdlc release check --json` must print the report `sdlc-cli-release-check/v2` (new closed schema schemas/sdlc-cli-release-check/v2/sdlc-cli-release-check.schema.json): the information of WI-0216's report, the baseline's source and commit, the gates in the order R1, R2, R3, R4, `versions`, `content`, each with its outcome, the release gates and the installed-result check. The human output prints the same, and the command exits 0 only when every gate passes and 1 naming the first failing gate otherwise. `sdlc release baseline` follows the command help standard and its `--json` report is `sdlc-cli-release-baseline/v1` (new closed schema schemas/sdlc-cli-release-baseline/v1/sdlc-cli-release-baseline.schema.json).",
+        "reason": "The report carries what the request adds (the release settings, the check that \"fails when they disagree\", the content command and the first baseline); the command help standard (SKILL.md section 2) applies to the new command. WI-0216's report schema v1 stays as it is, so its contract is not changed in place.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0340_REQ_008_AC_001",
+            "description": "For a run in which every gate passes and one in which gate `versions` fails, the `--json` report is valid against the v2 schema and holds the baseline with its version, source and commit, the version, the completed set with each impact, the six gates in the order R1, R2, R3, R4, `versions`, `content` with their outcomes, the release gates, the installed-result check and the first failing gate (none when every gate passes); the human output names the same baseline, version and first failing gate."
+          },
+          {
+            "id": "WI-0340_REQ_008_AC_002",
+            "description": "The `release baseline` command module exports its help metadata; tests/fixtures/cli-help/release-baseline.txt and the `release` group listing tests/fixtures/cli-help/release.txt match the rendered help; its characterization rows, captured literals and parser entry are in tests/support/cli-command-fixtures/release-baseline.json; and tests/cli-help.test.ts and tests/cli-command-behavior.test.ts pass."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0216_REQ_003",
+            "kind": "amends",
+            "reason": "The `--json` report is `sdlc-cli-release-check/v2`, which adds the baseline source and commit, gates `versions` and `content`, the release gates and the installed-result check; the first failing gate is named in the order R1, R2, R3, R4, `versions`, `content`. The v1 schema file is kept unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0340_REQ_009",
+        "name": "otherwise-unchanged",
+        "description": "Apart from these changes, existing commands and tests must behave as before, and the gates must pass.",
+        "reason": "This is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0340_REQ_009_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and .docs/work-items/WI-0340/; existing tests keep their assertions apart from the re-pins and pinned-list entries named in the implementation result; and `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 and `node ./bin/cli.js work-item validate --work-item WI-0340 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0340/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the command `sdlc release baseline`, the team policy key `release`, the record sdlc-release-baseline/v1 and the reports sdlc-cli-release-check/v2 and sdlc-cli-release-baseline/v1, and lets `sdlc release check` run in any repository. A repository with release tags is checked as before, except that a broken chain of releases is now refused.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final changes are larger or more breaking than expected."
+  }
+}
