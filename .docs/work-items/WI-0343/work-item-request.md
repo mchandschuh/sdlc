@@ -3,6 +3,11 @@ title: Release automatically and push each release to its Git remote, with confi
 priority: urgent
 authoredBy: sdlc-claude-entry (owner's request and roadmap of 2026-12-17)
 fromRepository: vector
+dependsOn:
+  - WI-0172
+  - WI-0218
+  - WI-0340
+  - WI-0341
 ---
 
 

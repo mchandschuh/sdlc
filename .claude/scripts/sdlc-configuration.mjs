@@ -41,7 +41,7 @@ export const PLANNER_KEYS = ['model', 'upgradeModel', 'upgradeAfterFailedRounds'
 /** The keys of the orchestrator configuration. */
 export const ORCHESTRATOR_KEYS = [
   'caps', 'urgentCaps', 'planner', 'advisor', 'stewardEvery', 'stabilityImproverEvery', 'reviewRounds', 'strategyRounds', 'staleLock', 'gates',
-  'gateConcurrency', 'commitTrailer', 'acceptance', 'scoring', 'sdlcSourceRepository', 'modelPolicy', 'modelFunction',
+  'worktreePreparation', 'gateConcurrency', 'commitTrailer', 'acceptance', 'scoring', 'sdlcSourceRepository', 'modelPolicy', 'modelFunction',
 ];
 /** The members of `modelFunction` (WI-0332): the budget, in milliseconds, of a model-policy function and the upper bound of every budget. */
 export const MODEL_FUNCTION_KEYS = ['timeoutMs', 'maxTimeoutMs'];
@@ -53,7 +53,7 @@ export const ALL_KEYS = [...CLI_KEYS, ...ORCHESTRATOR_KEYS];
  */
 export const STALE_LOCK_VALUES = ['needs-user', 'release-integrator-when-clean'];
 /** The team policy keys: the only keys the committed .sdlc/config.json may set. Every other key is machine-scope. */
-export const POLICY_KEYS = ['gates', 'reviewRounds', 'strategyRounds', 'stewardEvery', 'stabilityImproverEvery', 'staleLock', 'acceptance', 'scoring', 'modelPolicy'];
+export const POLICY_KEYS = ['gates', 'reviewRounds', 'strategyRounds', 'stewardEvery', 'stabilityImproverEvery', 'staleLock', 'acceptance', 'scoring', 'modelPolicy', 'worktreePreparation'];
 
 const REPOSITORY_LOCATING_VARIABLES = ['GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_CONFIG', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS', 'GIT_DIR',
   'GIT_GRAFT_FILE', 'GIT_IMPLICIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_INTERNAL_SUPER_PREFIX', 'GIT_NAMESPACE', 'GIT_NO_REPLACE_OBJECTS',
@@ -123,6 +123,7 @@ export function validateConfig(config, { sourceRepository = false } = {}) {
   }
   if (!STALE_LOCK_VALUES.includes(config.staleLock)) errors.push(`staleLock must be one of ${STALE_LOCK_VALUES.map((value) => `"${value}"`).join(', ')}`);
   if (!Array.isArray(config.gates) || config.gates.some((gate) => typeof gate !== 'string' || gate.length === 0)) errors.push('gates must be an array of command strings');
+  if (!Array.isArray(config.worktreePreparation) || config.worktreePreparation.some((command) => typeof command !== 'string' || command.length === 0)) errors.push('worktreePreparation must be an array of command strings');
   if (typeof config.commitTrailer !== 'string') errors.push('commitTrailer must be a string');
   if (config.acceptance !== 'on' && config.acceptance !== 'off') errors.push('acceptance must be "on" or "off"');
   if (config.scoring !== 'on' && config.scoring !== 'off') errors.push('scoring must be "on" or "off"');

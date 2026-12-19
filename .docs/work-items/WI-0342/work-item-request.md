@@ -3,6 +3,9 @@ title: Define a supported way to start, watch and stop an unattended dispatcher
 priority: medium
 authoredBy: sdlc-claude-entry (owner's roadmap of 2026-12-17)
 fromRepository: vector
+dependsOn:
+  - WI-0338
+  - WI-0345
 ---
 
 

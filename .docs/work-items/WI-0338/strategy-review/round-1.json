@@ -1,0 +1,59 @@
+{
+  "workItemId": "WI-0338",
+  "round": 1,
+  "commit": "2aa89cdd2b9938ecb97d2bb682bcf050966e362b",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0338-10000000_TC-PINNED-COMMIT",
+      "problem": "The request says to pin the resolved commit for each operation. WI-0338_REQ_005_AC_004 and TC-PINNED-COMMIT prove it for one write path only, `work-item new` in the main-only state. An implementation that pins in `work-item new` and re-reads the tip in the inbox writes (`question ask` and the others, which commit through human-question-write.ts, a different commit path) would pass.",
+      "fix": "Add a second write to TC-PINNED-COMMIT: move the branch after `question ask` has resolved it and before it updates the ref, and assert exit 1 with the branch left at the commit it moved to. Add no new test case."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0338_REQ_005",
+      "problem": "REQ_005 says a write is refused when the committed `.sdlc/config.json` at the pinned commit sets `primaryBranch` to another name or to an invalid one, and when setting, registration and repository disagree. TC-SETTING-DISAGREES proves only the setting `main` against the conventional `master`. The invalid committed setting is proven only for `sdlc config show` (TC-SETTING-REFUSED), not for a write. A registration that disagrees with the setting is not exercised.",
+      "fix": "Extend TC-SETTING-DISAGREES with two more runs of one write: a committed `primaryBranch` `bad..name`, and the custom state with the committed setting changed to `master`. Assert exit 1, a message naming both values and the repair, and unchanged refs. Add no new test case."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "WI-0338_REQ_002",
+      "problem": "The request says 'the registered branch' without saying where it is registered. The plan reads it as the local Git setting `sdlc.primaryBranch`, not an entry of ~/.sdlc/registry.json (WI-0283), which the request's 'Builds on WI-0283' could also suggest. Decisions gives a reason (HOME and SDLC_HOME move the registry). This is an interpretation the owner should confirm. It also means the sdlc repository itself refuses primary-branch writes until the owner runs `git config --local sdlc.primaryBranch master`, as the commit's Next section says.",
+      "fix": "No change to the plan. Surface the interpretation and the Next consequence to the owner at integration."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0338-10000000_TC-MATRIX-HOOKS",
+      "problem": "The expected outcome says the branch policy 'accepts trunk only in the custom state', but the pass criteria only assert that `trunk` has no finding in the custom state. A policy that accepts any merge target would pass in the other six states.",
+      "fix": "Add to the pass criteria that `work-item validate` with merge target `trunk` reports the branch-policy finding in the master-only, main-only, both and detached states."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-4"],
+    "2": ["SR-2"],
+    "3": ["SR-3"],
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "`sdlc work-item validate --work-item WI-0338` and `task validate` were not completed in this review (my run was killed); the planner's commit reports a valid run.",
+    "The 41 amends entries in Decisions were not each re-looked-up with `sdlc work-item amendments`.",
+    "Whether `git config --local --get` ignores GIT_CONFIG, GIT_CONFIG_PARAMETERS and GIT_CONFIG_COUNT on the installed Git was not run. The plan's TC-ENV-NO-REDIRECT checks it.",
+    "Test runtime of the matrix tests (about 40 command paths over seven states, each state a temporary repository) was not estimated."
+  ]
+}

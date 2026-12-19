@@ -84,7 +84,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -200,4 +200,143 @@ task:
       The operational case gets no marker. A helper only these tests use stays in their own file. Use a temporary HOME and sdlc home, use preparation commands that only write files, and stop every process a test starts, also when the test fails.
     - 'Re-pins, with no marker, no test case and no title change, each named in the result with the WI-0318 rule that requires it (WI-0318_REQ_001, which amends WI-0283_REQ_001 and WI-0294_REQ_002): add `worktreePreparation` to the `policy` document of WI-0283-10000000_TC-SCHEMA in tests/configuration-layers.test.ts, which pins `POLICY_KEYS`; add `worktreePreparation: []` to the configuration WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG of tests/claude-entry-dispatch.test.ts expects for a stored session; add `/worktreePreparation = []` (with `(defaults)` in the `--origin` row) to the printed defaults of tests/support/cli-command-fixtures/config-show.json. Run the whole suite before changing any other existing assertion; one that must change is a re-pin of the same kind, or a scope request when its file is not owned.'
     - Record fail-before evidence for WI-0318-10000000_TC-PREPARE, WI-0318-10000000_TC-GATE-RUN-REFUSED and WI-0318-10000000_TC-OWN-BRANCH against the unchanged state script. Run the gates after the final edit and record a verification.tests entry for WI-0318-10000000_TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: The team policy key `worktreePreparation` (default `[]`) is accepted in every configuration layer and both schema definitions; the new state-script command `prepare-worktree --work-item <ID>` runs the work item's configured commands in order in the root of its context worktree once per worktree (record in the worktree's own Git directory, a `worktree-prepare` event per run that starts a command, exit 3 and a line naming the command and its exit status on failure, exit 1 for any other worktree); `gate-run` runs no gate in a worktree whose latest preparation failed; the implementer definition runs the step after the lock is released and after a missing worktree is added and prepares a worktree in no other way; SKILL.md describes the setting and the command. Eleven marked tests in two new files and three re-pins.
+      changes:
+      - id: WI-0318-20000000_CHANGE-001
+        type: production-code
+        summary: '`worktreePreparation` (default `[]`, an array of non-empty command strings) is a team policy key: .claude/scripts/sdlc-configuration.mjs adds it to `ORCHESTRATOR_KEYS` and `POLICY_KEYS` and checks it in `validateConfig` as `gates` is checked, so every layer, the committed .sdlc/config.json included, accepts it and a string, `[1]` or `[""]` is refused naming the file and the key. config/defaults.json sets `[]`. schemas/sdlc-config/v2/sdlc-config.schema.json defines it in the layer and in the committed-file definition (items of `minLength` 1, with description and examples) and names it in the list of team policy keys. .sdlc/config.json is unchanged.'
+        objectiveRefs:
+        - WI-0318-20000000_OBJ-001
+        paths:
+        - .claude/scripts/sdlc-configuration.mjs
+        - config/defaults.json
+        - schemas/sdlc-config/v2/sdlc-config.schema.json
+      - id: WI-0318-20000000_CHANGE-002
+        type: production-code
+        summary: '.claude/scripts/sdlc-orchestrator-state.mjs: the command `prepare-worktree --work-item <ID>` (usage header entry, exit status 3 in the list of exit codes). It refuses with exit 1, before anything runs, when the branch checked out in the repository root it runs for is not the `context.branch.name` of the work item''s work-item.json on the primary branch, naming that branch (so a planning worktree and the main checkout are refused). Otherwise it runs the commands of `loadConfig(root, <ID>).worktreePreparation` in order, each through the shell (`spawn` with `shell: true`) with the worktree''s root as working directory, the environment of `gateEnvironment()` and the output on standard error; it stops at the first non-zero exit, prints one stderr line naming that command and its exit status and exits 3. It logs one `worktree-prepare` event (`workItemId`, `worktree`, `commands`: `{ command, exitCode, durationMs }` for each command started) for every run that started a command. The record (`sdlc-worktree-preparation.json`: `state` `prepared` or `failed`, and for a failure the command and `exitCode`) lives in the worktree''s own Git directory (`git rev-parse --absolute-git-dir`), which `git worktree remove` deletes, never in the working tree. A prepared worktree starts nothing, logs nothing and exits 0; with `[]` nothing starts, nothing is logged or marked and a recorded failure is removed; a run that prepares removes a recorded failure. The step creates no file, directory or link in a working tree and does not call `prepareCheckout`.'
+        objectiveRefs:
+        - WI-0318-20000000_OBJ-002
+        - WI-0318-20000000_OBJ-003
+        paths:
+        - .claude/scripts/sdlc-orchestrator-state.mjs
+      - id: WI-0318-20000000_CHANGE-003
+        type: production-code
+        summary: '`gate-run` in the same file reads the preparation record of the worktree it is started in before it logs `gate-start`; while the record says the latest preparation failed it throws a usage error (exit 1, one stderr line naming the failed command, its exit status and `prepare-worktree`) without taking a turn, logging an event or starting a command. A worktree without a record, or a prepared one, runs exactly as before; `gate-run` never runs a preparation command. `prepareCheckout`, `checkGatesAt` and `runPrimaryGates` are not changed.'
+        objectiveRefs:
+        - WI-0318-20000000_OBJ-003
+        paths:
+        - .claude/scripts/sdlc-orchestrator-state.mjs
+      - id: WI-0318-20000000_CHANGE-004
+        type: documentation
+        summary: '.claude/agents/sdlc-implementer.md: new step 3 of `## Start (stage `implement``, after the step that runs `STATE unlock --name main-checkout`, outside the lock) runs `STATE prepare-worktree --work-item <ID>` before any test or gate run, says it is the only way a worktree is prepared while `worktreePreparation` is not empty (the agent installs, links or copies no dependencies itself), and says a failing step (exit 3) means no gate and a flag naming the command and its exit status; the task-choice step becomes step 4. `## Resume (stage `resume`)` prepares a worktree it adds in the same way and runs the step again when `gate-run` refuses a gate because the preparation failed. Every existing sentence is kept. SKILL.md, section 7 "Orchestrator configuration": `worktreePreparation` in the list of team policy keys and one bullet on the setting, `prepare-worktree` and the `gate-run` refusal.'
+        objectiveRefs:
+        - WI-0318-20000000_OBJ-004
+        paths:
+        - .claude/agents/sdlc-implementer.md
+        - SKILL.md
+      - id: WI-0318-20000000_CHANGE-005
+        type: test-code
+        summary: 'Two new marked test files with eleven tests: tests/claude-entry-dispatch/WI-0318.test.ts (ten cases, on temporary repositories with a temporary HOME and sdlc home, preparation commands that only write files and no package installation) and tests/agent-definitions/WI-0318.test.ts (TC-IMPLEMENTER-DEFINITION).'
+        objectiveRefs:
+        - WI-0318-20000000_OBJ-001
+        - WI-0318-20000000_OBJ-002
+        - WI-0318-20000000_OBJ-003
+        - WI-0318-20000000_OBJ-004
+        paths:
+        - tests/claude-entry-dispatch/WI-0318.test.ts
+        - tests/agent-definitions/WI-0318.test.ts
+      - id: WI-0318-20000000_CHANGE-006
+        type: test-code
+        summary: 'Three re-pins with no marker, no test case and no title change, each required by WI-0318_REQ_001 (which amends WI-0283_REQ_001 and WI-0294_REQ_002 by adding a team policy key and a printed default): (1) tests/configuration-layers.test.ts, `policy` document of WI-0283-10000000_TC-SCHEMA gains `worktreePreparation: [''yarn install'']`, because the test pins `POLICY_KEYS`; (2) tests/claude-entry-dispatch.test.ts, the configuration WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG expects for a stored session gains `worktreePreparation: []`, because a stored session is read with the defaults of keys it lacks; (3) tests/support/cli-command-fixtures/config-show.json, the printed defaults of `config show` and `config show --origin` gain the `/worktreePreparation = []` line (with `(defaults)`), read by WI-0060-10000000_TC-COMMAND-CHARACTERIZATION.'
+        objectiveRefs:
+        - WI-0318-20000000_OBJ-001
+        paths:
+        - tests/configuration-layers.test.ts
+        - tests/claude-entry-dispatch.test.ts
+        - tests/support/cli-command-fixtures/config-show.json
+      testImplementations:
+      - testCaseRef: WI-0318-10000000#test-case/WI-0318-10000000_TC-SETTING
+        path: tests/claude-entry-dispatch/WI-0318.test.ts
+        selector: WI-0318-10000000_TC-SETTING defaults worktreePreparation to [], resolves it from the committed file and the per-user repository file, and has the schema accept it
+        traceMarker: 'SDLC-TEST-CASE: WI-0318-10000000_TC-SETTING'
+      - testCaseRef: WI-0318-10000000#test-case/WI-0318-10000000_TC-SETTING-REFUSED
+        path: tests/claude-entry-dispatch/WI-0318.test.ts
+        selector: WI-0318-10000000_TC-SETTING-REFUSED refuses a worktreePreparation that is not an array of non-empty strings, naming the file and the key, and has the schema reject it
+        traceMarker: 'SDLC-TEST-CASE: WI-0318-10000000_TC-SETTING-REFUSED'
+      - testCaseRef: WI-0318-10000000#test-case/WI-0318-10000000_TC-PREPARE
+        path: tests/claude-entry-dispatch/WI-0318.test.ts
+        selector: WI-0318-10000000_TC-PREPARE runs the claimed configuration commands in order in the root of the context worktree and logs one event with each command, its exit code and its duration
+        traceMarker: 'SDLC-TEST-CASE: WI-0318-10000000_TC-PREPARE'
+      - testCaseRef: WI-0318-10000000#test-case/WI-0318-10000000_TC-ONCE-PER-WORKTREE
+        path: tests/claude-entry-dispatch/WI-0318.test.ts
+        selector: WI-0318-10000000_TC-ONCE-PER-WORKTREE starts nothing in a prepared worktree and prepares a worktree again that was removed and added at the same path
+        traceMarker: 'SDLC-TEST-CASE: WI-0318-10000000_TC-ONCE-PER-WORKTREE'
+      - testCaseRef: WI-0318-10000000#test-case/WI-0318-10000000_TC-NOT-CONFIGURED
+        path: tests/claude-entry-dispatch/WI-0318.test.ts
+        selector: WI-0318-10000000_TC-NOT-CONFIGURED starts nothing, logs nothing and leaves the worktree as it was with worktreePreparation []
+        traceMarker: 'SDLC-TEST-CASE: WI-0318-10000000_TC-NOT-CONFIGURED'
+      - testCaseRef: WI-0318-10000000#test-case/WI-0318-10000000_TC-NOT-CONTEXT-WORKTREE
+        path: tests/claude-entry-dispatch/WI-0318.test.ts
+        selector: WI-0318-10000000_TC-NOT-CONTEXT-WORKTREE refuses the planning worktree and the main checkout without starting a command
+        traceMarker: 'SDLC-TEST-CASE: WI-0318-10000000_TC-NOT-CONTEXT-WORKTREE'
+      - testCaseRef: WI-0318-10000000#test-case/WI-0318-10000000_TC-PREPARATION-FAILS
+        path: tests/claude-entry-dispatch/WI-0318.test.ts
+        selector: WI-0318-10000000_TC-PREPARATION-FAILS stops at the failing command with exit 3 and a line that names it and its exit status, and starts again on the next run
+        traceMarker: 'SDLC-TEST-CASE: WI-0318-10000000_TC-PREPARATION-FAILS'
+      - testCaseRef: WI-0318-10000000#test-case/WI-0318-10000000_TC-GATE-RUN-REFUSED
+        path: tests/claude-entry-dispatch/WI-0318.test.ts
+        selector: WI-0318-10000000_TC-GATE-RUN-REFUSED runs no gate in a worktree whose latest preparation failed, and runs it once the worktree is prepared
+        traceMarker: 'SDLC-TEST-CASE: WI-0318-10000000_TC-GATE-RUN-REFUSED'
+      - testCaseRef: WI-0318-10000000#test-case/WI-0318-10000000_TC-UNPREPARED-WORKTREE
+        path: tests/claude-entry-dispatch/WI-0318.test.ts
+        selector: WI-0318-10000000_TC-UNPREPARED-WORKTREE runs the gate of a worktree in which prepare-worktree never ran as before and prepares nothing
+        traceMarker: 'SDLC-TEST-CASE: WI-0318-10000000_TC-UNPREPARED-WORKTREE'
+      - testCaseRef: WI-0318-10000000#test-case/WI-0318-10000000_TC-OWN-BRANCH
+        path: tests/claude-entry-dispatch/WI-0318.test.ts
+        selector: WI-0318-10000000_TC-OWN-BRANCH prepares a context branch with its own package.json and lockfile from its own files and links nothing from the main checkout
+        traceMarker: 'SDLC-TEST-CASE: WI-0318-10000000_TC-OWN-BRANCH'
+      - testCaseRef: WI-0318-10000000#test-case/WI-0318-10000000_TC-IMPLEMENTER-DEFINITION
+        path: tests/agent-definitions/WI-0318.test.ts
+        selector: WI-0318-10000000_TC-IMPLEMENTER-DEFINITION runs prepare-worktree after the lock is released and after a missing worktree is added, and prepares a worktree in no other way
+        traceMarker: 'SDLC-TEST-CASE: WI-0318-10000000_TC-IMPLEMENTER-DEFINITION'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0318-20000000_OBJ-001
+      - WI-0318-20000000_OBJ-002
+      - WI-0318-20000000_OBJ-003
+      - WI-0318-20000000_OBJ-004
+      tests:
+      - id: WI-0318-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0318-10000000#test-case/WI-0318-10000000_TC-SETTING
+        - WI-0318-10000000#test-case/WI-0318-10000000_TC-SETTING-REFUSED
+        - WI-0318-10000000#test-case/WI-0318-10000000_TC-PREPARE
+        - WI-0318-10000000#test-case/WI-0318-10000000_TC-ONCE-PER-WORKTREE
+        - WI-0318-10000000#test-case/WI-0318-10000000_TC-NOT-CONFIGURED
+        - WI-0318-10000000#test-case/WI-0318-10000000_TC-NOT-CONTEXT-WORKTREE
+        - WI-0318-10000000#test-case/WI-0318-10000000_TC-PREPARATION-FAILS
+        - WI-0318-10000000#test-case/WI-0318-10000000_TC-GATE-RUN-REFUSED
+        - WI-0318-10000000#test-case/WI-0318-10000000_TC-UNPREPARED-WORKTREE
+        - WI-0318-10000000#test-case/WI-0318-10000000_TC-OWN-BRANCH
+        - WI-0318-10000000#test-case/WI-0318-10000000_TC-IMPLEMENTER-DEFINITION
+        target: tests/claude-entry-dispatch/WI-0318.test.ts tests/agent-definitions/WI-0318.test.ts
+        command: yarn vitest run tests/claude-entry-dispatch/WI-0318.test.ts tests/agent-definitions/WI-0318.test.ts
+        status: passed
+        result: 'All eleven executable cases pass: `yarn vitest run tests/claude-entry-dispatch/WI-0318.test.ts tests/agent-definitions/WI-0318.test.ts` exit 0, 11 tests passed in 2 files. Fail-without-change proof (.claude/.scratch/WI-0318/implementer-fail-before.txt and implementer-fail-before-config.txt): with the production files restored to master and the new tests kept, TC-PREPARE, TC-ONCE-PER-WORKTREE, TC-NOT-CONFIGURED, TC-NOT-CONTEXT-WORKTREE, TC-PREPARATION-FAILS, TC-GATE-RUN-REFUSED and TC-OWN-BRANCH fail (`unknown command "prepare-worktree"`, exit 1 instead of 0 or 3), and TC-SETTING and TC-SETTING-REFUSED fail with the configuration check and schema restored (implementer-fail-before-config.txt: 2 failed). TC-UNPREPARED-WORKTREE passes either way because it pins today''s `gate-run` behavior that must not change. TC-IMPLEMENTER-DEFINITION fails with .claude/agents/sdlc-implementer.md restored to master and passes with the change (.claude/.scratch/WI-0318/implementer-fail-before-definition.txt: 1 failed; implementer-wi0318-tests.txt: 2 files, 11 tests passed).'
+      - id: WI-0318-20000000_EXEC-002
+        type: cli-audit
+        testCaseRefs:
+        - WI-0318-10000000#test-case/WI-0318-10000000_TC-SCOPE-AND-GATES
+        target: The WI-0318 context branch
+        command: git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0318
+        status: passed
+        result: 'Run after the final edit through STATE gate-run, in the context worktree: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (133 files passed, 1767 tests passed, 1 skipped; .claude/.scratch/WI-0318/implementer-final2-yarn-test.txt, summary implementer-gates-summary-2.txt); node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0318 exit 0 with no findings. `git diff` of the branch against master touches only the implementation task''s ownedPaths and paths under .docs/work-items/WI-0318/; .sdlc/config.json, src/cli/commands/work-item/start.command.ts and src/core/work-item-start.ts are unchanged, and the state script''s diff changes no line of `prepareCheckout`, `checkGatesAt` or `runPrimaryGates`. No test or marker is removed; the four removed or changed lines (one in tests/configuration-layers.test.ts, one in tests/claude-entry-dispatch.test.ts, two rows of config-show.json) are the three re-pins named in CHANGE-006 (WI-0318_REQ_001).'
+    limitations:
+    - The tests run `prepare-worktree` and `gate-run` on temporary repositories with a temporary HOME and sdlc home and preparation commands that only write files; no package installation runs and no real orchestrator session or real package manager is exercised, so that an offline `yarn install` works in a real worktree is not proven here.
+    - The preparation record lives in the worktree's own Git directory, so a worktree that is removed and added again at the same path is prepared again, but a worktree whose Git directory is copied or restored by hand would keep the old record. Worktrees that exist without a record are neither prepared nor refused a gate, as the requirements say.
+    - The branch is 15 commits behind master (planning and start commits of other work items, WI-0337 changes to src/core/work-item-validation.ts); none touches a path of this work item, so it was not rebased. WI-0327, which adds the policy key `testRunners` in the same files, had not landed when this branch was finished; whichever lands second keeps both keys and re-pins the same three tests.

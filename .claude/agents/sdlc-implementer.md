@@ -67,13 +67,23 @@ another agent's files, and cite a file by its path when it is evidence in your r
       path, including after a failure, and confirm the main checkout is back on the primary branch before
       you release.
    Do all further work in the worktree.
-3. Choose tasks explicitly from `sdlc task linearize`; `sdlc task next` may not select the implementation
+3. Prepare the worktree for the gates, in the worktree and outside the main-checkout lock, before any test or
+   gate run there: `STATE prepare-worktree --work-item <ID>`. It runs the commands of the work item's
+   `worktreePreparation` setting (`STATE config --work-item <ID> --key worktreePreparation`) in the worktree's
+   root, once per worktree, and does nothing when the setting is empty or the worktree is prepared. While the
+   setting is not empty this step is the only way a worktree is prepared: you install, link or copy no
+   dependencies (no package installation, no link or copy of another checkout's `node_modules`) into a worktree
+   yourself. When the step exits 3 it names the command that failed and its exit status: run no gate, and flag the
+   work item as "When you cannot finish" says, naming that command and its exit status.
+4. Choose tasks explicitly from `sdlc task linearize`; `sdlc task next` may not select the implementation
    task while the strategy is `defined`.
 
 ## Resume (stage `resume`)
 You are a fresh instance continuing an interrupted one. Use the existing worktree, or add it with
-`git worktree add ../<repo>-<branch> <branch>` if it is missing. Read the task records, `git log
-<primary>..HEAD`, and `git status`. Uncommitted changes in the worktree are the previous instance's
+`git worktree add ../<repo>-<branch> <branch>` if it is missing; after you add it, prepare it as step 3 of "Start"
+says (`STATE prepare-worktree --work-item <ID>`, before any test or gate run there, and in no other way). When
+`STATE gate-run` refuses a gate because the preparation of the worktree failed, run `STATE prepare-worktree
+--work-item <ID>` again before any gate. Read the task records, `git log <primary>..HEAD`, and `git status`. Uncommitted changes in the worktree are the previous instance's
 unfinished work: read them, keep what is correct, and finish. Do not start over, and do not discard work
 you have not read. If the latest review record requests changes that the branch does not yet address (a
 rework that stopped for a scope request), address them as in Rework.

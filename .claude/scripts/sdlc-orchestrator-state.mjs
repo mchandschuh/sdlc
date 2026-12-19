@@ -26,6 +26,10 @@
 //            process of the command (the shell and all its descendants, found with `ps` when the signal
 //            arrives), not only to the shell: dash does not exec the last command of `sh -c`, so the gate
 //            is a grandchild of gate-run. The command stays in gate-run's process group.
+//            While the latest `prepare-worktree` run of the worktree it is started in failed (WI-0318), it runs no gate:
+//            it logs no event, takes no turn, starts no command, prints one line that names the failed preparation command
+//            and its exit status, and exits 1. A worktree in which `prepare-worktree` never ran runs its gate as before;
+//            gate-run never runs a preparation command.
 //   load-run --work-item <ID> --agent <name> --command <command line>
 //            Run a command that loads the host on purpose (test processes started side by side, or test runs
 //            started so that they overlap) as gate-run runs one: once, through the shell, in the current
@@ -41,6 +45,23 @@
 //            event. A missing --agent or --command, or a --work-item that is not a work-item identifier
 //            (`steward` included), exits 1 before anything starts or is logged. No limit applies to the
 //            processes its command starts.
+//   prepare-worktree --work-item <ID>
+//            Prepare the worktree it is started in for the gates (WI-0318). Run it in the root of the context worktree of
+//            the started work item <ID> (the worktree, or a directory below it, that has the context branch checked out
+//            that work-item.json of <ID> on the primary branch names), as soon as the worktree exists. It runs the commands
+//            of `worktreePreparation` of the work item's configuration (the one `config --work-item <ID>` prints) in order,
+//            each through the shell with the worktree's root as its working directory, their output on standard error, and
+//            logs one `worktree-prepare` event (`workItemId`, `worktree`, `commands`: `{ command, exitCode, durationMs }` of
+//            each command it started). It prepares once per worktree: the record that every command exited 0 lives in the
+//            worktree's own Git directory (`sdlc-worktree-preparation.json`), so a prepared worktree starts no command,
+//            logs no event and exits 0, and a worktree added again after its removal is prepared again. With
+//            `worktreePreparation` `[]` it starts nothing, logs nothing and marks nothing. A command that exits with a
+//            status other than 0 ends the preparation: no later command starts, it prints one line that names the command
+//            and its exit status, records the failure, logs the event and exits 3; the next run starts again, and every run
+//            that exits 0 removes a recorded failure. Any other worktree, a planning worktree or the main checkout
+//            included, starts no command, logs no event and exits 1 with one line naming the branch checked out there.
+//            It creates no file, directory or link in a working tree itself, and links no other checkout's packages.
+//            While the latest preparation of a worktree failed, `gate-run` started in it runs no gate (see gate-run).
 //   status                                Print the entry session, claims, locks and per-item state.
 //
 //   claim   --work-item <ID|steward|stability-improver> --stage <stage> --agent <name> [--round <n>]
@@ -407,8 +428,8 @@
 // for the merge and the removals of `land-plan`.
 //
 // Exit codes: 0 done; 1 usage or state error; 2 lock, claim, scope request or amendment request is held by someone else;
-// 3 overlap found, scope or amendment request refused, a primary-branch gate failed, a refresh record does not cover its branch, or a
-// land-plan check, merge or later step failed.
+// 3 overlap found, scope or amendment request refused, a primary-branch gate failed, a refresh record does not cover its branch, a
+// land-plan check, merge or later step failed, or a command of `prepare-worktree` failed.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -725,6 +746,43 @@ function gateEnvironment() {
   const environment = { ...process.env };
   for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX', 'GIT_OBJECT_DIRECTORY']) delete environment[name];
   return environment;
+}
+
+const PREPARATION_RECORD = 'sdlc-worktree-preparation.json';
+
+/**
+ * The file that records the preparation of the worktree whose root is `root`: in the worktree's own Git directory, which
+ * `git worktree remove` deletes with the worktree, never in the working tree. Undefined when Git cannot say.
+ */
+function preparationRecordPath(root) {
+  const directory = git(root, ['rev-parse', '--absolute-git-dir'])?.trim();
+  return directory ? join(directory, PREPARATION_RECORD) : undefined;
+}
+
+/** The preparation record of the worktree at `root` (`{ state: 'prepared' }` or `{ state: 'failed', command, exitCode }`), or undefined. */
+function readPreparationRecord(root) {
+  const path = preparationRecordPath(root);
+  const record = path === undefined ? undefined : readJsonFile(path);
+  return typeof record === 'object' && record !== null && (record.state === 'prepared' || record.state === 'failed') ? record : undefined;
+}
+
+/** Run one preparation command through the shell in `root`, its output on standard error; resolves to `{ exitCode }`. */
+function runPreparationCommand(command, root) {
+  return new Promise((resolveRun) => {
+    let child;
+    const forward = (signal) => child?.kill(signal);
+    for (const signal of FORWARDED_SIGNALS) process.on(signal, forward);
+    const finish = (result) => {
+      for (const signal of FORWARDED_SIGNALS) process.off(signal, forward);
+      resolveRun(result);
+    };
+    child = spawn(command, { shell: true, stdio: ['ignore', 2, 2], cwd: root, env: gateEnvironment() });
+    child.on('error', (error) => {
+      console.error(`sdlc-orchestrator-state: could not start the command: ${error.message}`);
+      finish({ exitCode: 127 });
+    });
+    child.on('exit', (code, signal) => finish({ exitCode: exitStatus(code, signal) }));
+  });
 }
 
 /** Run every gate in `checkout`, in order, each with its stdout and stderr captured together in one file. */
@@ -1494,6 +1552,12 @@ const commands = {
     const command = required(options, 'command');
     const limit = loadConfig(root).gateConcurrency;
     if (!Number.isInteger(limit) || limit < 1) throw new UsageError(`gateConcurrency must be an integer of at least 1, not ${JSON.stringify(limit)}`);
+    // A worktree whose latest preparation failed runs no gate, so a missing installation is never recorded as a failed gate.
+    const worktree = repositoryRoot(process.cwd()) ?? root;
+    const preparation = readPreparationRecord(worktree);
+    if (preparation?.state === 'failed') {
+      throw new UsageError(`no gate runs in ${worktree}: its preparation failed, the command "${preparation.command}" exited with status ${preparation.exitCode}; run prepare-worktree --work-item ${workItemId} there first`);
+    }
     return runCounted(root, { kind: 'gate', workItemId, agent, command, limit });
   },
 
@@ -1503,6 +1567,55 @@ const commands = {
     const agent = required(options, 'agent');
     const command = required(options, 'command');
     return runCounted(root, { kind: 'load', workItemId, agent, command, limit: Infinity });
+  },
+
+  // Prepares the worktree it is started in. Standard output: one JSON line on success; the commands' output goes to standard error.
+  async 'prepare-worktree'(root, options) {
+    const id = workItem(options);
+    const primary = primaryBranch(root, {});
+    let context;
+    try {
+      context = JSON.parse(git(root, ['show', `refs/heads/${primary}:.docs/work-items/${id}/work-item.json`]) ?? 'null')?.context?.branch?.name;
+    } catch {
+      context = undefined;
+    }
+    if (typeof context !== 'string' || context.length === 0) throw new UsageError(`${id} has no context branch in its work-item.json on ${primary}`);
+    const branch = git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])?.trim() || undefined;
+    if (branch !== context) {
+      throw new UsageError(`cannot prepare ${root}: ${branch === undefined ? 'no branch' : `the branch ${branch}`} is checked out there, not the context branch ${context} of ${id}`);
+    }
+    const recordPath = preparationRecordPath(root);
+    if (recordPath === undefined) throw new Error(`cannot find the Git directory of ${root}`);
+    const record = readPreparationRecord(root);
+    if (record?.state === 'prepared') {
+      print({ workItemId: id, worktree: root, prepared: true, ran: false });
+      return 0;
+    }
+    const commandLines = loadConfig(root, id).worktreePreparation;
+    if (!Array.isArray(commandLines) || commandLines.length === 0) {
+      rmSync(recordPath, { force: true });
+      print({ workItemId: id, worktree: root, prepared: false, ran: false, configured: false });
+      return 0;
+    }
+    const commands = [];
+    let failed;
+    for (const command of commandLines) {
+      const started = Date.now();
+      const { exitCode } = await runPreparationCommand(command, root);
+      commands.push({ command, exitCode, durationMs: Date.now() - started });
+      if (exitCode !== 0) {
+        failed = { command, exitCode };
+        break;
+      }
+    }
+    logEvent(root, { type: 'worktree-prepare', workItemId: id, worktree: root, commands });
+    writeJsonFile(recordPath, { state: failed ? 'failed' : 'prepared', workItemId: id, ...(failed ?? {}), at: new Date().toISOString() });
+    if (failed) {
+      console.error(`sdlc-orchestrator-state: the preparation of ${root} failed: the command "${failed.command}" exited with status ${failed.exitCode}`);
+      return 3;
+    }
+    print({ workItemId: id, worktree: root, prepared: true, ran: true, commands });
+    return 0;
   },
 
   status(root) {
