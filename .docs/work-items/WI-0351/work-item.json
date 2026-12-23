@@ -1,0 +1,253 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0351",
+  "status": "planned",
+  "title": "gate-run: hold one turn for a sequence of gates, and give a waiting integrator the next free turn",
+  "type": "feature",
+  "priority": "high",
+  "authoredBy": "sdlc-stability-improver WI-0190",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Let one `STATE gate-run` invocation of .claude/scripts/sdlc-orchestrator-state.mjs run a sequence of commands, given as repeated `--command` options, under one of the `gateConcurrency` turns: it waits once, runs the commands in order, stops at the first one that fails and exits with its status. The event log keeps one `gate-start` and one `gate-end` event per command, with the wait on the first. A waiting `gate-run` of the work item that the owner record of a held integrator lock names takes the next free turn before the waiting runs of other work items, without interrupting a running command and within `gateConcurrency`. The implementer, reviewer and integrator definitions name the sequence form where they tell the agent to run every gate, and tests pin the behavior and the definitions. An invocation with one `--command` behaves as before.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0351-gate-run-sequence-one-turn",
+      "created": false,
+      "rationale": "Isolates the change to the gate turns, the three agent definitions and the tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nObserved in the sdlc repository (~/src/github/sdlc) by the stability review of WI-0127, WI-0134,\nWI-0139, WI-0164 and WI-0190, all merged on 2026-12-02. Sources: the `gate-start` and `gate-end` events of the\norchestrator event log, and the transcripts of the agents the dispatcher session of 2026-12-01T20:00:07Z\nstarted. All times are UTC.\n\n`STATE gate-run` takes one turn for one command (`takeGateTurn` in\n`.claude/scripts/sdlc-orchestrator-state.mjs`), and turns are served in ticket order, `gateConcurrency` (2 in\nforce) at a time. The implementer, reviewer and integrator definitions tell the agent to run every configured\ngate (`yarn typecheck`, `yarn build`, `yarn test`) \"in order, each through\" its own `gate-run` call. Two things\nfollow:\n\n- A `yarn typecheck` or `yarn build` that runs for 2 seconds waits for a turn like a full-suite run of 60 to\n  100 seconds does.\n- An agent that has finished one gate gives its turn back and joins the end of the queue for its next gate, so\n  one pass over the three gates can wait three times.\n\nHow often. Between 2026-12-01T18:00Z and 2026-12-02T16:30Z, leaving out one run that waited across the night\nwhile the host was offline:\n\n| Gate runs | Count | Waited for a turn | Ran |\n| --- | --- | --- | --- |\n| `yarn typecheck` and `yarn build` | 443 | 23,611 s (123 waits over 10 s, 90 of 30 s or more) | 1,522 s |\n| Full suite (`yarn test ...`) | 294 | 23,558 s | (not comparable: includes the offline period) |\n| Gate runs that began within 5 s of the end of the same agent's previous gate run for the same work item | 443 | 18,649 s (70 waits over 10 s) | |\n| Gate runs of `sdlc-integrator`, made while it holds the integrator lock | 192 | 3,717 s (37 waits over 10 s) | 8,176 s |\n\nIn the five reviewed work items (2026-12-02, except where a date is given):\n\n- WI-0190 re-review: `yarn typecheck` waited 63.6 s (ran 3.1 s), then `yarn build` waited 85.3 s (ran 2.1 s),\n  then the suite waited 2.5 s. The Bash call that ran the three gates outlived its time limit and was moved to\n  the background at 16:20:34; the reviewer then made three calls to find a way to wait (a `sleep 200` that the\n  tool refused, a Monitor tool it does not have, an until-loop).\n- WI-0164 implementer: `yarn typecheck` waited 77.0 s (ran 1.6 s); a run of one test file waited 27.1 s (ran\n  1.3 s). The call that ran the three gates was moved to the background at 16:04:38.\n- WI-0139 implementer: `yarn typecheck` 64.8 s, then the suite 15.8 s. WI-0139 reviewer: `yarn typecheck`\n  59.1 s. WI-0164 reviewer: `yarn typecheck` 31.1 s.\n- The integrator, holding the integrator lock of `master`: WI-0190 55.3 s (first run) and 17.8 s (second run),\n  WI-0164 53.9 s, WI-0127 51.5 s, WI-0134 41.2 s. No other work item can be integrated during these waits.\n- WI-0190 review on 2026-12-01: `STATE validate` run through `gate-run` waited 36.8 s (ran 1.6 s).\n\nNearest existing work, none of which covers this: WI-0108 (complete; the limit), WI-0177 (active; signals),\nWI-0228 (active; `primary-gates` within the limit), WI-0247 (planned; the steward's suite run), WI-0274\n(active; the merge train, which runs the gates itself under the limit), and the request drafts\n`WI-0262-sdlc-stability-improver-test-runs-outside-gate-run` (test runs that bypass `gate-run`; it leaves the\nturn rules open) and `WI-0166-steward-load-measurement-beside-gates`.\n\n## Required behavior\n\n- `STATE gate-run` accepts a sequence of commands in one invocation (for example a repeated `--command`, or an\n  option that runs every command `STATE gates --work-item <ID>` prints) and holds one turn from the first\n  command to the last. It runs them in order, stops at the first command that fails, and exits with that\n  command's status; after a sequence that passes it exits 0. Each command's output is passed through as today.\n- The event log keeps one `gate-start` and one `gate-end` per command, with its own `runMs` and exit code, so\n  the wait and the run time of every command stay measurable; the wait is recorded on the first command of the\n  sequence.\n- An invocation with one `--command` behaves as it does today.\n- A waiting `gate-run` whose `--work-item` is the work item named by the owner record of a held integrator lock\n  takes the next free turn before waiting runs of other work items. It never interrupts a running command, and\n  no more than `gateConcurrency` commands execute at once.\n- The implementer, reviewer and integrator definitions name the sequence form where they say to run every\n  gate in order, and the agent-definition tests pin it.\n\n## Scope limits\n\n- No change to the value of `gateConcurrency`, to the agent caps or to which commands are gates:\n  `.claude/sdlc-orchestrator.json` is the user's.\n- No command is exempted from the limit: a short gate still counts as one of the commands executing at once.\n- Test runs that do not go through `gate-run`, signal handling, `primary-gates` and the steward's runs are the\n  requests named above, not this one.\n- The Bash tool's time limit for a call is not changed by this work item.\n- The merge train (WI-0274) is not changed; if it takes turns through `gate-run`, the integrator rule applies to\n  it as to the integrator agent.\n",
+    "sha256": "6c87b8ec3cb8c8af3bbc89448168b972a0ab8134becbc0fa87c50f07e51b9b31"
+  },
+  "dependsOn": [
+    "WI-0108",
+    "WI-0313",
+    "WI-0325"
+  ],
+  "scope": [
+    {
+      "name": "gate-run-sequence",
+      "description": "`gate-run` of .claude/scripts/sdlc-orchestrator-state.mjs accepts repeated `--command` options and runs them in order under one gate turn, stopping at the first command that fails; the usage comment of the script documents it.",
+      "reason": "Request, Required behavior: \"`STATE gate-run` accepts a sequence of commands in one invocation (for example a repeated `--command`, or an option that runs every command `STATE gates --work-item <ID>` prints) and holds one turn from the first command to the last. It runs them in order, stops at the first command that fails, and exits with that command's status; after a sequence that passes it exits 0. Each command's output is passed through as today.\""
+    },
+    {
+      "name": "gate-events-per-command",
+      "description": "One `gate-start` and one `gate-end` event per started command of a sequence, with the invocation's `runId`, the wait on the first command and `waitMs` 0 on the later ones.",
+      "reason": "Request, Required behavior: \"The event log keeps one `gate-start` and one `gate-end` per command, with its own `runMs` and exit code, so the wait and the run time of every command stay measurable; the wait is recorded on the first command of the sequence.\""
+    },
+    {
+      "name": "integrator-turn",
+      "description": "The waiting rule of the gate turns (takeGateTurn): a waiting `gate-run` of the work item that the owner record of a held integrator lock names is ahead of every waiting run of another work item, never starts beside a running `load-run` of another work item, and never exceeds `gateConcurrency`.",
+      "reason": "Request, Required behavior: \"A waiting `gate-run` whose `--work-item` is the work item named by the owner record of a held integrator lock takes the next free turn before waiting runs of other work items. It never interrupts a running command, and no more than `gateConcurrency` commands execute at once.\""
+    },
+    {
+      "name": "definitions",
+      "description": "The \"After the final edit\" bullet of .claude/agents/sdlc-implementer.md, gate step 4 of .claude/agents/sdlc-integrator.md and the gates criterion of .claude/agents/sdlc-reviewer.md name the sequence form.",
+      "reason": "Request, Required behavior: \"The implementer, reviewer and integrator definitions name the sequence form where they say to run every gate in order, and the agent-definition tests pin it.\""
+    },
+    {
+      "name": "gate-wait-kept-right",
+      "description": "`gate-wait` of the same script (WI-0325) keeps reporting an invocation with several commands as in progress until its last command has ended, and keeps naming the run that holds a turn `running` when that run passed a waiting run.",
+      "reason": "No request sentence asks for it: WI-0325_REQ_001 and WI-0325_REQ_003_AC_001 state what `gate-wait` reports from the gate events and the turn order, this work item changes both, and without it `gate-wait` would report a sequence as ended after its first command (WI-0351_REQ_005)."
+    },
+    {
+      "name": "tests",
+      "description": "New test files tests/claude-entry-dispatch/WI-0351.test.ts (state-script behavior on temporary repositories, with the helpers of tests/support/claude-entry-dispatch.ts and tests/support/primary-gates.ts) and tests/agent-definitions/WI-0351.test.ts (the definition pins, with the helpers of tests/support/agent-definitions.ts).",
+      "reason": "Proves the behavior on temporary repositories and the definition text, following the repository rule that a test about the state script or an agent definition goes in the work item's own file."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "limit-caps-and-gate-list",
+      "description": "Do not change the value or the default of `gateConcurrency`, the agent caps or which commands are gates. The request names `.claude/sdlc-orchestrator.json`, which is no longer read (SKILL.md section 7, \"Orchestrator configuration\"); the values live in the files listed here and in the per-user configuration files.",
+      "reason": "Request, Scope limits: \"No change to the value of `gateConcurrency`, to the agent caps or to which commands are gates: `.claude/sdlc-orchestrator.json` is the user's.\"",
+      "forbiddenFileWrites": [
+        "config/defaults.json",
+        ".sdlc/config.json",
+        "schemas/sdlc-config/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-command-exempt-from-the-limit",
+      "description": "Do not exempt any command from the limit: every command of a sequence, a short one included, executes while its invocation holds one of the `gateConcurrency` turns, and the run that takes the next free turn still waits for a free turn.",
+      "reason": "Request, Scope limits: \"No command is exempted from the limit: a short gate still counts as one of the commands executing at once.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "merge-train-and-other-runners",
+      "description": "Do not change the merge train. It keeps calling `gate-run` once per gate, and its integrator lock keeps an owner record that names no work item, so its runs take their turns as before. The branch refresher, the rebaser definition and the steward definition, which the request does not name, are not changed either.",
+      "reason": "Request, Scope limits: \"The merge train (WI-0274) is not changed; if it takes turns through gate-run, the integrator rule applies to it as to the integrator agent.\" and \"the steward's runs are the requests named above, not this one.\"",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-merge-train.mjs",
+        ".claude/agents/sdlc-steward.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-requests",
+      "description": "Do not change which test runs must go through `gate-run` (the agent guard), the forwarding of signals to a running command, `primary-gates`, `load-run`, or the time limit of a Bash call.",
+      "reason": "Request, Scope limits: \"Test runs that do not go through `gate-run`, signal handling, `primary-gates` and the steward's runs are the requests named above, not this one.\" and \"The Bash tool's time limit for a call is not changed by this work item.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation-and-publication",
+      "description": "Tests use temporary repositories; they never read or write this repository's .docs data or orchestrator state, the user's HOME or configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0351_REQ_001",
+        "name": "sequence-under-one-turn",
+        "description": "`STATE gate-run` must accept several `--command` options in one invocation, each one command line, and run them as one sequence under one of the `gateConcurrency` turns: it waits for a turn once, runs the commands in the order given, each through the shell in the directory it was started from, holds the turn from the start of the first command to the end of the last command it runs, stops at the first command that ends with a status other than 0 and exits with that status, and exits 0 after a sequence in which every command exited 0. The output of each command passes through unchanged.",
+        "reason": "Request, Required behavior: \"`STATE gate-run` accepts a sequence of commands in one invocation (for example a repeated `--command`, or an option that runs every command `STATE gates --work-item <ID>` prints) and holds one turn from the first command to the last. It runs them in order, stops at the first command that fails, and exits with that command's status; after a sequence that passes it exits 0. Each command's output is passed through as today.\" The repeated `--command` is the plan's choice between the two forms the request gives as examples (see the planning commit's Decisions). The refusal of an empty command is the invalid input the new form implies.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0351_REQ_001_AC_001",
+            "description": "With `gateConcurrency` 1 and no other run, `gate-run --work-item <ID> --agent <name> --command <A> --command <B> --command <C>` starts A, B and C exactly once each, in that order, each only after the one before it has ended, in the directory `gate-run` was started from. A `gate-run` of another work item started from another checkout while A runs does not start its command before C has ended, and then runs it. The stdout and the stderr of the invocation are the bytes of A, B and C in that order with nothing added, and it exits 0."
+          },
+          {
+            "id": "WI-0351_REQ_001_AC_002",
+            "description": "When B exits 7, the invocation exits 7 and C is never started; a `gate-run` of another work item that was waiting for the turn starts its command after B has ended. When B is ended by a signal, the invocation exits 128 plus the signal number and C is never started."
+          },
+          {
+            "id": "WI-0351_REQ_001_AC_003",
+            "description": "A `--command` whose value is empty, among other `--command` options, makes `gate-run` exit 1 with an error on stderr: no command of the invocation starts and no `gate-start` or `gate-end` event is logged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0351_REQ_002",
+        "name": "events-per-command",
+        "description": "The event log must keep one `gate-start` and one `gate-end` event for every command of a sequence that is started, each `gate-end` with the `runMs` and the `exitCode` of its own command. The wait for the turn is recorded as `waitMs` on the first command; the later commands record `waitMs` 0. Every event of one invocation carries the `runId` of the invocation, and a command that is never started logs nothing.",
+        "reason": "Request, Required behavior: \"The event log keeps one `gate-start` and one `gate-end` per command, with its own `runMs` and exit code, so the wait and the run time of every command stay measurable; the wait is recorded on the first command of the sequence.\" The shared `runId`, the time at which the `gate-start` of a later command is logged and the `waitMs` 0 of the later commands are the plan's reading of that sentence (see the planning commit's Decisions).",
+        "amends": [
+          {
+            "ref": "WI-0318_REQ_003",
+            "kind": "amends",
+            "reason": "WI-0108_REQ_004_AC_001, which the code and tests follow as WI-0318_REQ_003 amended it (`sdlc work-item amendments --work-item WI-0108`), says that each run logs \"a `gate-start` event when `gate-run` starts, before any wait\" and a `gate-end` event with \"`waitMs` (from the start of `gate-run` to the start of its command)\". In an invocation with several `--command` options that holds for the first command only: the `gate-start` of each later command is logged when that command starts, its `waitMs` is 0, and all events of the invocation share one `runId`. An invocation with one `--command` logs its two events as before, and a `gate-run` refused for a failed preparation (WI-0318_REQ_003) still logs none."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0351_REQ_002_AC_001",
+            "description": "An invocation of three commands A, B and C that waits for a turn and whose commands all exit 0 logs, in this order, `gate-start` of A (logged while the invocation still waits), `gate-end` of A, `gate-start` of B, `gate-end` of B, `gate-start` of C and `gate-end` of C, and no other gate event. All six carry the same `runId` and the `workItemId` and `agent` given, and each carries the command line of its own command as `command`. Each `gate-end` has `exitCode` 0 and a `runMs` that covers its own command only. The `waitMs` of the `gate-end` of A is the time from the start of `gate-run` to the start of A; the `waitMs` of the `gate-end` events of B and C is 0."
+          },
+          {
+            "id": "WI-0351_REQ_002_AC_002",
+            "description": "When B exits 7, the invocation logs exactly `gate-start` of A, `gate-end` of A with `exitCode` 0, `gate-start` of B and `gate-end` of B with `exitCode` 7; no event names C."
+          }
+        ]
+      },
+      {
+        "id": "WI-0351_REQ_003",
+        "name": "integrator-takes-next-free-turn",
+        "description": "A waiting `gate-run` whose `--work-item` is the work item that the owner record of a held integrator lock names, whichever merge target the lock belongs to, must take the next free turn before every waiting run of another work item, the `gate-run` runs and the `load-run` runs of other work items alike. It must never interrupt a running command: it starts its command only when fewer than `gateConcurrency` gate commands execute and no `load-run` of another work item runs its command, and at no time may more than `gateConcurrency` gate commands execute. Without a held integrator lock whose owner record names the work item of the run, turns are given as before.",
+        "reason": "Request, Required behavior: \"A waiting `gate-run` whose `--work-item` is the work item named by the owner record of a held integrator lock takes the next free turn before waiting runs of other work items. It never interrupts a running command, and no more than `gateConcurrency` commands execute at once.\" A `load-run` waits in the same queue as the `gate-run` runs (takeGateTurn), so a waiting `load-run` of another work item is a waiting run of another work item; passing it keeps one order for all waiting runs (see the planning commit's Decisions). The same rule is evaluated for every held integrator lock, the merge train's included (Scope limits: \"if it takes turns through gate-run, the integrator rule applies to it as to the integrator agent\"). The owner record the merge train writes names no work item, and making it name one is a change of the merge train, which the same scope limit excludes (\"The merge train (WI-0274) is not changed\"); so this work item does not shorten the waits of the merge train's gate runs.",
+        "amends": [
+          {
+            "ref": "WI-0313_REQ_002",
+            "kind": "amends",
+            "reason": "WI-0313_REQ_002 says \"A waiting `load-run` is not passed by gate runs that started waiting after it\", and its reason says that runs wait \"in the order runs started waiting\", which is also how the gate runs of WI-0108_REQ_001 and WI-0228_REQ_001 get their turns as WI-0313_REQ_002 amended them. A `gate-run` of the work item that the owner record of a held integrator lock names is now ahead of every waiting run of another work item, a waiting `load-run` included, whenever it started waiting. Everything else WI-0313_REQ_002 states stays: no gate run of another work item starts its command while a `load-run` command runs, a `load-run` starts only when no gate run of another work item executes, and without such a lock the order is the order in which the runs started waiting."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0351_REQ_003_AC_001",
+            "description": "With `gateConcurrency` 1 and the integrator lock of the primary branch held with an owner record that names WI-0001: while a `gate-run` of WI-0002 runs its command and a `gate-run` of WI-0003 waits for the turn, a `gate-run` of WI-0001 started after the WI-0003 run began waiting does not start its command while the WI-0002 command runs. When that command has ended, the WI-0001 command starts, and the WI-0003 command does not start before the WI-0001 command has ended and then runs. Every run exits with the exit code of its own command. The order is the same when the lock that names WI-0001 is the integrator lock of another merge target (`lock --name integrator --target <branch>`) and the lock of the primary branch is free."
+          },
+          {
+            "id": "WI-0351_REQ_003_AC_002",
+            "description": "With `gateConcurrency` 2 and an integrator lock held that names WI-0001: while two commands of other work items run and a third `gate-run` of another work item waits, a `gate-run` of WI-0001 does not start its command; when one of the two commands has ended it starts, the waiting run of the other work item does not, and exactly two commands run. When several `gate-run` runs of WI-0001 and of other work items are started at the same time, at no time do more than two of their commands execute, and every run ends with the exit code of its own command."
+          },
+          {
+            "id": "WI-0351_REQ_003_AC_003",
+            "description": "With `gateConcurrency` 1, in the arrangement of AC_001 (a WI-0002 command runs, a WI-0003 run waits, a WI-0001 run starts waiting after it), the WI-0003 command starts first and the WI-0001 command starts only after the WI-0003 command has ended, in each of these three cases: no integrator lock is held; the held integrator lock has an owner record that names another work item; the held integrator lock has an owner record that names no work item (as the record the merge train writes)."
+          },
+          {
+            "id": "WI-0351_REQ_003_AC_004",
+            "description": "With `gateConcurrency` 2 and an integrator lock held that names WI-0001: (a) while a `load-run` of WI-0003 runs its command, a `gate-run` of WI-0001 does not start its command until that command has ended, and then runs it; (b) while a `gate-run` of WI-0002 runs its command and a `load-run` of WI-0003 waits for it, a `gate-run` of WI-0001 started after the `load-run` began waiting starts its command while the WI-0002 command still runs, and the `load-run` starts its command only after both gate commands have ended."
+          }
+        ]
+      },
+      {
+        "id": "WI-0351_REQ_004",
+        "name": "definitions-name-the-sequence-form",
+        "description": "The implementer, reviewer and integrator definitions must name the sequence form where they tell the agent to run every gate: the bullet \"After the final edit\" of `## Gates and commits` in .claude/agents/sdlc-implementer.md, gate step 4 of the stage `integrate` in .claude/agents/sdlc-integrator.md, and the review criterion that starts \"Every command that `STATE gates --work-item <ID>` prints\" in .claude/agents/sdlc-reviewer.md. A test must pin the three texts.",
+        "reason": "Request, Required behavior: \"The implementer, reviewer and integrator definitions name the sequence form where they say to run every gate in order, and the agent-definition tests pin it.\" The implementer's bullet and the integrator's step are the two places that say \"in order, each through\" a `gate-run` call; the reviewer's definition has no \"in order\" sentence, and its place that tells the reviewer to run every gate is the review criterion (see the planning commit's Decisions). The pin goes in tests/agent-definitions/WI-0351.test.ts, the work item's own file, as the repository's rule for tests about an agent definition requires.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0351_REQ_004_AC_001",
+            "description": "Each of the three places says to run every command that `STATE gates --work-item <ID>` prints in one call of `STATE gate-run`, and holds, with whitespace collapsed, the statements \"in one call\", \"`STATE gate-run --work-item <ID> --agent <that agent's name>`\", \"one `--command` for each gate, in the printed order\", \"holds one gate turn from the first gate to the last\", \"stops at the first gate that fails\" and \"exits with that gate's status\", the agent's name being sdlc-implementer, sdlc-integrator or sdlc-reviewer. The implementer's bullet and the integrator's step no longer hold \"each through\". The rest of each place stays (`STATE validate --work-item <ID>` and, for the implementer and the integrator, `sdlc hook precommit testCase`), and tests/agent-definitions/WI-0351.test.ts pins the three texts."
+          }
+        ]
+      },
+      {
+        "id": "WI-0351_REQ_005",
+        "name": "gate-wait-follows-a-sequence",
+        "description": "`STATE gate-wait` (WI-0325) must stay right for the runs this work item changes: it must count an invocation with several commands as waiting or running until its last command has ended, report one entry for the ended invocation whose `exitCode` is the status the invocation exited with, and name a run `running` when it holds a turn and `waiting` when it does not, also when the run that holds the turn took it ahead of a run that started waiting earlier.",
+        "reason": "No sentence of the request asks for this. It is needed because the agents use `gate-wait` to learn when a `gate-run` call that their session moved to the background has ended (WI-0325_REQ_006), and a call that runs every gate in one sequence lasts longer than a call for one gate. `gate-wait` decides from the `gate-start` and `gate-end` events and from the turn files (WI-0325_REQ_002): the implementation on the WI-0325 branch counts a run as ended at the first `gate-end` event with its run id and derives `running` from the tickets alone, so without this requirement it would report a sequence as ended with exit code 0 after its first command, and an agent would read the gates as passed while the test suite still runs. A plan never contradicts a requirement of another work item that it does not amend (SKILL.md section 6, \"Amending requirements\"), and WI-0325_REQ_001 and WI-0325_REQ_003_AC_001 state what `gate-wait` reports.",
+        "amends": [
+          {
+            "ref": "WI-0325_REQ_001",
+            "kind": "amends",
+            "reason": "WI-0325_REQ_001_AC_001 and WI-0325_REQ_001_AC_002 take the `command`, `exitCode`, `waitMs` and `runMs` of an entry \"from its `gate-end` event\". An invocation with several `--command` options logs one `gate-end` event per started command with one run id. It is one run and gets one entry: `command`, `exitCode` and `runMs` come from the last `gate-end` event of the invocation (the command that failed, or the last command), so `exitCode` is the status the invocation exited with, and `waitMs` comes from its first `gate-end` event, which records the wait. The run counts as waiting or running until that last event. A run with one command is reported as before."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0351_REQ_005_AC_001",
+            "description": "While an invocation with two `--command` options runs, `gate-wait --work-item <ID> --agent <name> --timeout 1` for its work item and agent exits 4 and reports the run in progress, both while the first command runs and while the second command runs after the first has ended. A `gate-wait` started while the invocation runs returns only after its last command has ended, exits 0, and its `runs` holds one entry for the invocation: its `exitCode` is the status the invocation exited with (7 when the second command exits 7), its `command` is the command line of the second command, and its `waitMs` is the `waitMs` of the `gate-end` event of the first command."
+          },
+          {
+            "id": "WI-0351_REQ_005_AC_002",
+            "description": "In the arrangement of WI-0351_REQ_003_AC_001, while the WI-0001 command runs and the WI-0003 run waits, `gate-wait` reports the WI-0001 run with `state` `running` and the WI-0003 run with `state` `waiting`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0351_REQ_006",
+        "name": "everything-else-unchanged",
+        "description": "Existing behavior is otherwise unchanged: an invocation with one `--command` behaves as it does today; the value of `gateConcurrency`, the agent caps, the gate list, `load-run`, `primary-gates`, the merge train, the branch refresher, the signal handling and the turn files (one file per run, its name and its bare ticket) stay as they are; and the quality gates pass.",
+        "reason": "Request, Required behavior: \"An invocation with one `--command` behaves as it does today.\" Request, Scope limits: \"No change to the value of `gateConcurrency`, to the agent caps or to which commands are gates\", \"No command is exempted from the limit\", \"Test runs that do not go through `gate-run`, signal handling, `primary-gates` and the steward's runs are the requests named above, not this one.\" and \"The merge train (WI-0274) is not changed\". This is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0351_REQ_006_AC_001",
+            "description": "tests/orchestrator-gate-run.test.ts, tests/claude-entry-dispatch/WI-0313.test.ts, tests/claude-entry-dispatch/WI-0318.test.ts, tests/orchestrator-branch-refresher.test.ts and tests/agent-definitions.test.ts are unchanged, and every existing test passes. The branch changes only the implementation task's ownedPaths and .docs/work-items/WI-0351/, and no path under a non-goal's forbiddenFileWrites. Every command `STATE gates --work-item WI-0351` prints, `STATE validate --work-item WI-0351` and `sdlc hook precommit testCase` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0351/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "An orchestrator script command gains a sequence form and the gate turns gain an ordering rule for the integrator; an invocation with one command and every sdlc CLI command, schema and Git hook stay as they are.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

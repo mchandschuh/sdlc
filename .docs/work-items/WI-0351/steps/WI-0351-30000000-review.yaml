@@ -1,0 +1,122 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0351
+taskUid: WI-0351-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0351-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the gate sequence under one turn and the integrator's next free turn
+objective: Independently review the WI-0351 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0351/work-item.json
+    - .docs/work-items/WI-0351/steps/WI-0351-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0351/steps/WI-0351-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/agents/sdlc-implementer.md
+    - .claude/agents/sdlc-reviewer.md
+    - .claude/agents/sdlc-integrator.md
+  informational:
+    - .docs/work-items/WI-0108/work-item.json
+    - .docs/work-items/WI-0313/work-item.json
+    - .docs/work-items/WI-0325/work-item.json
+dependsOn:
+  - WI-0351-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0351/steps/WI-0351-30000000-review.yaml
+  commitSubject: "WI-0351: review(orchestrator): inspect the gate sequence and turn order"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0351
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the sequence form of gate-run, its events, the integrator rule of the gate turns, gate-wait, the three definitions, the unchanged single-command behavior and tests, the new tests, the diff scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0351-20000000
+      result:
+        ref: WI-0351-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: One invocation with several `--command` options waits for a turn once, runs the commands in order while it holds the turn, stops at the first command that fails or is ended by a signal and exits with its status, exits 0 when all pass, passes the output through unchanged, and refuses an empty command before anything starts; an invocation with one `--command` behaves as before.
+        purpose: Verify the sequence.
+        required: true
+        evidenceRefs:
+          - WI-0351-20000000#result/implementation
+      - id: CRIT-002
+        statement: Each started command has one `gate-start` and one `gate-end` event with the invocation's run id and its own command, `runMs` and `exitCode`; the wait is on the first command and the later commands have `waitMs` 0; a command never started logs nothing.
+        purpose: Verify the events.
+        required: true
+        evidenceRefs:
+          - WI-0351-20000000#result/implementation
+      - id: CRIT-003
+        statement: A waiting `gate-run` of the work item that the owner record of a held integrator lock of any merge target names takes the next free turn before every waiting run of another work item, a waiting `load-run` included; it never starts beside a running `load-run` of another work item; no interleaving of runs lets more than `gateConcurrency` gate commands execute or leaves every waiting run waiting for another; a lock without a work item, a lock that names another work item and no lock leave the order unchanged; the turn files keep one file per run, their name form and their bare ticket.
+        purpose: Verify the integrator rule and its safety.
+        required: true
+        evidenceRefs:
+          - WI-0351-20000000#result/implementation
+      - id: CRIT-004
+        statement: The three definition texts hold the statements of WI-0351_REQ_004_AC_001 with their own agent names and keep what the WI-0108 definition test pins; no other sentence of a definition changes; `gate-wait` treats a sequence as in progress until its last command has ended, reports one entry for it with the exit status of the invocation, and names the run that holds a turn `running`.
+        purpose: Verify the definitions and gate-wait.
+        required: true
+        evidenceRefs:
+          - WI-0351-20000000#result/implementation
+      - id: CRIT-005
+        statement: Only the owned paths and WI-0351 records change; the existing test files that WI-0351_REQ_006_AC_001 names are unchanged, and a test of WI-0325 changes only as a re-pin under an approved scope request; the merge train, the configuration files and the other non-goals are untouched; each executable test case has exactly one marker and the operational case has a verification entry; tests read no .docs data, live state or HOME; and the gates pass.
+        purpose: Verify scope, traceability and gates.
+        required: true
+        evidenceRefs:
+          - WI-0351-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0351-20000000#result/implementation
+        purpose: Inspect the state script, the definitions and the tests.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not prove how long live agents wait for a turn after the change, and does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0351/steps/WI-0351-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

@@ -1,0 +1,65 @@
+{
+  "workItemId": "WI-0351",
+  "round": 1,
+  "commit": "35f731afbde9c9e4f0ac8e2f3ef19c84bb3dc61f",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0351_REQ_005_AC_001, WI-0351-10000000_TC-GATE-WAIT",
+      "problem": "No criterion or case covers a sequence whose gate-run process is killed (SIGKILL) after an earlier command passed. The log then holds a `gate-end` with exitCode 0 for command A and a `gate-start` for command B without a `gate-end`. An implementation that takes `exitCode` from the last `gate-end` event, as the amends text of WI-0325_REQ_001 says, can report the run as `ended` with exit code 0, so an agent reads gates that never finished as passed. That is the harm REQ_005 is there to prevent. WI-0325_REQ_004 speaks of a run gone without a `gate-end` event, so it does not cover this run either.",
+      "fix": "Add to WI-0351_REQ_005_AC_001 and TC-GATE-WAIT: when gate-run is killed with SIGKILL while the second command runs, `gate-wait` reports the invocation as `ended-without-result` with null `exitCode`, `waitMs` and `runMs`, never `ended`. In the implementation step, say that a run id with a `gate-start` that has no matching `gate-end` is not ended. Add an `amends` entry on REQ_005 for WI-0325_REQ_004."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0351-10000000_TC-GATE-WAIT",
+      "problem": "The first step starts the two-command invocation with a free turn, so the `waitMs` of the first `gate-end` event is often 0, the value REQ_002 gives the later commands. A `gate-wait` that takes `waitMs` from the last `gate-end` event can then pass the check that `waitMs` equals that of command A.",
+      "fix": "In the first step of TC-GATE-WAIT, hold the only turn with a blocker run of another work item for at least HOLD_MS before the invocation gets it, and add to the pass criteria that the reported `waitMs` is at least that time."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0351_REQ_003",
+      "problem": "The requirement is evaluated for every held integrator lock. With two held locks that name two different work items whose runs both wait, each run must take the next free turn before the other, which cannot be satisfied. The implementation step only asks that no arrangement leaves every run waiting.",
+      "fix": "Add one sentence to the description of WI-0351_REQ_003: runs of work items that held integrator locks name take their turns among themselves in the order they started waiting. No new test case is needed."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 7,
+      "subject": "WI-0351_REQ_002",
+      "problem": "`amends` names WI-0318_REQ_003, which is about a failed worktree preparation and is not changed by this plan. The text this plan changes is the event rule of WI-0108_REQ_004_AC_001, so `sdlc work-item amendments --work-item WI-0108` will not show the change against it. WI-0329_REQ_001 amends WI-0108_REQ_004_AC_001 directly, although WI-0318 had already amended WI-0108_REQ_004.",
+      "fix": "Set the `amends` ref of WI-0351_REQ_002 to WI-0108_REQ_004_AC_001 and keep the reason's note that a refused run still logs nothing (WI-0318_REQ_003)."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0351_REQ_004_AC_001",
+      "problem": "Step 3 of `## Trace gate` in .claude/agents/sdlc-reviewer.md still tells the reviewer to reproduce the quality gates \"running each through `STATE gate-run`\", and the implementation step says to change no other sentence. The reviewer's definition would then name both the one-call form and a call for each gate.",
+      "fix": "Include that sentence in the reviewer's part of WI-0351_REQ_004 and replace \"running each through\" with wording that runs them in one `STATE gate-run` call, keeping `STATE gate-run` in the same sentence after \"which you reproduce for quality gates\", as tests/agent-definitions.test.ts requires."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-2", "SR-5"],
+    "2": ["SR-1", "SR-3"],
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": ["SR-4"],
+    "8": "pass",
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "No test was run; the plan changes only .docs/work-items/WI-0351/.",
+    "WI-0325 (gate-wait) is not merged and its worktree holds uncommitted changes to the state script, its test strategy and its test file, so the code REQ_005 builds on is not final."
+  ]
+}
