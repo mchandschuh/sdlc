@@ -1,0 +1,210 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0345",
+  "status": "planned",
+  "title": "BUG: two processes that change the same orchestrator item state can lose one of the changes",
+  "type": "bugfix",
+  "priority": "high",
+  "authoredBy": "sdlc-claude-entry (owner's roadmap of 2026-12-17)",
+  "fromRepository": "vector",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Stop two processes from losing one of their changes to the same orchestrator state. Every change of a work item's orchestrator item state (`sdlc-orchestrator/items/<ID>.json` of the Git common directory, changed through `updateItemState` of .claude/scripts/sdlc-orchestrator-lib.mjs) and of the pause state (`sdlc-orchestrator/pauses.json`, changed by the `pause` and `resume` commands) becomes one step that reads the state, decides, and writes or deletes the file while holding a lock across processes: one lock per work item, and one for the pause file. A process that finds the lock held waits for a bounded time; both independent changes then survive, or the caller gets an explicit error, with the state unchanged, that it can retry. The state-script commands that refuse when a record is already open, or that resolve the open record, decide on the state they read inside that step. A lock is released only by its own holder, a lock whose holder was killed is recovered by the next change, and an interrupted write leaves valid JSON. The merge train, which runs four state-script commands after a merge and discards their exit status, names a command that failed, with its error, in the line it prints. The work item lists every caller that changes item or pause state, the scripts that run a state-script command as a child process included, and the locks that protected it before. No new state store is added, and everything else, uncontended changes and reading commands included, behaves as before.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0345-item-state-lock",
+      "created": false,
+      "rationale": "Isolates the lock of the item and pause state, the state-script commands that decide inside it, the merge train's report of a failed state command, the caller inventory and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\nRoadmap item S08 of Vector's intake roadmap. Can start at once; needed by S05.\n\n## Observed need\n\n`updateItemState` in `.claude/scripts/sdlc-orchestrator-lib.mjs` (line 455 on `master`, 2026-12-17) reads the item's JSON, applies a change and writes the file. Nothing in the function locks, so two processes can start from the same state and the later write drops the earlier change.\n\nThe roadmap review reports a reproduction with the real function: one process adds a hold, another a handoff. Run one after the other, both changes survived in 10 of 10 trials; with a forced overlap, in 0 of 10. Script and results are in `~/src/roadmaps/vector-intake-2026-12-17/evidence/` (`race.mjs`, `race.json`). The dispatcher that wrote this draft read the function but did not run the script. The overlap was forced; how often it happens in use is unknown, and a caller may already hold another lock.\n\nA lost hold would let agents start on a work item the user took over.\n\n## Required behavior\n\n- List every caller that changes item or pause state, and what already protects it.\n- Reading, deciding, and writing or deleting become one protected step across processes, with a bounded wait. Both independent changes survive, or the caller gets an explicit error it can retry.\n- Changes to different items do not wait for each other longer than needed. An old holder cannot release a new holder's lock.\n- An interrupted write leaves valid JSON and is recovered.\n- Tests place the barrier before the lock is taken, and cover both orders, deletion, contention, a killed writer and different items.\n\nDepends on: nothing open.\n\n## Scope limits\n\nNo new state store.\n",
+    "sha256": "d7cff49837e9b9f580f7e092d4360b00b47deccc6784f44c7124232662d8ac62"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "caller-inventory",
+      "description": "In .claude/scripts/sdlc-orchestrator-lib.mjs, a comment at the function that makes the protected step lists every caller in .claude/scripts that changes an item state or the pause state, directly or by running a state-script command as a child process: the script, the command or function, what it changes, and the locks held at that call before this work item (those the caller takes itself and, for a command another script runs, those that script holds), or that none was held.",
+      "reason": "Request, \"Required behavior\": \"List every caller that changes item or pause state, and what already protects it.\""
+    },
+    {
+      "name": "protected-step",
+      "description": "In .claude/scripts/sdlc-orchestrator-lib.mjs, `updateItemState` reads, decides and writes or deletes the item state while it holds a lock of that work item across processes, with a bounded wait and an explicit error when the wait ends; the pause file gets the same protected step, which `pause` and `resume` of .claude/scripts/sdlc-orchestrator-state.mjs use. The locks are released only by their holder, a lock whose holder is gone is recovered, and a write that is interrupted leaves valid JSON. In .claude/scripts/sdlc-orchestrator-state.mjs, `scope-request`, `amend-request`, `escalate`, `scope-resolve`, `amend-resolve` and `escalation-decide` decide on the state read inside the protected step, and a command whose wait ends exits with the error (`land-plan` reports it as its failed cleanup step). In .claude/scripts/sdlc-merge-train.mjs, the `clear --key rereview`, `clear --key planning` and `flag` commands the train runs after a merge no longer have their exit status discarded: a command that fails is named, with its error, in the line the train prints for the work item.",
+      "reason": "Request, \"Required behavior\" bullets 2, 3 and 4."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in the new file tests/claude-entry-dispatch/WI-0345.test.ts, which run the state script and the library in separate operating-system processes on temporary repositories, brought to a point before the lock is taken; one of them runs a pass of the merge train while the lock of a work item's state is held.",
+      "reason": "Request, \"Required behavior\": \"Tests place the barrier before the lock is taken, and cover both orders, deletion, contention, a killed writer and different items.\" Repository test policy: every work item adds its own test file."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-new-state-store",
+      "description": "Do not add a state store: item states stay in `sdlc-orchestrator/items/<ID>.json` and the pauses in `sdlc-orchestrator/pauses.json`, in the same shape, and no other file, database or service records them. A lock is not a store: it holds only what identifies its holder, and nothing of it remains after the change ends.",
+      "reason": "Request, \"Scope limits\": \"No new state store.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "readers-unchanged",
+      "description": "Do not change how the dispatch classification, the dispatch preview, the agent guard or the reading commands of the state script read item and pause state: they keep reading the files without a lock, which the atomic replacement of the file keeps valid.",
+      "reason": "The request asks for one protected step for changes (\"reading, deciding, and writing or deleting\"); a reader that only reads cannot lose a change.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-dispatch-agents.ts",
+        ".claude/scripts/sdlc-dispatch-preview.mjs",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-locks-unchanged",
+      "description": "Do not change the integrator, main-checkout, steward and branch locks, the primary-gates mutex, the gate turns or the claims, or the `lock`, `unlock`, `claim` and `release-ended` commands.",
+      "reason": "The request is about the item and pause state only.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-cli-agent-hook-or-schema-change",
+      "description": "Do not change the sdlc CLI, the agent definitions, the Git hooks or the schemas. The state-script commands keep their options, and their output and exit status for every outcome they have today.",
+      "reason": "The request fixes the orchestrator scripts and asks for no change of a command, an agent definition, a hook or a schema.",
+      "forbiddenFileWrites": [
+        "src/cli/",
+        ".claude/agents/",
+        "scripts/git_hooks.mjs",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data or orchestrator state, the user's HOME or configuration, the sdlc home, or the network. They use temporary repositories with their own Git common directory, and stop every process they start.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0345_REQ_001",
+        "name": "caller-inventory",
+        "description": "Every caller that changes item or pause state must be listed with what already protected it. A comment in .claude/scripts/sdlc-orchestrator-lib.mjs, at the function or functions that make the protected step of WI-0345_REQ_002, must list each caller in .claude/scripts that changes an item state or the pause state, whether it calls those functions itself or runs a state-script command that does so as a child process: the script, the command or function, what it changes, and the locks held when the change was made before this work item, as the code on master shows (the locks the caller takes itself and, for a state-script command that another script runs, the locks that script holds while the command runs), or that none was held.",
+        "reason": "Request, \"Required behavior\": \"List every caller that changes item or pause state, and what already protects it.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0345_REQ_001_AC_001",
+            "description": "At the branch tip, the comment in .claude/scripts/sdlc-orchestrator-lib.mjs names, for every call in .claude/scripts that changes an item state or the pause state and for every place where a script in .claude/scripts runs a state-script command that changes one as a child process, its script and command or function, what it changes, and the locks held at that call before this work item or \"none\"; a search of .claude/scripts for those calls and for those child processes finds none that the list does not name, the list names no caller that does not exist, and each named lock is one the code holds at that call."
+          }
+        ]
+      },
+      {
+        "id": "WI-0345_REQ_002",
+        "name": "one-protected-step",
+        "description": "Reading, deciding, and writing or deleting an item state, and the pause state, must be one step that holds a lock across processes, with a bounded wait. `updateItemState` of .claude/scripts/sdlc-orchestrator-lib.mjs reads the item state, applies the change and writes or deletes the file while it holds the lock of that work item; `pause` and `resume` read, change and write the pause file while they hold the lock of the pause file. `scope-request`, `amend-request` and `escalate` decide whether a record is already open, and `scope-resolve`, `amend-resolve` and `escalation-decide` which open record they resolve, on the state read inside that step. Two independent changes both survive; when the lock stays held by a live process beyond the bound, the change is not made and the caller gets an explicit error that it can retry: a state-script command exits 1 with one line on standard error that names the work item (or the pause file) and the process holding the lock, and says that the state was not changed and that the command can be run again. `land-plan` is the exception: it clears the planning record in its cleanup step `clear-planning-state`, after the plan is merged, so it reports the error as that failed step, as it reports any failed cleanup step (exit 3, the merge stays), and the change is made again with `clear --work-item <ID> --key planning`, not with another `land-plan`. A script that runs such a command as a child process must not drop the error: .claude/scripts/sdlc-merge-train.mjs, which discards the exit status of the `clear --key rereview`, `clear --key planning` and `flag` commands it runs after a merge, must name each of them that exits with a status other than 0, with the last line of its error output, in the line it prints for that work item.",
+        "reason": "Request, \"Required behavior\": \"Reading, deciding, and writing or deleting become one protected step across processes, with a bounded wait. Both independent changes survive, or the caller gets an explicit error it can retry.\" \"Observed need\": \"two processes can start from the same state and the later write drops the earlier change ... A lost hold would let agents start on a work item the user took over.\" Bullet 1 names the pause state.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0345_REQ_002_AC_001",
+            "description": "Two processes that change the same work item's state, one adding a hold and one a handoff, are both brought to a point before the lock is taken; one then takes the lock and keeps it while the other waits for it. In either order of taking it, both exit 0, the waiting process does not end while the other holds the lock, and the item state then holds both changes. Eight processes that each add a different key to one item, let go together from that point, all exit 0, and the item state holds the eight keys."
+          },
+          {
+            "id": "WI-0345_REQ_002_AC_002",
+            "description": "A change that removes the last key of an item state, so that the file is deleted, and a change that adds another key to the same item, made as the two changes of WI-0345_REQ_002_AC_001 in either order, end as the two changes made one after the other end: both exit 0, and the file exists and holds exactly the added key."
+          },
+          {
+            "id": "WI-0345_REQ_002_AC_003",
+            "description": "Two runs of `escalate`, of `scope-request` or of `amend-request` for the same work item, each brought to the point before the lock is taken after it has read the state it reads before, give exactly one exit 0 and one exit 2, and the recorded escalation or request is the one of the run that exited 0. Two runs of `escalation-decide`, of `scope-resolve` or of `amend-resolve` for one open record give exactly one exit 0 and one exit 1 that says no record is open; `escalationDecisions` then holds exactly one entry for it."
+          },
+          {
+            "id": "WI-0345_REQ_002_AC_004",
+            "description": "Two `pause` runs for different stages, and a `pause` of one stage with a `resume` of another stage that was paused, each pair brought to the point before the lock is taken, each exit 0, and the pause file then holds the effect of both runs."
+          },
+          {
+            "id": "WI-0345_REQ_002_AC_005",
+            "description": "While a live process holds the lock of a work item's state and does not release it, a state-script command that changes that item, other than `land-plan`, ends, no later than a few seconds after the bound, with exit 1 and one line on standard error that names the work item and the holding process and says that the state was not changed and that the command can be run again; the item state file is byte for byte as before and the command logs no event of its change. The same holds for `pause` while the lock of the pause file is held, with the pause file unchanged. Run again after the holder released, each command exits 0 and writes its change. `land-plan` is excepted: its change is its cleanup step `clear-planning-state`, made after the plan is merged; it reports the error as that failed step, as it reports any failed cleanup step (exit 3, the merge stays), and the change is made again with `clear --work-item <ID> --key planning`."
+          },
+          {
+            "id": "WI-0345_REQ_002_AC_006",
+            "description": "When a `clear --key rereview`, `clear --key planning` or `flag` command that .claude/scripts/sdlc-merge-train.mjs runs after a merge exits with a status other than 0, the line the train prints for that work item starts, as today, with `merged <ID> at <merge commit>` and names each such command with the last line of its error output, which for the error of WI-0345_REQ_002_AC_005 names the work item and the holding process and says that the command can be run again; the line does not say `flagged:` for a `flag` that failed. The merge stays, and the train stops or goes on as it does today. In a pass in which these commands exit 0 the train prints the lines it prints today."
+          }
+        ]
+      },
+      {
+        "id": "WI-0345_REQ_003",
+        "name": "per-item-and-owner-safe",
+        "description": "Changes to different work items must not wait for each other longer than needed: each work item's state has its own lock. A lock may be released only by the process that holds it: a holder whose lock was recovered and taken by another process, and which then releases, must not release the new holder's lock.",
+        "reason": "Request, \"Required behavior\": \"Changes to different items do not wait for each other longer than needed. An old holder cannot release a new holder's lock.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0345_REQ_003_AC_001",
+            "description": "While a live process holds the lock of one work item's state and does not release it, a change of another work item's state by another process exits 0 and is written before the first holder releases, without waiting for the bound."
+          },
+          {
+            "id": "WI-0345_REQ_003_AC_002",
+            "description": "When the lock a holder took has been recovered and taken by another process, the old holder's release leaves the new holder's lock held: a third process that changes the same item still waits until the new holder releases, and the new holder's change is written."
+          }
+        ]
+      },
+      {
+        "id": "WI-0345_REQ_004",
+        "name": "interrupted-write-recovered",
+        "description": "A change that is interrupted, its process killed while it holds the lock, also when it leaves a temporary file of an unfinished write beside the state file, must leave the item state or the pause file valid JSON with the state before the change, and the next change must recover without manual action: it takes the lock within the bound, writes its change on the earlier state, and leaves no lock or temporary file of the killed process.",
+        "reason": "Request, \"Required behavior\": \"An interrupted write leaves valid JSON and is recovered.\" and the test bullet: \"a killed writer\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0345_REQ_004_AC_001",
+            "description": "After a process that holds the lock of an item's state is killed (SIGKILL) during its change, also when it leaves a temporary file of an unfinished write beside the state file, the item state file parses as JSON and holds the state before the killed change; the next change of that item by another process, and two such changes started at once, exit 0 within the bound, the file then holds the earlier state with each new change, and no lock or temporary file of the killed process remains. The same holds for the pause file and a `pause` run after a process holding the lock of the pause file was killed."
+          }
+        ]
+      },
+      {
+        "id": "WI-0345_REQ_005",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from these changes, existing behavior must stay as it is, and the gates must pass. Without contention every command and script that changes item or pause state writes the same files and prints the same output with the same exit status as before; the reading commands take no lock and write nothing; no new state store is added, and once a change has ended and every process that held or waited for its lock is gone, the orchestrator state directory holds no lock or temporary file.",
+        "reason": "Request, \"Scope limits\": \"No new state store.\" This is the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0345_REQ_005_AC_001",
+            "description": "After `hold`, `pause`, `resume` and `clear` have each run without contention, and after a command that ended with the error of WI-0345_REQ_002_AC_005 once the holder it waited for has released, the orchestrator state directory of the temporary repository holds no lock and no temporary file, and `items/` holds only `<ID>.json` files; an empty directory in which locks are created while they are held is not a lock and may remain. `status` lists the items the files hold, running `status` leaves the state directory byte for byte as it was, and `status` run while one live process holds the lock of an item state and another the lock of the pause file exits 0 before either releases."
+          },
+          {
+            "id": "WI-0345_REQ_005_AC_002",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0345/; no existing test is removed and none has an assertion changed unless the implementation result names it with the rule of this work item that changes it; `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0345 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0345/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Fixes lost changes of the orchestrator item and pause state. No CLI command, option, schema or agent definition changes; the state script gains one error outcome, exit 1 when the lock of the state stays held beyond the bound, and the merge train names a state command that failed in its `merged` line.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
