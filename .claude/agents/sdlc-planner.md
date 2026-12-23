@@ -162,7 +162,8 @@ worktree.
 3. work-item.json, in the latest work-item schema the repository uses: objective, scope, nonGoals (with
    forbiddenFileWrites where meaningful), requirements with testable acceptance criteria, context branch
    `<ID>-<slug>` with `created: false`, mergeTarget set to the primary branch, and versionSuggestion; no
-   `baseline`. The slug must not be `planning`. `request.text` is the request body: the Markdown below the
+   `baseline`. `repository.root` is the path of the main checkout; below the home directory write it as `~/...`
+   (for example `~/src/github/sdlc`), never as an expanded path that holds the account name. The slug must not be `planning`. `request.text` is the request body: the Markdown below the
    closing `---` line of the request's front matter, or below the `# Title` line of a heading document,
    copied verbatim, including a leading Markdown heading; compute `request.sha256` from exactly that text
    with a script written in your scratch directory. If the body is empty, write a short prose restatement
