@@ -1,0 +1,246 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0347",
+  "status": "planned",
+  "title": "Have agents maintain and consult INDEX.md at the repository root for finding things, from code areas to research, documentation, concepts, guidelines and vision",
+  "priority": "high",
+  "authoredBy": "sdlc owner",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "routine"
+  },
+  "type": "documentation",
+  "objective": "Give agents one well-known place to find things: an index, `INDEX.md` in the repository root with one file per entry under `index/`, that maps topics, concepts and questions to code areas and documents; a SKILL.md section that states the entry form, the kinds, the layout, the lookup rule and the maintenance rule; the matching rule in every sdlc agent definition that reads repository documents or changes indexed ones; a pointer from README.md; and an initial index of the sdlc repository. Only instructions and the index change: no command, schema, hook or guard rule.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0347-repository-index",
+      "created": false,
+      "rationale": "Isolates the new index, the SKILL.md section, the agent definition text, the README pointer and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nObserved in the sdlc repository on 2026-12-19, on `master` at 43de4448.\n\n- No maintained file says where things are found. Besides `.docs/work-items/`, `.docs/` holds 11 Markdown\n  documents, 7 directories and `work-item-dependents.json`. The nearest thing to a list is\n  `.docs/roadmaps/2026-12-01/README.md`, which names 10 of the 11 documents as sources of its proposals (not\n  `work-item-scoring.md`); it is a dated proposal that later work does not update, and it is not keyed by topic.\n- The repository has no `CLAUDE.md` and no `AGENTS.md`. `README.md` (948 lines) and `SKILL.md` describe the\n  installation, the CLI and the process, and cite individual documents where a section needs one; neither lists\n  the documents or the code areas.\n- The 13 agent definitions in `.claude/agents/` name only fixed `.docs/` paths: the work-item records,\n  `repository-guidelines.md`, `work-item-scoring.md`, `work-item-dependents.json`, `process-reviews/` and\n  `work-item-request-acceptance/stage.md`. None tells an agent how to find anything else.\n- Inference, not an observed failure: an agent that needs to know whether something is already researched or\n  decided has to search by file name and text each time, and a document that does not contain the words searched\n  for can be missed. Requests already carry such pointers by hand: WI-0344 names WI-0244 to read first and seven\n  more related work items, and WI-0270 names four documents of `.docs/work-item-request-acceptance/`.\n- The agent definitions ship with the bundle to every bound repository, so the same holds there.\n\nGuidelines: `sdlc guidelines show --all` reports `.docs/repository-guidelines.md does not exist in the committed\ntree of branch master.` The sdlc repository has no guidelines file, so no scope clause can be named.\n\nRelated, to read before planning: roadmap 2026-12-01, request 0602 (\"A pre-planning context step and report for\nthe planner, checked by the strategy reviewer\"), not filed as a work item on 2026-12-19, and\n`.docs/planning-context-methodology.md`. That step finds the tests, open work items and dependents tied to the\ncode a plan changes, per work item, in a report under `.docs/work-items/<ID>/`. This request is a standing index\nof the repository. Do not repeat that step here.\n\n## Required behavior\n\n1. **`INDEX.md` at the repository root.** The index document of a repository is the file `INDEX.md` in its root\n   directory, the same well-known place in every repository sdlc is bound to. A repository without `INDEX.md` is\n   valid: agents then work as they do today.\n2. **What an entry is.** An entry is keyed by what a reader looks for (a topic, concept or question), not by file\n   name. It gives the path, the section when the document is long, one line on what is found there, and a kind.\n   The kinds cover at least: code area (a directory or module and what it is responsible for), research, design\n   or concept reference, guideline or process rule, vision or roadmap, and user documentation. One document may\n   have several entries; one topic may point to several documents.\n3. **A section in SKILL.md.** sdlc's `SKILL.md`, the file that is installed with the bundle and that agents load,\n   gains a section on the index, so that an agent that starts looking for something knows that the index exists\n   and where it is. The section states:\n   - that the index is `INDEX.md` in the repository root, and what it holds (the entry form and the kinds);\n   - the lookup rule: look in `INDEX.md` before searching the repository, and treat a missing entry as \"not\n     indexed\", never as \"does not exist\";\n   - the maintenance rule: a work item that adds, moves, renames, removes or substantially changes the subject of\n     an indexed document or code area updates `INDEX.md` in the same commit; the planner puts `INDEX.md` in the\n     task's `ownedPaths` whenever the plan touches one, so no scope request is needed for it; the reviewer checks\n     that the index matches the change, and a missing or stale entry is a finding; an agent that finds a stale or\n     missing entry outside its own work item reports it and does not edit outside its `ownedPaths`.\n4. **Agent definitions follow the section.** The definition of every sdlc agent that reads repository documents or\n   changes indexed ones (at least planner, strategy reviewer, implementer, reviewer, steward, stability improver\n   and request acceptor) names `INDEX.md` and the rule of the SKILL.md section that applies to its role, so that\n   the agent meets the index without having to find the section first.\n5. **README.md points to the index.** The `README.md` in the root of the sdlc repository points to `INDEX.md`,\n   near its top. The SKILL.md section says that the root `README.md` of a repository that has an `INDEX.md` points\n   to it.\n6. **No rebase conflicts by design.** Two work items that each add or change entries must not conflict on a\n   rebase (compare WI-0326: a conflicted rebase costs a re-review). `INDEX.md` stays the one well-known entry\n   point; the planner chooses how entries are laid out in it, or in files it links to, to achieve this.\n7. **An initial `INDEX.md` for the sdlc repository** that covers `README.md`, `SKILL.md`, everything under\n   `.docs/` other than `.docs/work-items/`, and the code areas (`src/`, `scripts/`, `schemas/`, `.claude/`,\n   `tests/`, `config/`), with every entry checked against what it points to.\n\n## Scope limits\n\n- Instructions and the index only: no command, schema, hook or guard rule. A deterministic check that the index's\n  paths exist is a separate, later request, introduced as a CLI command first.\n- The index does not list individual work items, CLI commands, source files or symbols: `sdlc work-item list`,\n  `sdlc --help` and the code remain the sources for those. Code is indexed by area, at directory or module level.\n- The index points to documents; it does not copy or summarize their content beyond one line per entry.\n- No document other than `INDEX.md`, `SKILL.md`, the pointer in `README.md` and the agent definitions is rewritten,\n  moved or renamed.\n- Keep this work item to a medium size: at most 6 requirements and 15 test cases. If it cannot be kept medium,\n  split the initial `INDEX.md` of the sdlc repository (point 7) into a work item of its own that depends on this one.\n",
+    "sha256": "d7f208b9a45312740aa43fcc25b18f84f9e13aeb1de2e85a14dbd4565509b022"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "skill-section",
+      "description": "Add a level-two section on the repository index to SKILL.md: location, optionality, entry form, kinds, layout, lookup rule, maintenance rule and the README pointer rule, without renumbering the existing sections.",
+      "reason": "Request points 1, 2, 3, 5 and 6."
+    },
+    {
+      "name": "agent-definitions",
+      "description": "Add the rule that applies to the role to .claude/agents/sdlc-advisor.md, .claude/agents/sdlc-implementer.md, .claude/agents/sdlc-integrator.md, .claude/agents/sdlc-planner.md, .claude/agents/sdlc-rebaser.md, .claude/agents/sdlc-request-acceptor.md, .claude/agents/sdlc-reviewer.md, .claude/agents/sdlc-scope-request-reviewer.md, .claude/agents/sdlc-stability-improver.md, .claude/agents/sdlc-steward.md, .claude/agents/sdlc-strategy-reviewer.md, .claude/agents/sdlc-work-item-scorer.md.",
+      "reason": "Request point 4."
+    },
+    {
+      "name": "index-and-pointer",
+      "description": "Add `INDEX.md`, the entry files under `index/` for the sdlc repository, and the pointer near the top of README.md.",
+      "reason": "Request points 5, 6 and 7."
+    },
+    {
+      "name": "tests",
+      "description": "Add tests/agent-definitions/WI-0347.test.ts, which reads SKILL.md, README.md and the agent definitions as text.",
+      "reason": "The instruction criteria need tests that fail when a rule is missing."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "instructions-and-index-only",
+      "description": "No CLI command, schema, hook, agent guard rule, orchestrator script, configuration key or Git attribute is added or changed, and no automated test or command checks that the index's paths exist or that the tree is covered.",
+      "reason": "Request, \"Scope limits\", first bullet: \"Instructions and the index only: no command, schema, hook or guard rule. A deterministic check that the index's paths exist is a separate, later request, introduced as a CLI command first.\"",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "scripts/",
+        "bin/",
+        "config/",
+        "package.json",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        ".gitattributes"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-other-documents",
+      "description": "No document other than `INDEX.md`, the entry files under `index/`, `SKILL.md`, `README.md` (the pointer only) and the agent definitions is rewritten, moved or renamed.",
+      "reason": "Request, \"Scope limits\", fourth bullet: \"No document other than `INDEX.md`, `SKILL.md`, the pointer in `README.md` and the agent definitions is rewritten, moved or renamed.\"",
+      "forbiddenFileWrites": [
+        ".docs/infrastructure/",
+        ".docs/metrics/",
+        ".docs/process-reviews/",
+        ".docs/roadmaps/",
+        ".docs/transition-scripts-to-sdlc-commands/",
+        ".docs/work-item-request-acceptance/",
+        ".docs/work-item-statuses/",
+        ".claude/skills/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-pre-planning-step",
+      "description": "No per-work-item context step or report is added: the pre-planning step of roadmap 2026-12-01 request 0602 and `.docs/planning-context-methodology.md` is not part of this work item.",
+      "reason": "Request, \"Observed need\", last paragraph: \"That step finds the tests, open work items and dependents tied to the code a plan changes ... This request is a standing index of the repository. Do not repeat that step here.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests read SKILL.md, README.md and the agent definitions of the checkout under test as text; they never read the repository's own .docs data, `INDEX.md` or `index/`, the user's HOME configuration or the network.",
+      "reason": "Repository test policy (WI-0056); the request defers a deterministic check of the index.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0347_REQ_001",
+        "name": "skill-index-section",
+        "description": "SKILL.md must hold a section on the repository index that says that the index is `INDEX.md` in the repository root, that a repository without it is valid, and what the index holds: the form of an entry and the kinds.",
+        "reason": "Request, \"Required behavior\", point 1: \"The index document of a repository is the file `INDEX.md` in its root directory ... A repository without `INDEX.md` is valid: agents then work as they do today.\"; point 2: \"An entry is keyed by what a reader looks for (a topic, concept or question), not by file name. It gives the path, the section when the document is long, one line on what is found there, and a kind.\"; point 3 and its first bullet: \"gains a section on the index ... that the index is `INDEX.md` in the repository root, and what it holds (the entry form and the kinds)\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0347_REQ_001_AC_001",
+            "description": "SKILL.md has one level-two section whose heading names `INDEX.md`. It says that the index of a repository is the file `INDEX.md` in its root directory, and that a repository without `INDEX.md` is valid: agents then work as they do without an index."
+          },
+          {
+            "id": "WI-0347_REQ_001_AC_002",
+            "description": "The section says that an entry is keyed by what a reader looks for (a topic, concept or question), not by file name, and gives the path, the section when the document is long, one line on what is found there, and a kind; it names the kinds code area, research, design or concept reference, guideline or process rule, vision or roadmap, and user documentation; and it says that one document may have several entries and one topic may point to several documents."
+          }
+        ]
+      },
+      {
+        "id": "WI-0347_REQ_002",
+        "name": "skill-index-rules",
+        "description": "The SKILL.md section on the index must state the lookup rule and the maintenance rule of the index.",
+        "reason": "Request, \"Required behavior\", point 3, second bullet: \"the lookup rule: look in `INDEX.md` before searching the repository, and treat a missing entry as \\\"not indexed\\\", never as \\\"does not exist\\\"\"; third bullet: \"the maintenance rule: a work item that adds, moves, renames, removes or substantially changes the subject of an indexed document or code area updates `INDEX.md` in the same commit; the planner puts `INDEX.md` in the task's `ownedPaths` whenever the plan touches one ...; the reviewer checks that the index matches the change, and a missing or stale entry is a finding; an agent that finds a stale or missing entry outside its own work item reports it and does not edit outside its `ownedPaths`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0347_REQ_002_AC_001",
+            "description": "The section says to look in the index before searching the repository, and to treat a missing entry as \"not indexed\", never as \"does not exist\"."
+          },
+          {
+            "id": "WI-0347_REQ_002_AC_002",
+            "description": "The section says that a work item that adds, moves, renames, removes or substantially changes the subject of an indexed document or code area updates the index in the same commit, and that the planner puts `INDEX.md` and `index/` in the implementation task's ownedPaths whenever the plan touches an indexed document or code area or adds one, so that no scope request is needed for the index."
+          },
+          {
+            "id": "WI-0347_REQ_002_AC_003",
+            "description": "The section says that the reviewer checks that the index matches the change and that a missing or stale entry is a finding, and that an agent that finds a stale or missing entry outside its own work item reports it and does not edit outside its ownedPaths."
+          }
+        ]
+      },
+      {
+        "id": "WI-0347_REQ_003",
+        "name": "agent-definitions",
+        "description": "The definition of every sdlc agent that reads repository documents or changes indexed ones must name `INDEX.md` and the rule of the SKILL.md section that applies to its role.",
+        "reason": "Request, \"Required behavior\", point 4: \"The definition of every sdlc agent that reads repository documents or changes indexed ones (at least planner, strategy reviewer, implementer, reviewer, steward, stability improver and request acceptor) names `INDEX.md` and the rule of the SKILL.md section that applies to its role, so that the agent meets the index without having to find the section first.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0347_REQ_003_AC_001",
+            "description": "Each of the definitions .claude/agents/sdlc-advisor.md, .claude/agents/sdlc-implementer.md, .claude/agents/sdlc-integrator.md, .claude/agents/sdlc-planner.md, .claude/agents/sdlc-rebaser.md, .claude/agents/sdlc-request-acceptor.md, .claude/agents/sdlc-reviewer.md, .claude/agents/sdlc-scope-request-reviewer.md, .claude/agents/sdlc-stability-improver.md, .claude/agents/sdlc-steward.md, .claude/agents/sdlc-strategy-reviewer.md, .claude/agents/sdlc-work-item-scorer.md names `INDEX.md` and says that, when the repository has one, the agent looks in it before searching the repository and treats a missing entry as \"not indexed\", never as \"does not exist\"."
+          },
+          {
+            "id": "WI-0347_REQ_003_AC_002",
+            "description": ".claude/agents/sdlc-planner.md says that `INDEX.md` and `index/` go into the implementation task's ownedPaths whenever the plan touches an indexed document or code area or adds one, and .claude/agents/sdlc-strategy-reviewer.md states the same rule as one the plan under review follows; .claude/agents/sdlc-implementer.md says that a change that adds, moves, renames, removes or substantially changes the subject of an indexed document or code area updates the index in the same commit, and that a stale or missing entry outside its work item is reported and nothing outside its ownedPaths is edited; .claude/agents/sdlc-reviewer.md says that it checks that the index matches the change and that a missing or stale entry is a finding."
+          },
+          {
+            "id": "WI-0347_REQ_003_AC_003",
+            "description": "Each of the definitions .claude/agents/sdlc-advisor.md, .claude/agents/sdlc-integrator.md, .claude/agents/sdlc-planner.md, .claude/agents/sdlc-rebaser.md, .claude/agents/sdlc-request-acceptor.md, .claude/agents/sdlc-reviewer.md, .claude/agents/sdlc-scope-request-reviewer.md, .claude/agents/sdlc-stability-improver.md, .claude/agents/sdlc-steward.md, .claude/agents/sdlc-strategy-reviewer.md, .claude/agents/sdlc-work-item-scorer.md says that the agent reports a stale or missing index entry it finds outside its own work item, which for an agent that works on no work item is every such entry, and does not edit the index for it."
+          },
+          {
+            "id": "WI-0347_REQ_003_AC_004",
+            "description": "Existing behavior is otherwise unchanged: the existing rules of the agent definitions and of SKILL.md stay, no command, schema, hook, guard rule, orchestrator script or configuration changes, `git diff --name-only master...HEAD` lists only the implementation task's owned paths and paths under `.docs/work-items/WI-0347/`, and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0347 --json` pass."
+          }
+        ]
+      },
+      {
+        "id": "WI-0347_REQ_004",
+        "name": "readme-pointer",
+        "description": "The `README.md` in the root of the sdlc repository must point to `INDEX.md` near its top, and the SKILL.md section on the index must say that the root `README.md` of a repository that has an `INDEX.md` points to it.",
+        "reason": "Request, \"Required behavior\", point 5: \"The `README.md` in the root of the sdlc repository points to `INDEX.md`, near its top. The SKILL.md section says that the root `README.md` of a repository that has an `INDEX.md` points to it.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0347_REQ_004_AC_001",
+            "description": "README.md in the repository root holds a Markdown link to `INDEX.md` before its first level-two heading."
+          },
+          {
+            "id": "WI-0347_REQ_004_AC_002",
+            "description": "The SKILL.md section on the index says that the root `README.md` of a repository that has an `INDEX.md` points to it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0347_REQ_005",
+        "name": "conflict-free-layout",
+        "description": "The index must be laid out so that two work items that each add or change entries do not conflict on a rebase, with `INDEX.md` the one entry point.",
+        "reason": "Request, \"Required behavior\", point 6: \"Two work items that each add or change entries must not conflict on a rebase ... `INDEX.md` stays the one well-known entry point; the planner chooses how entries are laid out in it, or in files it links to, to achieve this.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0347_REQ_005_AC_001",
+            "description": "`INDEX.md` holds no entry of its own: it says where the entries are and links the directory `index/` in the repository root, never a single entry file. Each file under `index/` holds exactly one entry (one key and one path), and its name is derived from the entry's key and from what the entry points to, so that two different entries never have the same file name."
+          },
+          {
+            "id": "WI-0347_REQ_005_AC_002",
+            "description": "The SKILL.md section on the index states this layout: one entry per file under `index/`, the file name derived from the key and from what the entry points to, and no entry in `INDEX.md`."
+          },
+          {
+            "id": "WI-0347_REQ_005_AC_003",
+            "description": "Two branches that each add an entry and each change a different existing entry rebase one onto the other without a conflict, and neither of them changes `INDEX.md`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0347_REQ_006",
+        "name": "initial-index",
+        "description": "The sdlc repository must have an initial `INDEX.md`, with its entries, that covers `README.md`, `SKILL.md`, everything under `.docs/` other than `.docs/work-items/`, and the code areas `src/`, `scripts/`, `schemas/`, `.claude/`, `tests/` and `config/`, with every entry checked against what it points to.",
+        "reason": "Request, \"Required behavior\", point 7: \"An initial `INDEX.md` for the sdlc repository that covers `README.md`, `SKILL.md`, everything under `.docs/` other than `.docs/work-items/`, and the code areas (`src/`, `scripts/`, `schemas/`, `.claude/`, `tests/`, `config/`), with every entry checked against what it points to.\"; \"Scope limits\": \"The index does not list individual work items, CLI commands, source files or symbols\" and \"it does not copy or summarize their content beyond one line per entry\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0347_REQ_006_AC_001",
+            "description": "At the final tip of the implementation, `README.md` and `SKILL.md` each have at least one entry; every tracked file under `.docs/` outside `.docs/work-items/` is the path of an entry or lies below a directory that is the path of an entry; and each of `src/`, `scripts/`, `schemas/`, `.claude/`, `tests/` and `config/` has at least one entry of kind code area whose path is that directory or a directory in it. No entry's path is the repository root or `.docs/` itself."
+          },
+          {
+            "id": "WI-0347_REQ_006_AC_002",
+            "description": "Every entry's path exists; every entry is keyed by a topic, concept or question a reader looks for, not by the file name of its target; every entry into a long document, not only `README.md` or `SKILL.md`, names the section, a heading that exists in that document; every entry that points into `README.md` or `SKILL.md` names such a section; its line says what is found at that path or section; and its kind is one of the kinds the SKILL.md section names."
+          },
+          {
+            "id": "WI-0347_REQ_006_AC_003",
+            "description": "No entry lists an individual work item, CLI command, source file or symbol, and each entry gives one line on its target and copies or summarizes nothing more."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0347/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a repository index convention with new lookup, maintenance and review rules that agents follow in every bound repository; no command, schema, hook or output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
