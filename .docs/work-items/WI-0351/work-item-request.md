@@ -1,6 +1,6 @@
 ---
 title: "gate-run: hold one turn for a sequence of gates, and give a waiting integrator the next free turn"
-priority: medium
+priority: high
 authoredBy: sdlc-stability-improver WI-0190
 fromRepository: sdlc
 ---
