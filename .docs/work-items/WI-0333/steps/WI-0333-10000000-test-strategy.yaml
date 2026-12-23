@@ -57,7 +57,7 @@ task:
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
   intent:
-    summary: Nine marked tests in the work item's own new file tests/model-policy/WI-0333.test.ts call `buildModelSelectionContext` of src/core/model-selection-context.ts directly on temporary Git repositories, with in-memory item states and configurations, and validate its output against the new schema. One operational case records the diff scope, the unchanged dispatch files and the gates.
+    summary: Eleven marked tests (nine planned and two added during implementation) in the work item's own new file tests/model-policy/WI-0333.test.ts call `buildModelSelectionContext` of src/core/model-selection-context.ts directly on temporary Git repositories, with in-memory item states and configurations, and validate its output against the new schema. One operational case records the diff scope, the unchanged dispatch files and the gates.
     inputs:
     - id: WI-0333-10000000_INPUT-REQ-001
       kind: requirement
@@ -417,6 +417,45 @@ task:
       - FIX-CONTEXT-WORKTREE
       limitations:
       - The request's `yarn test:integration` gate does not exist in this repository (package.json has `build`, `test` and `typecheck`); `yarn test` runs every test file, the integration tests included.
+    - id: WI-0333-10000000_TC-SCHEMA-VERSIONS
+      title: Each record is validated against the schema version it names, and an unregistered version is refused
+      type: integration
+      requirementLevel: required
+      purpose: 'Added during implementation: WI-0333_REQ_001_AC_002 and WI-0333_REQ_002_AC_002 validate a record against the schema version it names, which no planned case varies; work-item/v4 and task-test-strategy/v2 refer to other schema files.'
+      procedure:
+        executionMode: executable
+        target: '`buildModelSelectionContext` of src/core/model-selection-context.ts in a temporary repository (tests/model-policy/WI-0333.test.ts)'
+        steps:
+        - 'Commit a work-item.json of work-item/v2 and then of work-item/v3, building each at `implement`.'
+        - 'Commit a work-item/v4 record with a `dependsOn` entry, which its reference/v1 schema checks, and a `defined` test strategy of task-test-strategy/v2, and build.'
+        - 'Commit, one at a time, a work-item.json, a score record and a test-strategy task that each name an unregistered schema URI, building each.'
+      expectedOutcome: Each registered version is read and named in the provenance; each unregistered version is refused.
+      passCriteria: 'The test passes when `planning.requirements.source.schema` is the URI of the version committed, `planning.testCases` counts every case of the v2 strategy with `source.schema` the task-test-strategy/v2 URI, and each unregistered URI gives a `malformed-record` refusal naming that record. It fails on a builder that validates every record against one version, cannot resolve a referenced schema, or accepts an unknown version.'
+      evidenceTier: integration
+      fixtureRefs:
+      - FIX-CONTEXT-REPOSITORY
+      - FIX-STATE-AND-CONFIGURATION
+      limitations: []
+    - id: WI-0333-10000000_TC-OTHER-REFUSALS
+      title: A missing record, invalid inputs, unreadable values and records that are not the regular files of this work item are refused
+      type: integration
+      requirementLevel: required
+      purpose: 'Added during implementation: refusals no planned case exercises: no record at all, inputs that are not commit or work-item IDs, item-state values that are not valid, front matter and YAML the parsers throw on or that have no JSON value, a work-item.json of another work item and a symbolic link.'
+      procedure:
+        executionMode: executable
+        target: '`buildModelSelectionContext` of src/core/model-selection-context.ts in a temporary repository (tests/model-policy/WI-0333.test.ts)'
+        steps:
+        - 'Build at `plan` for a work item with no record.'
+        - 'On a request-only work item, build with an unknown and with a symbolic pinned commit, a policy commit and a work item ID that are no IDs, an item-state tier that is no level and a `findings-declined` status without a round.'
+        - 'Commit, one at a time, a request whose front matter holds an unresolved alias and one with an excessive alias count, and build each at `plan`.'
+        - 'Commit a task record whose YAML refers to one of its own ancestors, then a work-item.json that names another work item, then a work-item.json that is a symbolic link to a valid record, building each at `implement`.'
+      expectedOutcome: Every build returns a refusal with its diagnostic; none throws and none returns a context.
+      passCriteria: 'The test passes when the missing record gives `missing-record` naming work-item.json and work-item-request.md, each invalid input gives `invalid-input`, each item-state value gives `malformed-record` with no path, and each defective record gives `malformed-record` naming it. It fails on a builder that throws, treats a missing record as an empty work item, follows a symbolic link or accepts another work items record.'
+      evidenceTier: integration
+      fixtureRefs:
+      - FIX-CONTEXT-REPOSITORY
+      - FIX-STATE-AND-CONFIGURATION
+      limitations: []
     fixtures:
     - id: FIX-CONTEXT-REPOSITORY
       name: context-repository
@@ -456,7 +495,9 @@ task:
       - WI-0333-10000000_TC-SCORE-AND-ABSENCE
       - WI-0333-10000000_TC-MALFORMED-REFUSED
       - WI-0333-10000000_TC-CONTEXT-SHAPE
-      rationale: The source case puts conflicting copies on every other place a record could come from; the absence and refusal cases separate missing from malformed and keep zeros and false; the shape case closes the schema and the configuration projection.
+      - WI-0333-10000000_TC-SCHEMA-VERSIONS
+      - WI-0333-10000000_TC-OTHER-REFUSALS
+      rationale: The source case puts conflicting copies on every other place a record could come from; the absence and refusal cases separate missing from malformed and keep zeros and false; the shape case closes the schema and the configuration projection; the two cases added during implementation cover the registered schema versions and the remaining refusals.
     - id: COV-002
       requirementRefs:
       - REQ-002
@@ -494,6 +535,8 @@ task:
     - WI-0333-10000000_TC-TASKS-AND-ROUNDS
     - WI-0333-10000000_TC-TIER-AND-UPGRADE
     - WI-0333-10000000_TC-SCOPE-AND-GATES
+    - WI-0333-10000000_TC-SCHEMA-VERSIONS
+    - WI-0333-10000000_TC-OTHER-REFUSALS
     recommendedTestCaseRefs: []
     evidenceLimitations:
     - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
