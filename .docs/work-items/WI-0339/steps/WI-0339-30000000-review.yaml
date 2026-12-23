@@ -1,0 +1,120 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0339
+taskUid: WI-0339-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0339-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review filing an authorized program's request once
+objective: Independently review the WI-0339 implementation before merge, against its requirements, non-goals and test strategy, and against the requirements of WI-0072, WI-0232 and WI-0332 that it amends.
+references:
+  required:
+  - .docs/work-items/WI-0339/work-item.json
+  - .docs/work-items/WI-0339/steps/WI-0339-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0339/steps/WI-0339-20000000-implementation.yaml
+  - .docs/work-items/WI-0338/work-item.json
+  - .claude/scripts/sdlc-request-filer.mjs
+  - .claude/hooks/sdlc-agent-guard.mjs
+  - src/core/work-item-new.ts
+  informational:
+  - .docs/work-items/WI-0232/work-item.json
+  - .docs/work-items/WI-0072/work-item.json
+  - .docs/work-items/WI-0332/work-item.json
+dependsOn:
+- WI-0339-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  ownedPaths:
+  - .docs/work-items/WI-0339/steps/WI-0339-30000000-review.yaml
+  commitSubject: 'WI-0339: review(requests): inspect idempotent filing by authorized programs'
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0339
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the policy setting, the request ID in the request format and its schema, the one-step check of `work-item new --request-id`, the draft header and the filer, the `request file` command,
+      the guard rule, the guide, the tests, scope and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0339-20000000
+      result:
+        ref: WI-0339-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: 'WI-0339_REQ_001, WI-0339_REQ_002 and WI-0339_REQ_003 hold: `requestPrograms` is a team policy key with the default `[]` and its value check; the request document rule, its copy in the
+        dispatch classification and the v3 schema accept `requestId` and `requestDigest` together and nothing else new, with the v1 and v2 schema files unchanged; `work-item new --request-id` reads the
+        pinned primary-branch commit, commits an unused ID by the compare-and-swap against it, reports the existing work item for the same ID and digest without writing, refuses another digest, compares
+        the stored digest, and refuses the option beside `--file` and a `--file` document that holds the keys.'
+      purpose: Verify the setting, the format and the one-step check.
+      required: true
+      evidenceRefs:
+      - WI-0339-20000000#result/implementation
+    - id: CRIT-002
+      statement: 'WI-0339_REQ_004 and WI-0339_REQ_005 hold: a draft may state `requestId`; the filer passes it on, takes no `Request-Draft` shortcut for such a draft, reports an ID already filed with the
+        same content without a commit, fails other content, and never moves the primary branch back past an earlier filing; drafts without `requestId` are filed as before. `request file` refuses, before
+        anything is written, a draft that does not parse, has no `requestId`, or whose `requestedBy` is not in `requestPrograms`, and every draft while `acceptance` is not `on`, reading both from the configuration
+        layers; otherwise it queues the draft in accepted/, logs the approval, has the filer file only that draft, and exits 0, 1 or 2 by the outcome line. No second way to commit a request exists.'
+      purpose: Verify the extended draft path and the program entry.
+      required: true
+      evidenceRefs:
+      - WI-0339-20000000#result/implementation
+    - id: CRIT-003
+      statement: 'WI-0339_REQ_006 and WI-0339_REQ_007 hold: the guard blocks `request file` for every role and no existing rule is loosened; a draft in requires-approval/ is filed only after `request approve`;
+        no agent definition changed; SKILL.md describes the change in sections 3.1, 3.8 and 7; each changed existing test is a named re-pin; every changed path is in ownedPaths and outside every forbiddenFileWrites
+        entry; every executable test case has exactly one marker and a recorded run that fails before the production change; and the gates pass on the final tip.'
+      purpose: Verify the agent restrictions, the guide, tests, scope and traceability.
+      required: true
+      evidenceRefs:
+      - WI-0339-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0339-20000000#result/implementation
+      purpose: Inspect the configuration, the request rule and its copy, the schema, `work-item new`, the draft parser, the filer, the state script, the guard, SKILL.md, the tests and the recorded fail-before
+        runs.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve a release, a tag, a push, deployment or production readiness, and turns the policy on for no repository.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0339/steps/WI-0339-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
