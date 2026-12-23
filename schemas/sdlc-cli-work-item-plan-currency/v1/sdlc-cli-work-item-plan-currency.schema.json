@@ -1,0 +1,314 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.handschuh.dev/sdlc/cli-work-item-plan-currency/v1",
+  "title": "SDLC CLI Work-Item Plan Currency v1",
+  "description": "Closed JSON response envelope for the work-item plan-currency command: the baseline commit at which a work item's plan landed on the primary branch, and the findings about what landed on the primary branch since, that the plan or its tests depend on. A finding is a place to look, not a defect. The command reads only committed trees and Git history and writes nothing.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "workItemId",
+    "primaryBranch",
+    "baseline",
+    "findings"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://schemas.handschuh.dev/sdlc/cli-work-item-plan-currency/v1",
+      "description": "The versioned response contract used by the work-item plan-currency command.",
+      "examples": [
+        "https://schemas.handschuh.dev/sdlc/cli-work-item-plan-currency/v1"
+      ]
+    },
+    "workItemId": {
+      "type": "string",
+      "pattern": "^[A-Z]{1,10}-[0-9]+$",
+      "description": "The work-item identifier, as requested with --work-item.",
+      "examples": [
+        "WI-0322"
+      ]
+    },
+    "primaryBranch": {
+      "type": "string",
+      "enum": [
+        "master",
+        "main"
+      ],
+      "description": "The primary branch whose committed tree and first-parent history were read: master, otherwise main.",
+      "examples": [
+        "master"
+      ]
+    },
+    "baseline": {
+      "$ref": "#/$defs/Baseline",
+      "description": "The commit at which the work item's plan landed.",
+      "examples": [
+        {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "subject": "Merge branch 'WI-0322-planning'"
+        }
+      ]
+    },
+    "findings": {
+      "type": "array",
+      "description": "Every finding: the touched-path findings of each landing oldest first, then the overlapping-work-item findings in work-item identifier order, then the plan-record-changed findings of each landing oldest first. Empty when no landing since the baseline touches the plan.",
+      "items": {
+        "$ref": "#/$defs/Finding"
+      },
+      "examples": [
+        [
+          {
+            "kind": "touched-path",
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "subject": "WI-0150: feat(work-item): change work-item new",
+            "path": "src/core/work-item-new.ts"
+          }
+        ]
+      ]
+    }
+  },
+  "examples": [
+    {
+      "schema": "https://schemas.handschuh.dev/sdlc/cli-work-item-plan-currency/v1",
+      "workItemId": "WI-0322",
+      "primaryBranch": "master",
+      "baseline": {
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "subject": "Merge branch 'WI-0322-planning'"
+      },
+      "findings": [
+        {
+          "kind": "touched-path",
+          "commit": "89abcdef0123456789abcdef0123456789abcdef",
+          "subject": "WI-0150: feat(work-item): change work-item new",
+          "path": "src/core/work-item-new.ts"
+        },
+        {
+          "kind": "overlapping-work-item",
+          "workItemId": "WI-0162",
+          "title": "Update work item identifier to support more digits",
+          "paths": [
+            "tests/claude-entry-dispatch.test.ts"
+          ]
+        }
+      ]
+    }
+  ],
+  "$defs": {
+    "Baseline": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The first commit of the primary branch's first-parent history whose tree holds the work item's work-item.json.",
+      "required": [
+        "commit",
+        "subject"
+      ],
+      "properties": {
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$",
+          "description": "The baseline commit.",
+          "examples": [
+            "0123456789abcdef0123456789abcdef01234567"
+          ]
+        },
+        "subject": {
+          "type": "string",
+          "description": "The subject line of the baseline commit.",
+          "examples": [
+            "Merge branch 'WI-0322-planning'"
+          ]
+        }
+      },
+      "examples": [
+        {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "subject": "Merge branch 'WI-0322-planning'"
+        }
+      ]
+    },
+    "Finding": {
+      "description": "One finding, discriminated by its kind.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/TouchedPath"
+        },
+        {
+          "$ref": "#/$defs/OverlappingWorkItem"
+        },
+        {
+          "$ref": "#/$defs/PlanRecordChanged"
+        }
+      ],
+      "examples": [
+        {
+          "kind": "plan-record-changed",
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "subject": "WI-0322: chore(work-item): set priority to high",
+          "path": ".docs/work-items/WI-0322/work-item.json"
+        }
+      ]
+    },
+    "TouchedPath": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A landing changed a path inside an ownedPaths entry of one of the work item's tasks, a path in a task's references.required, or a test file that a testImplementations entry records or a test case of the test strategy names. A path under the work item's own directory is never reported here.",
+      "required": [
+        "kind",
+        "commit",
+        "subject",
+        "path"
+      ],
+      "properties": {
+        "kind": {
+          "const": "touched-path",
+          "description": "The kind of the finding.",
+          "examples": [
+            "touched-path"
+          ]
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$",
+          "description": "The first-parent commit of the primary branch, after the baseline, that changed the path.",
+          "examples": [
+            "0123456789abcdef0123456789abcdef01234567"
+          ]
+        },
+        "subject": {
+          "type": "string",
+          "description": "The subject line of that commit.",
+          "examples": [
+            "WI-0150: feat(work-item): change work-item new"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The repository-relative path the commit changed.",
+          "examples": [
+            "src/core/work-item-new.ts"
+          ]
+        }
+      },
+      "examples": [
+        {
+          "kind": "touched-path",
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "subject": "WI-0150: feat(work-item): change work-item new",
+          "path": "src/core/work-item-new.ts"
+        }
+      ]
+    },
+    "OverlappingWorkItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A work item that became complete on the primary branch since the baseline and whose tasks' ownedPaths overlap this work item's: two paths overlap when they are equal or one is a directory entry that contains the other.",
+      "required": [
+        "kind",
+        "workItemId",
+        "title",
+        "paths"
+      ],
+      "properties": {
+        "kind": {
+          "const": "overlapping-work-item",
+          "description": "The kind of the finding.",
+          "examples": [
+            "overlapping-work-item"
+          ]
+        },
+        "workItemId": {
+          "type": "string",
+          "pattern": "^[A-Z]{1,10}-[0-9]+$",
+          "description": "The other work item that became complete.",
+          "examples": [
+            "WI-0162"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "description": "The other work item's title.",
+          "examples": [
+            "Update work item identifier to support more digits"
+          ]
+        },
+        "paths": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The overlapping paths, sorted, each the longer path of an overlapping pair.",
+          "examples": [
+            [
+              "tests/claude-entry-dispatch.test.ts"
+            ]
+          ]
+        }
+      },
+      "examples": [
+        {
+          "kind": "overlapping-work-item",
+          "workItemId": "WI-0162",
+          "title": "Update work item identifier to support more digits",
+          "paths": [
+            "tests/claude-entry-dispatch.test.ts"
+          ]
+        }
+      ]
+    },
+    "PlanRecordChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A landing changed the work item's own work-item.json, work-item-request.md, or a task record under its steps directory. The landing whose subject is `<ID>: chore(work-item): start processing branch` is not reported.",
+      "required": [
+        "kind",
+        "commit",
+        "subject",
+        "path"
+      ],
+      "properties": {
+        "kind": {
+          "const": "plan-record-changed",
+          "description": "The kind of the finding.",
+          "examples": [
+            "plan-record-changed"
+          ]
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$",
+          "description": "The first-parent commit of the primary branch, after the baseline, that changed the path.",
+          "examples": [
+            "0123456789abcdef0123456789abcdef01234567"
+          ]
+        },
+        "subject": {
+          "type": "string",
+          "description": "The subject line of that commit.",
+          "examples": [
+            "WI-0150: feat(work-item): change work-item new"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The repository-relative path the commit changed.",
+          "examples": [
+            "src/core/work-item-new.ts"
+          ]
+        }
+      },
+      "examples": [
+        {
+          "kind": "plan-record-changed",
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "subject": "WI-0150: feat(work-item): change work-item new",
+          "path": "src/core/work-item-new.ts"
+        }
+      ]
+    }
+  }
+}

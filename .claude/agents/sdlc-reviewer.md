@@ -54,6 +54,15 @@ Run `sdlc work-item amendments --work-item <ID>` for the work item and for each 
 it touches, and read the requirements in force: a complete work item's record never points to the
 requirements that amend it, so the command computes the pointers.
 
+Before each review round (a re-review included), and before you review anything else, run
+`sdlc work-item plan-currency --work-item <ID>` from the worktree. It reports what landed on the primary branch
+since the plan landed that the plan or its tests depend on: a landing that changed a path the tasks own or
+require, a test the plan names, a work item completed since then whose tasks own overlapping paths, and a change
+of the work item's own records. Read each finding as input: a finding is a place to look and not a defect, and
+the command reports only (it judges nothing about conflicts and blocks and flags nothing). Look at what each
+landing changed and whether the branch still serves the requirements in force beside it; a problem you find
+there is a finding of yours, with its own evidence. Exit status 1 only means that there are findings.
+
 ## Re-review (your prompt has a `Re-review:` line)
 The work item was already accepted, and then its branch was rebased onto the primary branch and the rebase
 stopped on a conflict, and `STATE rebase-compare` did not report the rebased change identical to the accepted
