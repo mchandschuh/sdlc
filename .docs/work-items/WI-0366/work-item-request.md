@@ -35,7 +35,9 @@ intake work.
 
 **Questions for the owner:** will the GitHub repository be public, and under which license? `package.json` says `UNLICENSED`.
 
-Related: WI-0344.
+- The configuration keeps the `post` invocation of WI-0368, which rebuilds the sdlc checkout after each release.
+
+Related: WI-0344, WI-0368.
 
 ## Scope limits
 
