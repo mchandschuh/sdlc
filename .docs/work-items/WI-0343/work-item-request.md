@@ -8,8 +8,9 @@ dependsOn:
   - WI-0218
   - WI-0340
   - WI-0341
+  - WI-0357
+  - WI-0359
 ---
-
 
 Roadmap item S06 of Vector's intake roadmap, changed by the owner's request. Replaces the draft `vector-automatic-release-push`, which was never queued.
 
@@ -28,7 +29,7 @@ The owner asked to automate GitHub pushes and to let users "configure their own 
 
 **Checks**
 
-- `.sdlc/config.json` lists checks with a name, command, time limit and point: before the release is created, or before it is pushed. Each runs in a temporary checkout of the release commit and receives a versioned JSON description of the release.
+- Checks are `pre` invocations of the `create` and `push` steps of the `release` stage, configured under `.sdlc/release/` as WI-0356 defines and run by the stage runner of WI-0357. Each runs in a temporary checkout of the release commit and receives a versioned JSON description of the release.
 - Anything but exit status 0 blocks the release, including a timeout. Before creation nothing is left behind; before the push the local release stays unpushed. The user gets a question with the check's output. It is tried again when the branch or the configuration changes, or the user asks.
 - Results are an extensible set, so "waiting for a person" can be added later.
 
@@ -39,6 +40,10 @@ The owner asked to automate GitHub pushes and to let users "configure their own 
 - Use the user's own Git login. Never ask for, store or print a credential; fail at once when a prompt would appear.
 - Retry network failures within limits. After an interruption continue with the unpushed release instead of making another. Push several releases in order.
 
+**Delivery**
+
+- After a successful push it starts `sdlc release deliver` (WI-0359) for that release when the repository configures later stages. A failed delivery does not undo or repeat the release or its push.
+
 **Defaults and control**
 
 - On by default. Without a remote, release locally. Separate settings turn off releasing and pushing; `pause` and `resume` accept it as a stage; a preview shows what would be released.
@@ -47,8 +52,8 @@ The owner asked to automate GitHub pushes and to let users "configure their own 
 
 Tests use temporary repositories and a local bare remote for: success; a block and a timeout at each point; a remote that is ahead; a lost and restored connection; an interruption between tag and push; a moving branch; a login prompt; and each setting off.
 
-Depends on: S03, S04, WI-0172, WI-0218.
+Depends on: S03, S04, WI-0172, WI-0218, WI-0357, WI-0359.
 
 ## Scope limits
 
-Branch and tag only: no GitHub Releases or API. No approval by a person yet. This work item pushes nothing from a real repository.
+This item itself pushes the branch and tag only; GitHub Releases are WI-0361. No approval by a person yet. This work item pushes nothing from a real repository.
