@@ -1,0 +1,58 @@
+{
+  "workItemId": "WI-0352",
+  "round": 1,
+  "commit": "f4bffe23c1ce1799f1aa576f2639de35efb4b4b5",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 2,
+      "subject": "WI-0352_REQ_002_AC_002",
+      "problem": "WI-0352_REQ_001 (2) accepts as `<path>` in `node <path>` any plain word that names the CLI or the state script after `.` and `..` segments are resolved. A word that begins with `-` can do that, while `node` reads it as one of its own options and runs a later word as the program. Probed on Node v24.21.0 in a package named `sdlc`: `path.resolve(cwd, \"--title=x/../bin/cli.js\")` is `<cwd>/bin/cli.js`, yet `node --title=x/../bin/cli.js work-item validate` ran `./work-item/index.js` instead of the CLI, `--no-warnings=x/../bin/cli.js` did the same, and `node --title=x/../.claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0001` ran `./validate/index.js` instead of the state script. Such a program is not the sdlc CLI and could be anything, a suite run included (inference; the probe ran a stand-in), so this wording starts without a turn, against the request's \"no option and no wording of the command lets a suite run pass the limit\". Every listed criterion and test case still passes.",
+      "fix": "In WI-0352_REQ_001 (2), and in its copy REQ-001 of the strategy, add that `<path>` after `node`, for the CLI and for the state script, does not begin with `-`. Add to kind (e) of REQ_002_AC_002, to its copy REQ-002-AC-002 and to step (e) of TC-OTHER-COMMANDS-WAIT the line `node --title=x/../bin/cli.js work-item validate --work-item WI-0001`, started in the root of an sdlc package directory. No new test case is needed."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0352_REQ_002_AC_001",
+      "problem": "TC-CONFIGURED-GATE-WAITS, the only case for a configured gate in the form of a validation, sets `gates` in the fixture's effective configuration and records no claim, so `gates` and `gates --work-item WI-0001` print the same list. An implementation that reads `loadConfig(root).gates`, as `gate-run` already does for `gateConcurrency`, passes all nine cases, yet starts without a turn a gate that only the work item's claim records, although `STATE gates --work-item <ID>` prints it (`loadConfig(root, workItemId)` merges the claim's configuration). The case's `limitations` states that this is not set up.",
+      "fix": "In TC-CONFIGURED-GATE-WAITS make the gate line a gate of WI-0001's claim only: with `gates` holding the line, run `STATE claim --work-item WI-0001 --stage implement --agent sdlc-implementer` in the fixture, then rewrite the effective configuration with `gates` set to `[]`, before the other steps. Adjust the case's `target` and remove the limitation about claims."
+    },
+    {
+      "id": "SR-3",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0352_REQ_001_AC_001",
+      "problem": "The request says record validations are these four commands, \"however the sdlc CLI is started\". WI-0352_REQ_001 admits only the word `sdlc` and `node <path>`, each followed at once by `work-item` or `task`. Two other starts run the same validation and would wait for a turn while every criterion passes: `bin/cli.js` executed directly (mode 100755 with a node shebang) and the documented `sdlc --repository <name> work-item validate` (SKILL.md section 2). Both `bin/cli.js work-item validate --work-item WI-0108` and `node bin/cli.js --repository sdlc work-item validate --work-item WI-0108` exit 0 today. That the event log shows neither does not limit the request's sentence.",
+      "fix": "In WI-0352_REQ_001 (2) let `<sdlc>` also be one word that is the path itself, holding a `/`, no `=` (a shell assignment) and no `..` segment, that names `bin/cli.js` of an sdlc package directory, and let `--repository <name>` stand between `<sdlc>` and `work-item` or `task`. Add `./bin/cli.js work-item validate --work-item WI-0001 --json` and `sdlc --repository <name> work-item validate --work-item WI-0001 --json` to REQ_001_AC_001 and TC-STARTS-WITH-TURNS-TAKEN, and update the places that copy the rule or say \"nine\" (strategy REQ-001, REQ-001-AC-001 and OBJ-001, the implementation task's OBJ-001, review CRIT-001, the work item's objective and scope). Name in Decisions any other start that stays unrecognised (the shim by its path, `yarn`, `npx`) and why."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0352_REQ_005_AC_001",
+      "problem": "The pinned sentence says a record validation that is the whole `--command` takes no turn. The three definitions define `STATE` as `node \"$(cd \"$HOME/.claude/agents\" && pwd -P)/../scripts/sdlc-orchestrator-state.mjs\"`, which REQ_001 refuses when it reaches `gate-run` with its quotes and `$`, and the planning commit reports 5 logged runs with a redirect or `; echo`. The sentence does not tell an agent that the command has to be plain words.",
+      "fix": "Add the condition to the pinned sentence, for example \"... that is the whole `--command` of a `STATE gate-run` call, written without a quote, `$`, redirection or further command, takes no turn and starts at once.\", and change REQ_005_AC_001 and TC-DEFINITIONS with it."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-2", "SR-3", "SR-4"],
+    "2": ["SR-1"],
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "SR-1: that an option word can reach a real test runner that runs tests. `node --test=x/../bin/cli.js ...` started Node v24.21.0's test runner, which reported the matched files as passed without running their test bodies.",
+    "The request's wait figures and the planning commit's waits were not recomputed. A count of `gate-start` events in the current event log, with this reviewer's own pattern, gives 145 validation-like commands, 140 in the planned forms and 5 not, none with a quote; the planning commit counts 143 `gate-end` events, 138 and 5.",
+    "No test suite, typecheck or build was run."
+  ]
+}

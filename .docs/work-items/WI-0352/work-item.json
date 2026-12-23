@@ -1,0 +1,247 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0352",
+  "status": "planned",
+  "title": "gate-run: do not make a record validation wait for a gate turn behind full-suite runs",
+  "type": "feature",
+  "priority": "high",
+  "authoredBy": "sdlc-stability-improver WI-0198",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "moderate",
+    "testing": "high"
+  },
+  "objective": "Make `STATE gate-run` (.claude/scripts/sdlc-orchestrator-state.mjs) start a record validation at once. A call whose command line is `sdlc work-item validate`, `sdlc task validate` or `sdlc work-item trace` (the sdlc CLI started as `sdlc`, as `node <path to its bin/cli.js>` or by the path of its `bin/cli.js`, each also with `--repository <name>`) or `STATE validate` takes no `gateConcurrency` turn, waits for no other run and is counted by none. `gate-run` knows such a command by a fixed recognition of the command line, with no option: plain words only, in one of the listed forms, whose program is the sdlc CLI or the state script of an sdlc package directory. Every other command line, every command that `STATE gates --work-item <ID>` prints, and so every command that starts a test runner, takes a turn as today. The run is still logged with `gate-start` and `gate-end`, both with `turn: false`, and its output and exit code pass through unchanged. The implementer, reviewer and integrator definitions keep their validation steps and say that such a run takes no turn, and a test pins the sentence. `gateConcurrency`, the configured gates, the order of the turns, the turns of `yarn typecheck`, `yarn build` and the schema gate, and `primary-gates` stay as they are.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0352-gate-run-validation-no-turn",
+      "created": false,
+      "rationale": "Isolates the gate-run change, the three agent definitions and the tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nObserved in the sdlc repository (~/src/github/sdlc) by the stability review of WI-0174, WI-0176,\nWI-0177, WI-0198 and WI-0228, all merged on 2026-12-02. Sources: the `gate-start` and `gate-end` events of the\norchestrator event log and the agent definitions on `master`. All times are UTC.\n\n`STATE gate-run` gives every command one of `gateConcurrency` turns (2 in force), in ticket order. The limit\nexists for the load of full-suite runs, which take 75 to 115 seconds and many processes. Agents also send\nrecord validations through `gate-run`: `STATE validate --work-item <ID>`, `sdlc work-item validate`,\n`sdlc task validate` and `sdlc work-item trace`. Each is one process that reads records for 2 to 4 seconds, and\nit waits in the same queue as the suites.\n\nThe reviewer's definition asks for it: \"Every command that `STATE gates --work-item <ID>` prints ... passes\nwhen you run it through `STATE gate-run`, and so does `STATE validate --work-item <ID>`\"\n(`.claude/agents/sdlc-reviewer.md`, the review checks). Implementers follow the same habit after they record\ntheir result.\n\nHow often, from 2026-12-01T18:00Z to 2026-12-02T17:30Z, leaving out the runs that waited while the host was\noffline:\n\n| Commands run through `gate-run` | Runs | Waited for a turn | Ran | Waits of 10 s or more | Waits of 60 s or more |\n| --- | --- | --- | --- | --- | --- |\n| Record validations (the four commands above) | 56 (47 by reviewers, 9 by implementers) | 2,435 s | 176 s | 29 | 13 |\n| The schema gate (`schema-validate` over `schemas/`) | 20 | 868 s | 81 s | 12 | 6 |\n\nIn the five reviewed work items, on 2026-12-02:\n\n| Work item, agent | Command | Waited | Ran |\n| --- | --- | --- | --- |\n| WI-0198, reviewer (re-review after the rebase) | `sdlc work-item validate` | 216.9 s (16:39:14 to 16:42:51) | 1.9 s |\n| WI-0228, reviewer | `STATE validate` | 114.1 s | 1.7 s |\n| WI-0228, implementer | `STATE validate` | 69.2 s | 1.8 s |\n| WI-0174, reviewer (re-review after the rebase) | `sdlc work-item validate` | 66.9 s | 4.4 s |\n| WI-0174, reviewer (re-review after the rebase) | the schema gate | 13.4 s | 5.4 s |\n\nThe two re-reviews are the step an integration waits for: the merge of WI-0198 and of WI-0174 could not be\nstarted before their re-review was recorded.\n\nChecked for a duplicate: none. Nearest: the draft `WI-0190-sdlc-stability-improver-gate-sequence-one-turn`\n(one turn for a sequence of gates; its scope limits keep every command inside the limit, and a validation run\nafter the records are written is a call of its own), the draft\n`WI-0139-sdlc-stability-improver-gate-repeat-after-record-edit` (no second run of a gate when only records\nchanged), the draft `WI-0262-sdlc-stability-improver-test-runs-outside-gate-run` (test runners must go through\n`gate-run`), and WI-0108 (complete; the limit).\n\n## Required behavior\n\n- A record validation run through `STATE gate-run` starts at once: it takes no turn and does not count toward\n  `gateConcurrency`. Record validations are `STATE validate`, `sdlc work-item validate`, `sdlc task validate`\n  and `sdlc work-item trace`, however the sdlc CLI is started. The plan decides how `gate-run` knows one (a\n  fixed recognition of these commands, or an option that names the run as a validation) and whether the schema\n  gate is included.\n- Whatever the plan chooses, a command that `STATE gates --work-item <ID>` prints, and a command that starts a\n  test runner, always takes a turn: no option and no wording of the command lets a suite run pass the limit.\n- The run is still logged with `gate-start` and `gate-end`, its exit code and its run time; the event shows\n  that it took no turn.\n- The output and the exit code are passed through unchanged, as today.\n- The reviewer, implementer and integrator definitions keep their validation steps; where they name\n  `gate-run` for a validation, the text agrees with the new behavior, and the agent-definition tests pin it.\n- Tests cover: a validation that starts while every turn is taken, a configured gate and a test-runner command\n  that still wait, and the logged events.\n\n## Scope limits\n\n- No change to the value of `gateConcurrency`, to the gates in `.claude/sdlc-orchestrator.json`, or to the\n  order in which turns are given.\n- `yarn typecheck` and `yarn build` keep their turns; their waits are the subject of the gate-sequence draft\n  named above.\n- No validation step is removed from any agent, and the reviewer's own full-suite run stays its duty.\n- `primary-gates` is not changed.\n",
+    "sha256": "0e0c5c3fbdc14d92776fa6cc0369ec24a843cb233f621952361ab0e1e1a961ee"
+  },
+  "dependsOn": [
+    "WI-0108",
+    "WI-0313",
+    "WI-0318"
+  ],
+  "scope": [
+    {
+      "name": "validation-takes-no-turn",
+      "description": "In the `gate-run` command of .claude/scripts/sdlc-orchestrator-state.mjs, a call whose command line is a record validation starts its command at once: it creates no turn file, waits for no gate run, `load-run` or `primary-gates` run, and is counted by none of them. The usage comment of the command says so.",
+      "reason": "Request, \"Required behavior\": \"A record validation run through `STATE gate-run` starts at once: it takes no turn and does not count toward `gateConcurrency`.\""
+    },
+    {
+      "name": "fixed-recognition",
+      "description": "How `gate-run` knows a record validation: a fixed recognition of the command line (plain words only; `sdlc`, `node <bin/cli.js of an sdlc package directory>` or that `bin/cli.js` as the program itself, each also followed by `--repository <name>`, with `work-item validate`, `task validate` or `work-item trace`; `node <the state script of an sdlc package directory> validate`), with no option of `gate-run`. A command that `STATE gates --work-item <ID>` prints and every command line the recognition does not match take a turn as today. The schema gate is not recognised.",
+      "reason": "Request, \"Required behavior\": \"The plan decides how `gate-run` knows one (a fixed recognition of these commands, or an option that names the run as a validation) and whether the schema gate is included.\" and \"no option and no wording of the command lets a suite run pass the limit.\""
+    },
+    {
+      "name": "events",
+      "description": "The `gate-start` and `gate-end` events of a record validation carry `turn: false`; the events of a run that takes a turn stay as they are.",
+      "reason": "Request, \"Required behavior\": \"The run is still logged with `gate-start` and `gate-end`, its exit code and its run time; the event shows that it took no turn.\""
+    },
+    {
+      "name": "definitions",
+      "description": "One sentence in the list item of .claude/agents/sdlc-implementer.md, sdlc-reviewer.md and sdlc-integrator.md that names `STATE validate --work-item <ID>` beside `STATE gate-run`; nothing there is reworded or removed.",
+      "reason": "Request, \"Required behavior\": \"The reviewer, implementer and integrator definitions keep their validation steps; where they name `gate-run` for a validation, the text agrees with the new behavior, and the agent-definition tests pin it.\""
+    },
+    {
+      "name": "tests",
+      "description": "New test files tests/claude-entry-dispatch/WI-0352.test.ts (state-script behavior on temporary repositories, with the helpers of tests/support/claude-entry-dispatch.ts and tests/support/primary-gates.ts) and tests/agent-definitions/WI-0352.test.ts (the definition pins, with the helpers of tests/support/agent-definitions.ts).",
+      "reason": "Request, \"Required behavior\": \"Tests cover: a validation that starts while every turn is taken, a configured gate and a test-runner command that still wait, and the logged events.\" The files follow the repository rule that a test about the state script or an agent definition goes in the work item's own file."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "limit-gates-and-turn-order",
+      "description": "Do not change the value, the default or the validation of `gateConcurrency`, the configured gates, or the order in which turns are given (the turn files, their names and content, the ticket order).",
+      "reason": "Request, \"Scope limits\": \"No change to the value of `gateConcurrency`, to the gates in `.claude/sdlc-orchestrator.json`, or to the order in which turns are given.\"",
+      "forbiddenFileWrites": [
+        "config/defaults.json",
+        ".sdlc/config.json",
+        ".claude/sdlc-orchestrator.json",
+        "schemas/sdlc-config/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "typecheck-build-and-schema-gate-keep-their-turns",
+      "description": "Do not let `yarn typecheck`, `yarn build` or the schema gate (`schema-validate` over `schemas/`) start without a turn; the recognition matches none of them.",
+      "reason": "Request, \"Scope limits\": \"`yarn typecheck` and `yarn build` keep their turns; their waits are the subject of the gate-sequence draft named above.\" The schema gate is the plan's decision under \"The plan decides ... whether the schema gate is included\" (see the planning commit's Decisions).",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "validation-steps-and-suite-duty",
+      "description": "Do not remove or reword a validation step of any agent definition, and do not change the reviewer's duty to run the full suite itself.",
+      "reason": "Request, \"Scope limits\": \"No validation step is removed from any agent, and the reviewer's own full-suite run stays its duty.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "primary-gates",
+      "description": "Do not change `primary-gates`, `primary-gates-rerun`, `primary-gates-verify` or `load-run`: they take their turns and wait as today.",
+      "reason": "Request, \"Scope limits\": \"`primary-gates` is not changed.\" `load-run` is not named by the request, so it stays as WI-0313 made it.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agent-guard",
+      "description": "Do not change the agent guard; which commands an agent may start outside `STATE gate-run` is not this work item's subject.",
+      "reason": "The request asks for a change of `gate-run`, the three definitions and tests only.",
+      "forbiddenFileWrites": [
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation-and-publication",
+      "description": "Tests use temporary repositories and stand-in programs; they never read or write this repository's .docs data or orchestrator state, the user's HOME or configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0352_REQ_001",
+        "name": "record-validation-takes-no-turn",
+        "description": "A `STATE gate-run` call whose command line is a record validation must start its command at once: it takes no `gateConcurrency` turn, waits for no other run (a `gate-run`, a `load-run`, `primary-gates` and its companions), is not counted by any run that takes a turn, and holds no run back. `gate-run` knows a record validation by a fixed recognition of the command line and by no option. A command line is a record validation when both of the following hold. (1) It is made only of words separated by spaces, and every character of every word is an ASCII letter, a digit or one of `_`, `-`, `.`, `/`, `:`, `=`, `@`, `,` and `+`; a command line with any other character (a quote, a backslash, `$`, a backquote, `;`, `&`, `|`, `<`, `>`, a parenthesis, a brace, `*`, `?`, `~`, `#`, `!`, a tab or a line break) is not one. (2) Its words are `<sdlc> work-item validate`, `<sdlc> task validate` or `<sdlc> work-item trace`, or `node <state script> validate`, each followed by any number of further words; the two words `--repository <name>`, `<name>` being any one word, may stand between `<sdlc>` and `work-item` or `task`. `<sdlc>` is the one word `sdlc`; or the two words `node <path>` where the path names the file `bin/cli.js` of an sdlc package directory; or one word that is itself such a path, holds a `/`, holds no `=` and has no `..` segment. `<state script>` is a path that names the file `.claude/scripts/sdlc-orchestrator-state.mjs` of an sdlc package directory. A path after `node`, for the sdlc CLI and for the state script, does not begin with `-`. An sdlc package directory is a directory whose `package.json` has the `name` that the `package.json` of the sdlc installation of the running state script has; a relative path is resolved against the directory `gate-run` was started in, and `.` and `..` segments are resolved before the file is compared.",
+        "reason": "Request, \"Required behavior\": \"A record validation run through `STATE gate-run` starts at once: it takes no turn and does not count toward `gateConcurrency`. Record validations are `STATE validate`, `sdlc work-item validate`, `sdlc task validate` and `sdlc work-item trace`, however the sdlc CLI is started. The plan decides how `gate-run` knows one (a fixed recognition of these commands, or an option that names the run as a validation) and whether the schema gate is included.\" The fixed recognition, the starts of the sdlc CLI it knows (the word `sdlc`, as the request writes the commands; `node <path to bin/cli.js>`, as every validation in the event log read on 2026-12-23 starts; the path of `bin/cli.js` as the program itself; each also with `--repository <name>`, the selection of SKILL.md section 2) and the exclusion of the schema gate are the plan's decisions (see the planning commit's Decisions).",
+        "amends": [
+          {
+            "ref": "WI-0313_REQ_002",
+            "kind": "amends",
+            "reason": "WI-0313_REQ_002 is a requirement in force for the turn rule of WI-0108_REQ_001, and it holds every `gate-run` of another work item back while a `load-run` runs its command or waits ahead of it (WI-0313_REQ_002_AC_002 and WI-0313_REQ_002_AC_003). A `gate-run` call whose command line is a record validation is no longer held back: it takes no turn and starts at once, also while `gateConcurrency` commands run and while a `load-run` of another work item runs or waits, and it holds no `load-run` back. Every call that takes a turn keeps the whole of WI-0313_REQ_002."
+          },
+          {
+            "ref": "WI-0318_REQ_003",
+            "kind": "amends",
+            "reason": "WI-0318_REQ_003 is the other requirement in force for WI-0108_REQ_001: outside a worktree whose preparation failed, `gate-run` starts its command within the gate limit. A record validation starts outside the limit: it does not wait for a turn (WI-0108_REQ_001_AC_003) and is not counted among the commands that run at the same time (WI-0108_REQ_001_AC_002). The refusal in a worktree whose latest preparation failed is unchanged and applies to every call."
+          },
+          {
+            "ref": "WI-0329_REQ_001",
+            "kind": "amends",
+            "reason": "WI-0329_REQ_001 (WI-0329 is planned, not complete) makes a `gate-run` call whose work item, agent, command and working directory equal those of a `gate-run` that is still waiting for a turn or running join that run instead of executing its command. A call whose command line is a record validation takes no turn: it executes its command at once, also while an earlier call with the same four values runs, joins no run and is joined by none. Every call that takes a turn keeps the whole of WI-0329_REQ_001."
+          },
+          {
+            "ref": "WI-0351_REQ_003",
+            "kind": "amends",
+            "reason": "WI-0351_REQ_003 (WI-0351 is planned, not complete) lets a waiting `gate-run` of the work item that a held integrator lock names start its command only when fewer than `gateConcurrency` gate commands execute and no `load-run` of another work item runs its command, and says that at no time more than `gateConcurrency` gate commands execute. A `gate-run` call whose command line is a record validation, of that work item or of any other, takes no turn: it does not wait, starts beside `gateConcurrency` running gate commands and beside a `load-run` of another work item, and is not counted among the gate commands that execute. Every run that takes a turn keeps the whole of WI-0351_REQ_003."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0352_REQ_001_AC_001",
+            "description": "With `gateConcurrency` 2 and the commands of two `gate-run` calls of other work items running, so that every turn is taken, a `gate-run --work-item WI-0001` call with each of these eleven command lines starts its command before either of the two has ended and exits with its command's exit code: `sdlc work-item validate --work-item WI-0001 --json`; `sdlc task validate --task WI-0001-20000000 --json`; `sdlc work-item trace --work-item WI-0001`; `sdlc --repository <name> work-item validate --work-item WI-0001 --json`, `<name>` being one word; `node ./bin/cli.js work-item validate --work-item WI-0001 --json` and `./bin/cli.js work-item validate --work-item WI-0001 --json`, each started in the root of an sdlc package directory; `node <path> task validate --task WI-0001-20000000 --json` and `node <path> work-item trace --work-item WI-0001`, `<path>` being the absolute path of the `bin/cli.js` of an sdlc package directory; `node <path> validate --work-item WI-0001`, `<path>` being the absolute path of the `.claude/scripts/sdlc-orchestrator-state.mjs` of an sdlc package directory; the same with the path written `<root>/.claude/agents/../scripts/sdlc-orchestrator-state.mjs`, as the agent definitions write `STATE`; and `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0001`, started in the root of an sdlc package directory."
+          },
+          {
+            "id": "WI-0352_REQ_001_AC_002",
+            "description": "With `gateConcurrency` 1, while the command of a `gate-run` call that is a record validation runs, a `gate-run` call of another work item with a command line that is not a record validation starts its command before the validation's command has ended."
+          },
+          {
+            "id": "WI-0352_REQ_001_AC_003",
+            "description": "While a `load-run` with `--work-item WI-0002` runs its command, a `gate-run --work-item WI-0001` call whose command line is a record validation starts its command before the `load-run` command has ended; and a `load-run` with `--work-item WI-0002` started while the command of such a `gate-run --work-item WI-0001` call runs starts its command before that command has ended."
+          }
+        ]
+      },
+      {
+        "id": "WI-0352_REQ_002",
+        "name": "every-other-call-takes-a-turn",
+        "description": "Every other `gate-run` call must take a turn as before, whatever its options and whatever the wording of its command. A command that `STATE gates --work-item <ID>` prints for the work item of the call takes a turn also when its words are those of a record validation; the two are compared word by word. So does every command line that is not a record validation by WI-0352_REQ_001, which includes every command that starts a test runner, a record validation combined with another command, `yarn typecheck`, `yarn build` and the schema gate. `gate-run` has no option that makes a call take no turn.",
+        "reason": "Request, \"Required behavior\": \"Whatever the plan chooses, a command that `STATE gates --work-item <ID>` prints, and a command that starts a test runner, always takes a turn: no option and no wording of the command lets a suite run pass the limit.\" and \"Scope limits\": \"`yarn typecheck` and `yarn build` keep their turns\". The recognition names what starts at once and nothing else, so no list of test runners is needed and a wording it does not know waits.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0352_REQ_002_AC_001",
+            "description": "With `gateConcurrency` 2, every turn taken and the line `sdlc work-item validate --work-item WI-0001 --json` among the gates that `STATE gates --work-item WI-0001` prints, a `gate-run --work-item WI-0001` call with that command line logs its `gate-start` event without a `turn` property and does not start its command until one of the running commands has ended; then it runs its command and exits with its exit code."
+          },
+          {
+            "id": "WI-0352_REQ_002_AC_002",
+            "description": "With `gateConcurrency` 2 and every turn taken, a `gate-run` call with a command line of each of these kinds logs its `gate-start` event without a `turn` property and does not start its command until a turn is free: (a) a test-runner or other gate command (`yarn test`, `npx vitest run tests/a.test.ts`, `yarn typecheck`, the schema gate of SKILL.md section 8); (b) a record validation followed by another command after `;`, `&&`, `||`, `|`, `&` or a line break; (c) a record validation with a command substitution (`$(...)` or backquotes), a redirection or a quoted word; (d) a record validation after another word (a variable assignment, `env`, `timeout 60`, `sh -c`); (e) `node <path> work-item validate ...` and `node <path> validate ...` whose path names a `bin/cli.js` or an `sdlc-orchestrator-state.mjs` outside an sdlc package directory, or another file of an sdlc package directory, and a path word the recognition refuses although, resolved as WI-0352_REQ_001 resolves a path, it names the `bin/cli.js` of an sdlc package directory: `node --title=x/../bin/cli.js work-item validate --work-item WI-0001` and `d/../bin/cli.js work-item validate --work-item WI-0001 --json`, each started in the root of an sdlc package directory, `cli.js work-item validate --work-item WI-0001 --json`, started in the `bin` directory of an sdlc package directory, and `A=b/bin/cli.js work-item validate --work-item WI-0001 --json`, started in a directory whose subdirectory `A=b` is an sdlc package directory; (f) another command of the sdlc CLI or of the state script (`sdlc work-item list`, `sdlc hook precommit testCase`, `node <state script> gates`); (g) a command line that is not a record validation, given with a further option of `gate-run` such as `--validation true` or `--turn false`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0352_REQ_003",
+        "name": "events-show-no-turn",
+        "description": "A record validation run through `gate-run` must still be logged with a `gate-start` and a `gate-end` event that give its exit code and its run time, and both events must show that the run took no turn: they carry `turn: false`. The events of a run that takes a turn stay as they are, without a `turn` property.",
+        "reason": "Request, \"Required behavior\": \"The run is still logged with `gate-start` and `gate-end`, its exit code and its run time; the event shows that it took no turn.\" The property name and its absence from the events of the other runs are the plan's choice: every event logged so far is of a run that took a turn, so a reader may take a missing property as a turn.",
+        "amends": [
+          {
+            "ref": "WI-0318_REQ_003",
+            "kind": "amends",
+            "reason": "WI-0318_REQ_003 is the requirement in force for the gate events of WI-0108_REQ_004: every gate run that starts its command is logged with the fields of WI-0108_REQ_004_AC_001. The two events of a record validation carry one more property, `turn: false`; the fields of WI-0108_REQ_004_AC_001 stay, and the events of a run that takes a turn are unchanged."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0352_REQ_003_AC_001",
+            "description": "A `gate-run` call whose command line is a record validation appends a `gate-start` event before its command ends, with `runId`, `workItemId`, `agent`, `command` and `turn: false`, and a `gate-end` event when its command ends, with the same `runId`, `workItemId`, `agent` and `command`, with `waitMs`, `runMs` and `exitCode` (the status `gate-run` exits with, also when it is not 0), and with `turn: false`. The `gate-start` and `gate-end` events of a call that takes a turn have no `turn` property."
+          }
+        ]
+      },
+      {
+        "id": "WI-0352_REQ_004",
+        "name": "output-and-exit-code-unchanged",
+        "description": "The output and the exit code of a record validation run through `gate-run` must be passed through unchanged, as they are for every gate run today, and the command is started once, in the directory `gate-run` was started in.",
+        "reason": "Request, \"Required behavior\": \"The output and the exit code are passed through unchanged, as today.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0352_REQ_004_AC_001",
+            "description": "The stdout and the stderr of a `gate-run` call whose command line is a record validation are byte for byte the command's, with nothing added; the call exits with the command's exit code, 0 or not, and with 128 plus the signal number when a signal ends the command; and the command is started exactly once, in the directory `gate-run` was started from."
+          }
+        ]
+      },
+      {
+        "id": "WI-0352_REQ_005",
+        "name": "definitions-agree",
+        "description": "The implementer, reviewer and integrator definitions must keep their validation steps and must say, where they name `STATE validate --work-item <ID>` beside `STATE gate-run`, that a record validation that is the whole `--command` of a `STATE gate-run` call, written in plain words, takes no turn; a test must pin it.",
+        "reason": "Request, \"Required behavior\": \"The reviewer, implementer and integrator definitions keep their validation steps; where they name `gate-run` for a validation, the text agrees with the new behavior, and the agent-definition tests pin it.\" and \"Scope limits\": \"No validation step is removed from any agent\". The pin goes in tests/agent-definitions/WI-0352.test.ts, the work item's own file, as the repository's rule for tests about an agent definition requires.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0352_REQ_005_AC_001",
+            "description": "Each of these three list items contains the sentence \"A record validation (`STATE validate`, or `work-item validate`, `task validate` or `work-item trace` of the sdlc CLI) that is the whole `--command` of a `STATE gate-run` call, written in plain words (no quote, `$`, redirection or further command), takes no turn and starts at once.\": in .claude/agents/sdlc-implementer.md the bullet of `## Gates and commits` that starts \"After the final edit\"; in .claude/agents/sdlc-reviewer.md the bullet of `## Review criteria (each criterion in the review task, plus)` that starts \"Every command that `STATE gates --work-item <ID>` prints\"; in .claude/agents/sdlc-integrator.md step 4 of `### Gate (in the work item's worktree)`. The sentences that were in the three items are unchanged, so each still names `STATE gate-run` and `STATE validate --work-item <ID>`, and tests/agent-definitions/WI-0352.test.ts pins the sentence in the three items."
+          }
+        ]
+      },
+      {
+        "id": "WI-0352_REQ_006",
+        "name": "everything-else-unchanged",
+        "description": "Existing behavior is otherwise unchanged: the value of `gateConcurrency`, the configured gates, the order in which turns are given, `load-run`, `primary-gates` and the waiting and the events of every run that takes a turn stay as they are, and the quality gates pass.",
+        "reason": "Request, \"Scope limits\": \"No change to the value of `gateConcurrency`, to the gates in `.claude/sdlc-orchestrator.json`, or to the order in which turns are given.\" and \"`primary-gates` is not changed.\" This is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0352_REQ_006_AC_001",
+            "description": "No existing test file changes and every existing test passes; the branch changes only the implementation task's ownedPaths and paths under .docs/work-items/WI-0352/, and no path under a non-goal's forbiddenFileWrites; every command `STATE gates --work-item WI-0352` prints, `STATE validate --work-item WI-0352` and `sdlc hook precommit testCase` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0352/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "An orchestrator script command stops making four record validations wait for a gate turn and marks their two events with `turn: false`; three agent definitions gain one sentence. No sdlc CLI command, schema or Git hook changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
