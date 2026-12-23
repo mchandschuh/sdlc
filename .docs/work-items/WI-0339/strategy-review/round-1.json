@@ -1,0 +1,74 @@
+{
+  "workItemId": "WI-0339",
+  "round": 1,
+  "commit": "07d6a9dabe2675c536669d87ffc9627fae72ba07",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0339_REQ_003_AC_004, WI-0339_REQ_003_AC_005 (TC-NEW-MOVED-TIP, TC-NEW-CONCURRENT)",
+      "problem": "REQ_003 (a) says a run whose branch moved fails 'with nothing changed, as every write does since WI-0338'. The code does not guarantee that for the case the request names. `commitNewRequest` (src/core/work-item-new.ts, master and branch WI-0338-primary-branch-resolver) writes the request to `.docs/work-items/<WI>/work-item-request.md` and, when the commit fails, `removeGeneratedRequest` runs `rm(requestPath, { force: true })` unconditionally. Two runs that start from the same pinned commit allocate the same identifier and path. When both pass `assertWorkItemDirectoryIsNew` before either creates the directory, the loser deletes the file the winner committed and staged, leaving the main checkout dirty (which also stops the filer). Neither test would notice: TC-NEW-CONCURRENT asserts nothing about the index or working tree, and TC-NEW-MOVED-TIP asserts only that no generated request is left, which the deletion satisfies. So 'exits 1 having changed nothing' can pass while violated. Established by reading the code, not by execution.",
+      "fix": "TC-NEW-MOVED-TIP: make the other run's commit add the request at the path the first run allocated, staged and committed in the same checkout (in the commitToBranch intercept, `git add` and `git commit` that path before calling the original); pass criteria: after the first run exits 1 the file still holds the branch's content and `git status --porcelain --untracked-files=all` is empty. TC-NEW-CONCURRENT: also assert that this status is empty after all processes ended. AC_003_004: replace 'no generated request is left in the working tree' with 'the index and working tree hold the request the branch holds at that path and `git status --porcelain` is empty'. In the one-step-filing step of the implementation task say that a failed run removes only a request it alone created (for example an exclusive create), never one the branch tip holds; this adds no retry."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 4,
+      "subject": "WI-0339-10000000_TC-DISPATCH-READS-KEYS",
+      "problem": "The case runs 'through `classify` of tests/support/claude-entry-dispatch.ts' and requires a `reason` that contains `rejected` and the third work item in `dependsOn`. `classify` returns only `{ stage, round }` for each work item, so neither assertion can be written through it, and the helper file is not an ownedPath.",
+      "fix": "In the case's target name `(await preview()).classifyRepository(root).items` of the same file (cast to a type with `reason` and `dependsOn`; `PreviewModule` declares only workItemId, stage and round) or `sdlc work-item dispatch agents --json`, instead of `classify`."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0339_REQ_003 (TC-NEW-CHANGED-CONTENT)",
+      "problem": "REQ_003 makes the digest cover authoredBy, fromRepository, dependsOn and workItemOverrides too ('the same digest exactly when all of these are equal'), but AC_003_003 and the case vary only body, title and priority. A digest that leaves out dependsOn or fromRepository passes and reports the existing work item for other content.",
+      "fix": "Add to TC-NEW-CHANGED-CONTENT one run that differs only in `--from-repository` and one that differs only in `--depends-on`, each expected to be refused, and name them in AC_003_003."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0339_REQ_004 (filer undo of an unreported commit)",
+      "problem": "The drafts-and-filer step says to extend `ownRequestCommit`, which today requires exactly four front-matter keys, so that the undo of WI-0248 still recognizes the commit of a draft with a `requestId`. No requirement, criterion or test case states it: omitting it passes every planned and existing test, and such a failed filing would then leave its commit on the primary branch.",
+      "fix": "State it in REQ_004 and add to one FILER case of this work item the situation of WI-0248_TC-FILER-UNDO-OWN-UNREPORTED-COMMIT with a draft that states `requestId`: the primary branch is moved back to its tip from before and the draft is in failed/."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0339_REQ_005 ('a draft of that key queued there is replaced')",
+      "problem": "Keys are chosen by requesters. A program's `request file` overwrites whatever draft of that key waits in accepted/, including a draft of another requester that the user approved and the filer has not yet filed (for example during a lock wait). That approved request is then lost without any line.",
+      "fix": "In REQ_005 replace a queued draft only when it has the same `requestedBy` and `requestId`; otherwise refuse with exit 1 and leave it. Add that refusal to AC_005_002 and TC-PROGRAM-REFUSED."
+    },
+    {
+      "id": "SR-6",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "work-item.json repository.root",
+      "problem": "`repository.root` is the placeholder /home/user/src/github/sdlc, which does not exist. The reason given in Decisions no longer holds: master commit 0320dcdfe makes the schema accept a `~/` path.",
+      "fix": "Merge master into the planning branch and set `repository.root` to `~/src/github/sdlc`, the value the other records on master hold."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-3", "SR-4"],
+    "2": ["SR-5"],
+    "3": "pass",
+    "4": ["SR-2", "SR-6"],
+    "5": "pass",
+    "6": ["SR-2"],
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "The race of SR-1 was established by reading src/core/work-item-new.ts and commitToBranch; it was not reproduced by execution.",
+    "WI-0338 is active and not merged: statements about its code were checked against the tip of WI-0338-primary-branch-resolver at review time and can change before it lands.",
+    "No test, typecheck or build was run."
+  ]
+}

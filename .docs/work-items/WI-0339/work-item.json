@@ -1,0 +1,341 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0339",
+  "status": "planned",
+  "title": "Accept requests from an authorized program once, even when the response is lost",
+  "type": "feature",
+  "priority": "medium",
+  "authoredBy": "sdlc-claude-entry (owner's roadmap of 2026-12-17)",
+  "fromRepository": "vector",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Let a program that the policy of a repository authorizes file a request once, also when it repeats the filing because the response was lost, on the existing path of approved drafts and the request filer. A new team policy setting, `requestPrograms` (default `[]`, so off unless configured), names the programs; it is in force only while `acceptance` is `on`. A request may carry a stable request ID: the optional front-matter keys `requestId` and `requestDigest` (new schema work-item-request/v3), written by `sdlc work-item new --request-id <id>`, which checks the ID and commits in one step against the primary-branch commit that the resolver of WI-0338 pinned: an unused ID commits the request, the same ID with the same content reports the existing work item without a commit, and the same ID with other content is refused. A request draft may state `requestId`, and the filer passes it on. A new state-script command, `request file --draft <path>`, is the program's entry: when the policy authorizes the draft's `requestedBy`, it puts the draft in `accepted/`, has the filer file it and prints the filer's outcome line, so a repeat prints the same work item. The agent guard blocks the command for every role, and every existing restriction on agents stays.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0339-idempotent-program-requests",
+      "created": false,
+      "rationale": "Isolates the policy setting, the request ID in the request format, the one-step check of `work-item new`, the filer and draft changes, the `request file` command, the guard rule, the guide text and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\nRoadmap item S02 of Vector's intake roadmap. Needed by V16 there.\n\n## Observed need\n\nVector will file requests for missing vocabulary in module repositories. If the response to a filing is lost, a repeat would create a second work item. Request front matter refuses unknown keys, so an identifier cannot be added there today.\n\n## Required behavior\n\n- A policy names which programs may file requests, with request acceptance in force. It is off unless configured.\n- A request carries a stable request ID bound to a digest of its content. The same ID and content returns the existing work item; the same ID with other content is refused. The check and the commit are one step against the primary branch.\n- Extend the existing path of approved drafts and the filer; do not add a second one.\n- All restrictions on agents stay: an agent still cannot file, approve or accept requests.\n- Tests cover a duplicate, changed content, concurrent filing and an interruption after the commit: one work item per accepted request.\n\nDepends on: S01. Related: WI-0270 (active).\n\n## Scope limits\n\nNo network service.\n",
+    "sha256": "49c866fc1c8d40b69162fa8e011f4aef040d15fe5e2fef4b38253d3f6be57567"
+  },
+  "dependsOn": [
+    "WI-0338"
+  ],
+  "scope": [
+    {
+      "name": "program-policy",
+      "description": "In .claude/scripts/sdlc-configuration.mjs (the key lists, `POLICY_KEYS` and the value check), schemas/sdlc-config/v2/sdlc-config.schema.json (the layer and committed-file definitions) and config/defaults.json: the team policy key `requestPrograms`, default `[]`.",
+      "reason": "Request: \"A policy names which programs may file requests, with request acceptance in force. It is off unless configured.\""
+    },
+    {
+      "name": "request-id-format",
+      "description": "In src/core/work-item-request.ts (`parseRequestDocument`, `formatRequestDocument`) and the copy of the rule in src/core/work-item-dispatch-agents.ts: the optional front-matter keys `requestId` and `requestDigest`; the new closed schema schemas/work-item-request/v3/work-item-request.schema.json.",
+      "reason": "Request: \"A request carries a stable request ID bound to a digest of its content.\" and \"Request front matter refuses unknown keys, so an identifier cannot be added there today.\""
+    },
+    {
+      "name": "one-step-filing",
+      "description": "In src/core/work-item-new.ts and src/cli/commands/work-item/new.command.ts: `--request-id <id>`, the content digest, and the check of the ID on the primary-branch commit that the resolver of WI-0338 pinned, in one step with the compare-and-swap commit.",
+      "reason": "Request: \"The same ID and content returns the existing work item; the same ID with other content is refused. The check and the commit are one step against the primary branch.\""
+    },
+    {
+      "name": "drafts-and-filer",
+      "description": "In .claude/scripts/sdlc-orchestrator-lib.mjs (`parseRequestDraft`): the optional draft header `requestId`. In .claude/scripts/sdlc-request-filer.mjs: filing such a draft with `--request-id`, the outcome of an ID that is already filed, and an undo that keeps an earlier filing.",
+      "reason": "Request: \"Extend the existing path of approved drafts and the filer; do not add a second one.\""
+    },
+    {
+      "name": "program-entry",
+      "description": "In .claude/scripts/sdlc-orchestrator-state.mjs: `request file --draft <path>`, which applies the policy, queues the draft in accepted/, logs the approval and has the filer file it in one pass.",
+      "reason": "Request: \"A policy names which programs may file requests, with request acceptance in force.\" and the title: \"even when the response is lost\"."
+    },
+    {
+      "name": "agent-guard",
+      "description": "In .claude/hooks/sdlc-agent-guard.mjs: block `request file` of the state script for every role. Every existing rule stays.",
+      "reason": "Request: \"All restrictions on agents stay: an agent still cannot file, approve or accept requests.\""
+    },
+    {
+      "name": "guide",
+      "description": "SKILL.md sections 3.1, 3.8 and 7 describe the request ID, `--request-id`, the draft header, `request file` and `requestPrograms`.",
+      "reason": "SKILL.md requires the work item that changes a process to update the guide."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in the new files tests/work-item-new/WI-0339.test.ts (the request format and `work-item new --request-id`), tests/claude-entry-dispatch/WI-0339.test.ts (the setting, the classification, the filer and `request file`, on temporary repositories) and tests/agent-definitions/WI-0339.test.ts (the guard and SKILL.md); re-pins of the existing tests and fixtures that pin the `work-item new` usage, help and parser configuration, the list of policy keys and the printed default configuration.",
+      "reason": "Request: \"Tests cover a duplicate, changed content, concurrent filing and an interruption after the commit: one work item per accepted request.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-network-service",
+      "description": "Add no network service, daemon, socket or HTTP endpoint: a program files by running a local command.",
+      "reason": "Request, \"Scope limits\": \"No network service.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-second-filing-path",
+      "description": "Add no second way to commit a request: `sdlc work-item new` stays the only command that commits a new request, `accepted/` the only queue the filer files from, and the filer the only code that runs the command for a draft. Add no new `sdlc` CLI command.",
+      "reason": "Request: \"Extend the existing path of approved drafts and the filer; do not add a second one.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agent-restrictions-stay",
+      "description": "Loosen no rule of the agent guard and change no agent definition: no agent files, approves or accepts a request, and no agent runs `request file`.",
+      "reason": "Request: \"All restrictions on agents stay: an agent still cannot file, approve or accept requests.\"",
+      "forbiddenFileWrites": [
+        ".claude/agents/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-identity-enforcement",
+      "description": "Do not verify who runs `request file`: the program is named by the draft's `requestedBy`, and the guard keeps agents out. Enforced identities for agents and controllers are WI-0346 (roadmap item S09).",
+      "reason": "The request asks for a policy that names programs, not for an identity check; WI-0346 covers enforced identities.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "policy-off-in-this-repository",
+      "description": "Do not set `requestPrograms` or `acceptance` in the sdlc repository's own committed .sdlc/config.json: this work item ships the setting, and each repository's owner turns it on.",
+      "reason": "Request: \"It is off unless configured.\"",
+      "forbiddenFileWrites": [
+        ".sdlc/config.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-requests-and-reports-unchanged",
+      "description": "Do not give drafts without `requestId` a request ID, and do not change their `Request-Draft` idempotency, edit drafts, `request approve` and `request reject`, `work-item new edit`, the output of `work-item list` and `work-item summary`, the work-item-request/v1 and v2 schema files, or the cli-work-item-new/v1 report schema.",
+      "reason": "The request is about requests of an authorized program; existing requesters, readers and reports keep their contracts.",
+      "forbiddenFileWrites": [
+        "schemas/work-item-request/v1/",
+        "schemas/work-item-request/v2/",
+        "schemas/sdlc-cli-work-item-new/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data or orchestrator state, the user's HOME, `~/.sdlc` or configuration, or the network. They use temporary repositories, a temporary HOME and sdlc home, and Git with its global and system configuration ignored.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0339_REQ_001",
+        "name": "program-policy",
+        "description": "The orchestrator configuration must have one setting, `requestPrograms`: the names of the programs that may file requests without the user's approval of each draft. It is a team policy key, like `acceptance`: every configuration layer may set it, the committed .sdlc/config.json included, with the merge and the checks of the other keys, as an array of distinct, non-empty, single-line names, and any other value is refused with a message that names the file and the key. config/defaults.json sets it to `[]`, so the policy is off unless configured. The policy is in force for a repository only while `acceptance` is `on` in the same resolved configuration; `request file` (WI-0339_REQ_005) applies it, and nothing else reads the setting.",
+        "reason": "Request, \"Required behavior\": \"A policy names which programs may file requests, with request acceptance in force. It is off unless configured.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0339_REQ_001_AC_001",
+            "description": "Without a layer that sets `requestPrograms`, `sdlc config show --json` exits 0 and the `requestPrograms` of its `config` is `[]`. With `[\"vector\"]` in the .sdlc/config.json committed on the primary branch, and with it only in the per-user repository file, the command exits 0 and reports that array, every other value of `config` as without the setting, and its JSON validates against cli-config-show/v1. schemas/sdlc-config/v2/sdlc-config.schema.json accepts a layer document and a committed-file document that set it."
+          },
+          {
+            "id": "WI-0339_REQ_001_AC_002",
+            "description": "`requestPrograms` set to the string `\"vector\"`, to `[1]`, to `[\"\"]` and to `[\"vector\", \"vector\"]` in a configuration layer is each refused: `sdlc config show` exits 1 and names the file and `requestPrograms`. The sdlc-config/v2 schema rejects a layer document that sets it to the string `\"vector\"` and one that sets it to `[\"\"]`."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0332_REQ_003",
+            "kind": "amends",
+            "reason": "sdlc-config/v2 gains the team policy key `requestPrograms`, so the committed .sdlc/config.json also accepts it beside the policy keys of WI-0332_REQ_003 (the newest complete requirement that states the configuration keys, in force for WI-0283_REQ_001); config/defaults.json holds its neutral value `[]`. The tests that pin the list of policy keys and the printed defaults are re-pinned."
+          }
+        ]
+      },
+      {
+        "id": "WI-0339_REQ_002",
+        "name": "request-id-format",
+        "description": "The request document rule must accept two optional front-matter keys that appear together or not at all: `requestId`, the stable identifier the requester chose (letters, digits, `.`, `_` and `-`, starting with a letter or digit: the characters of a draft key), and `requestDigest`, the SHA-256 digest of the request content as it was filed (64 lowercase hexadecimal characters). The rule is the one of `parseRequestDocument` in src/core/work-item-request.ts and of its copy in the dispatch classification (src/core/work-item-dispatch-agents.ts). A new closed schema, schemas/work-item-request/v3/work-item-request.schema.json, documents the front matter with every v2 property and the two keys; the v1 and v2 schema files do not change. A request without the keys is read as before.",
+        "reason": "Request: \"A request carries a stable request ID bound to a digest of its content.\" and, \"Observed need\": \"Request front matter refuses unknown keys, so an identifier cannot be added there today.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0339_REQ_002_AC_001",
+            "description": "A front-matter request that holds `requestId` and `requestDigest` with valid values is read by `parseRequestDocument`, which reports both values; `work-item list --json` lists its work item as `written` and `work-item summary` prints it, each with exit 0. schemas/work-item-request/v3/work-item-request.schema.json (`$id` `https://schemas.handschuh.dev/sdlc/work-item-request/v3`) is closed and validates a front matter with the two keys, one without them, and one that holds every v2 property beside them."
+          },
+          {
+            "id": "WI-0339_REQ_002_AC_002",
+            "description": "A front matter that holds only one of the two keys, a `requestId` that is empty or holds a space or `/`, or a `requestDigest` that is not 64 lowercase hexadecimal characters breaks the rule: `parseRequestDocument` reads no document, `work-item list` reports `Invalid work-item request document: <path>` and exits 1, and `work-item summary` fails with that message. The v3 schema rejects each of these front matters and one with an unknown key."
+          },
+          {
+            "id": "WI-0339_REQ_002_AC_003",
+            "description": "With the default configuration, `sdlc work-item dispatch agents` classifies a request-only work item whose request holds the two keys and records `acceptance` with `decision: rejected` as `other` with a reason that names `rejected`, and one whose request holds the two keys and a front-matter `dependsOn` naming a work item without work-item.json as `blocked` with that work item in its `dependsOn`, as it classifies the same requests without the keys."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0072_REQ_003_AC_001",
+            "kind": "amends",
+            "reason": "`work-item list` and `work-item summary` no longer reject a front-matter request because it holds the keys `requestId` and `requestDigest`: the documented rule gains these two optional keys, which appear together and whose values follow WI-0339_REQ_002. Every other key outside the rule still breaks it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0339_REQ_003",
+        "name": "one-step-filing",
+        "description": "`sdlc work-item new` must accept `--request-id <id>`, with `--title` and not with `--file`. With it the command computes the SHA-256 digest of the request content it is given (the title, priority, authoredBy, fromRepository, dependsOn, workItemOverrides and body it writes), so that two runs have the same digest exactly when all of these are equal, and makes the check and the commit one step against the primary branch: it reads the request documents of the primary-branch commit that the resolver of WI-0338 pinned for the write. (a) When none holds the ID, it allocates the next identifier from that commit and commits the request, with `requestId` and `requestDigest` in its front matter, by the compare-and-swap against that commit, so a branch that moved since fails the run: it exits 1 and moves no ref, and it removes the request file it wrote only when the primary branch holds no request at that path, so the index and the working tree keep the request that another run committed there. (b) When one holds the ID with the same digest, it commits nothing and reports that existing work item with the cli-work-item-new/v1 report of the run that filed it: its `workItemId` and `requestPath`, as `commit` the primary-branch commit that added the request, and as `message` the subject of that commit. (c) When one holds the ID with another digest, it refuses. The stored `requestDigest` decides, not the request's present content, so a request that was decided or edited since still answers a repeat of the original content. Without `--request-id` the command behaves as before, apart from this cleanup of a failed run, which both kinds of run share.",
+        "reason": "Request: \"The same ID and content returns the existing work item; the same ID with other content is refused. The check and the commit are one step against the primary branch.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0339_REQ_003_AC_001",
+            "description": "`work-item new --title <title> --authored-by <author> --from-repository <repository> --request <body> --request-id <id> --json` with an ID that no request on the primary branch holds exits 0; the primary branch gains exactly one commit, which adds only the request document; its front matter parses to the title, the priority, `authoredBy`, `fromRepository`, `requestId` equal to the given ID and a `requestDigest` of 64 lowercase hexadecimal characters, and the body below it is the `--request` content byte for byte; the report validates against cli-work-item-new/v1. `sdlc work-item new --help` names `--request-id <id>`."
+          },
+          {
+            "id": "WI-0339_REQ_003_AC_002",
+            "description": "A second run with the same ID and the same content exits 0 and prints a report whose `workItemId`, `requestPath`, `commit` and `message` equal those of the first run; the output of `git for-each-ref`, the index and the working tree are as before that run, and no work-item directory is added. The same holds for a further run after `work-item accept` recorded a decision in that request and `work-item new edit --title` changed its title, and the request then still holds `requestId` and `requestDigest` with their values."
+          },
+          {
+            "id": "WI-0339_REQ_003_AC_003",
+            "description": "A run with the same ID and a different body, one with a different title, one with a different priority, one with a different `--from-repository` and one with a `--depends-on` the first run did not give (naming a work item that exists) each exit 1 with one line on standard error that names the ID and the existing work item; the output of `git for-each-ref`, the index and the working tree are as before, and no work-item directory is added."
+          },
+          {
+            "id": "WI-0339_REQ_003_AC_004",
+            "description": "When another run's request commit with the same ID and content, which adds the request at the path the first run allocated and is staged in the same checkout, reaches the primary branch after the first run checked the branch and before it updates the ref, the first run exits 1, the branch stays at the commit it moved to, exactly one request on it holds the ID, the working tree and the index still hold that request with the content the branch holds, and `git status --porcelain --untracked-files=all` prints nothing; the same run repeated then exits 0 with the report of WI-0339_REQ_003_AC_002."
+          },
+          {
+            "id": "WI-0339_REQ_003_AC_005",
+            "description": "Several `work-item new` processes started together with the same ID and the same content leave the primary branch with exactly one request that holds the ID; every process either exits 0 with a report that names that work item or exits 1, at least one exits 0, the primary branch gained that one request commit and no other, after all of them ended `git status --porcelain --untracked-files=all` prints nothing, and a run repeated afterwards exits 0 with that report."
+          },
+          {
+            "id": "WI-0339_REQ_003_AC_006",
+            "description": "`--request-id` with an empty value or one that holds a space or `/`, `--request-id` given twice, and `--request-id` beside `--file` each exit 1 with one line on standard error that names `--request-id`; a `--file` document whose front matter holds `requestId` or `requestDigest` exits 1 with one line that names the file. In each case the primary branch does not move and no work-item directory is created."
+          }
+        ]
+      },
+      {
+        "id": "WI-0339_REQ_004",
+        "name": "drafts-and-filer",
+        "description": "The existing path of approved drafts and the request filer must carry the request ID; no second filing path is added. A new-request draft may state `requestId` in its header; a value outside the rule of WI-0339_REQ_002 makes the draft not parse, with a reason that names `requestId`. The filer files a draft that states one with `sdlc work-item new --request-id <requestId>`, beside the options and message lines it passes today, and lets that command's check decide: it does not take the `Request-Draft: <key>` shortcut for such a draft. A new request is reported and its draft removed as today. An ID already filed with the same content makes no commit: the pass prints `filed <key> as <WI> at <sha>` naming the existing work item and the commit that added its request, removes the draft and moves no ref. An ID filed with other content is a failed filing: `failed <key>: <reason>`, the draft in failed/ with the reason, no ref moved. The undo of a failed filing never moves the primary branch back past a commit that an earlier filing made, and it recognizes the request commit of a draft with a `requestId` as it recognizes that of every other draft (WI-0248): when `sdlc work-item new` made the commit and ended without reporting it, the primary branch is moved back to its tip from before the filing and the draft goes to failed/. A draft without `requestId` is filed exactly as before.",
+        "reason": "Request: \"Extend the existing path of approved drafts and the filer; do not add a second one.\" and \"Tests cover a duplicate, changed content, concurrent filing and an interruption after the commit: one work item per accepted request.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0339_REQ_004_AC_001",
+            "description": "With both locks free and the main checkout clean on the primary branch, one filing pass over an accepted draft that states `requestId` and an accepted draft that states none files both: the request of the first holds `requestId` with the value of the draft and a `requestDigest`, `authoredBy` equal to the draft's `requestedBy`, and the draft's title, priority, `fromRepository` and body, and its commit message holds the line `Request-Draft: <key>`; the request of the second holds neither key; each draft is removed and its line is `filed <key> as <WI> at <sha>`. `readRequestDraft` does not parse a draft whose `requestId` holds a space, with a reason that names `requestId`."
+          },
+          {
+            "id": "WI-0339_REQ_004_AC_002",
+            "description": "After a draft with a `requestId` was filed, a filing pass over an accepted draft with the same `requestId`, title, priority, `requestedBy`, `fromRepository` and body, once under the same key and once under another key, prints `filed <key> as <WI> at <sha>` with the work item and the commit of the first filing, removes the draft and leaves the output of `git for-each-ref` unchanged; the primary branch holds one request with that `requestId`."
+          },
+          {
+            "id": "WI-0339_REQ_004_AC_003",
+            "description": "After a draft with a `requestId` was filed, a filing pass over an accepted draft with the same key and the same `requestId` but another body prints `failed <key>: <reason>` with a reason that names the `requestId`, moves the draft to failed/ with that reason in `failed/<key>.reason`, and leaves the output of `git for-each-ref` and the request of the first filing unchanged."
+          },
+          {
+            "id": "WI-0339_REQ_004_AC_004",
+            "description": "When the filing process ends right after the request commit of a draft with a `requestId` reached the primary branch, before the draft is removed and before an outcome line is printed, the commit stays on the primary branch; once the main-checkout lock that the ended process left is released, a filing pass over the same draft prints `filed <key> as <WI> at <sha>` naming the work item and the commit of the interrupted run, removes the draft and moves no ref, and the primary branch holds exactly one request with that `requestId`."
+          },
+          {
+            "id": "WI-0339_REQ_004_AC_005",
+            "description": "When `sdlc work-item new` made the request commit of a draft with a `requestId` and ended without reporting it, the filing pass prints `failed <key>: <reason>`, the primary branch is back at its tip from before the filing, the request is in neither the index nor the working tree of the main checkout, and the draft is in failed/; a filing pass over the same draft put in accepted/ again then prints `filed <key> as <WI> at <sha>`, and the primary branch holds exactly one request with that `requestId`."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0232_REQ_007",
+            "kind": "amends",
+            "reason": "A draft that states a `requestId` already filed with the same content is not filed in a new commit: the pass reports the existing work item and the commit that added its request, and deletes the draft because that commit is on the primary branch. Every other draft is still filed in one commit that carries its `Request-Draft: <key>` line."
+          },
+          {
+            "ref": "WI-0232_REQ_008_AC_001",
+            "kind": "amends",
+            "reason": "For a draft that states a `requestId`, a `Request-Draft: <key>` line on the primary branch no longer decides: `sdlc work-item new --request-id` does, so a draft that reuses the key and the ID with other content is a failed filing instead of being reported as filed. A draft without `requestId` keeps the rule of WI-0232_REQ_008_AC_001."
+          }
+        ]
+      },
+      {
+        "id": "WI-0339_REQ_005",
+        "name": "program-entry",
+        "description": "The state script must provide `request file --draft <path>`, the entry by which an authorized program files a request. It reads the new-request draft at the path and refuses, exiting 1 with one line that names the cause, queuing nothing, committing nothing and logging no event, when the draft does not parse as a new-request draft, when it states no `requestId`, when its `requestedBy` is not a name in `requestPrograms`, or when `acceptance` is not `on`; both settings are read from the configuration the repository's layers resolve to (the one `sdlc config show` prints), with or without a launched session. Otherwise the policy stands in for the user's approval: the command writes the draft as `accepted/<key>.md` of the main checkout's draft queue (the header `key` names it), logs one `request-approved` event that names the key and the program, and has the request filer file that draft, and no other draft, in one filing pass with the locks, the checks, the command, the undo and the outcome line of every pass. It prints the outcome line of the draft and exits 0 for `filed`, 1 for `failed`, and 2 for `waiting for lock`, in which case the draft stays in accepted/ for a later pass. A repeat with the same draft, after a lost response or a wait, prints `filed <key> as <WI> at <sha>` for the same work item. A draft of that key that already waits in accepted/ is replaced only when it states the same `requestedBy` and the same `requestId`, as after a wait for the lock; any other draft of that key there, for example one of another requester that the user approved, is left as it is, and the command refuses as above.",
+        "reason": "Request: \"A policy names which programs may file requests, with request acceptance in force. It is off unless configured.\", \"Extend the existing path of approved drafts and the filer; do not add a second one.\", and the title: \"Accept requests from an authorized program once, even when the response is lost\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0339_REQ_005_AC_001",
+            "description": "With `requestPrograms` `[\"vector\"]` and `acceptance` `on` in the committed .sdlc/config.json, no orchestrator session launched, both locks free and the main checkout clean on the primary branch, `request file --draft <path>` for a draft with `requestedBy: vector` and a `requestId` exits 0 and prints `filed <key> as <WI> at <sha>`; the primary branch gained that one commit, whose request holds the `requestId` and `authoredBy: vector`; accepted/ holds no draft of that key; the event log gained one `request-approved` event that names the key and `vector`; and another draft that was waiting in accepted/ is still there, unfiled."
+          },
+          {
+            "id": "WI-0339_REQ_005_AC_002",
+            "description": "`request file --draft <path>` exits 1 with one line on standard error that names the cause, leaves accepted/ and the output of `git for-each-ref` unchanged and logs no `request-approved` event: for a draft of `vector` with a `requestId` while `requestPrograms` is not set, while it is `[\"other\"]`, and while it is `[\"vector\"]` with `acceptance` `off`; and, with `requestPrograms` `[\"vector\"]` and `acceptance` `on`, for a draft without `requestId`, for an edit draft, for a draft whose header does not parse, and for an authorized draft of `vector` whose key a draft of another requester that waits in accepted/ has; that draft stays there byte for byte."
+          },
+          {
+            "id": "WI-0339_REQ_005_AC_003",
+            "description": "While another holder has the main-checkout lock, `request file` for an authorized draft exits 2 and prints `waiting for lock`, the draft is in accepted/ and no ref moved. After the lock is released, a repeat with the same draft exits 0 with `filed <key> as <WI> at <sha>`; a further repeat exits 0 with the identical line and moves no ref; and a repeat whose draft has the same key and `requestId` and another body exits 1 with `failed <key>: <reason>` and moves no ref."
+          },
+          {
+            "id": "WI-0339_REQ_005_AC_004",
+            "description": "Two `request file` processes started together with the same authorized draft leave the primary branch with exactly one request that holds the `requestId`; each process exits 0 with `filed <key> as <WI> at <sha>` for that work item or exits 2 with `waiting for lock`, at least one exits 0, and a repeat afterwards exits 0 with that line."
+          }
+        ]
+      },
+      {
+        "id": "WI-0339_REQ_006",
+        "name": "agent-restrictions",
+        "description": "Every restriction on agents must stay. The agent guard blocks `request file` of the state script for every role, the dispatcher included, as it blocks `sdlc work-item new` for every role (with `--request-id` too), `request approve` and `request reject` for every role but the dispatcher, and `sdlc work-item accept` and `reject` for every role but the request acceptor. A draft an agent can write, one in requires-approval/, is never filed without the user's approval, whatever its `requestedBy` and `requestId` say and whatever the policy holds. No agent definition changes.",
+        "reason": "Request: \"All restrictions on agents stay: an agent still cannot file, approve or accept requests.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0339_REQ_006_AC_001",
+            "description": "For every role in the guard's `ROLES`, a Bash call of the state script's `request file --draft <path>` is blocked with a reason that says agents do not file requests, and so is `sdlc work-item new` with `--request-id`; `request approve <key>` is blocked for every role but the dispatcher, and `sdlc work-item accept` for every role but the request acceptor, as before."
+          },
+          {
+            "id": "WI-0339_REQ_006_AC_002",
+            "description": "With `requestPrograms` `[\"vector\"]` and `acceptance` `on`, a draft in requires-approval/ with `requestedBy: vector` and a `requestId` stays there through a filing pass of the filer and through a `request file` run for another draft: nothing is filed for it, and the dispatch classification still lists it in `requests`. After `request approve <key>`, a filing pass files it, and its request holds its `requestId`."
+          },
+          {
+            "id": "WI-0339_REQ_006_AC_003",
+            "description": "Inspection: `git diff --name-only master...HEAD` of the context branch lists no path under .claude/agents/."
+          }
+        ]
+      },
+      {
+        "id": "WI-0339_REQ_007",
+        "name": "guide-and-otherwise-unchanged",
+        "description": "SKILL.md must describe the change where it describes the parts changed: section 3.1 (the front-matter keys `requestId` and `requestDigest`, the v3 schema, and `--request-id` with its three outcomes), section 3.8 (the draft header `requestId`, the filer's handling of it, `request file` with its refusals and exit statuses, and that no agent runs it), and the orchestrator configuration of section 7 (`requestPrograms` among the team policy keys, in force only while `acceptance` is `on`). Apart from the changes of this work item, existing commands, the filer, the guard and existing tests behave as before, and the gates pass.",
+        "reason": "SKILL.md requires the work item that changes a process to update the guide; the second sentence is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0339_REQ_007_AC_001",
+            "description": "SKILL.md section 3.1 names `requestId`, `requestDigest`, the work-item-request/v3 schema path and `--request-id`, and says that the same ID with the same content reports the existing work item and that the same ID with other content is refused; section 3.8 names the draft header `requestId` and `request file --draft <path>` with the exit statuses 0, 1 and 2, and says that the agent guard blocks it for every agent; the orchestrator configuration of section 7 lists `requestPrograms` among the team policy keys and says that it is in force only while `acceptance` is `on`."
+          },
+          {
+            "id": "WI-0339_REQ_007_AC_002",
+            "description": "Operational: `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0339/, and none under schemas/work-item-request/v1/, schemas/work-item-request/v2/ or schemas/sdlc-cli-work-item-new/; existing tests keep their assertions apart from the re-pins named in the implementation result; and `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 and `node ./bin/cli.js work-item validate --work-item WI-0339 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0339/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the team policy key `requestPrograms`, the option `--request-id` of `sdlc work-item new`, the optional request front-matter keys `requestId` and `requestDigest` with the schema work-item-request/v3, the draft header `requestId`, and the state-script command `request file`. Requests and drafts without a request ID, and every existing command, behave as before.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final changes are larger or more breaking than expected."
+  }
+}
