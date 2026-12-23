@@ -1045,9 +1045,10 @@ const GATE_WAIT_CONFIRM_MS = 300;
 /**
  * The runs of `agent` for `workItemId` that the records show, in the order of their `gate-start` events, each with its
  * `state`: `ended` (a `gate-end` event), `ended-without-result` (the turn file names a process that is gone, or there is
- * no turn file and the `gate-start` event is older than GATE_WAIT_NO_TURN_FILE_MS), `running` (a ticket, with fewer than
- * `limit` live turn files holding a lower one) or `waiting`. It reads the event log and lists the turn files and never
- * writes or removes anything (otherTurns removes the turn files of dead processes).
+ * no turn file and the `gate-start` event is older than GATE_WAIT_NO_TURN_FILE_MS), `running` (a ticket that holds one of
+ * the `limit` turns as takeGateTurn gives them to a gate run: fewer than `limit` live gate runs are ahead of it, and no
+ * live load-run of another work item) or `waiting`. It reads the event log and lists the turn files and never writes or
+ * removes anything (otherTurns removes the turn files of dead processes).
  */
 function gateRuns(root, workItemId, agent, limit) {
   const runs = new Map();
@@ -1088,21 +1089,24 @@ function gateRuns(root, workItemId, agent, limit) {
     } catch {
       continue; // removed in the meantime: that run has ended
     }
-    turns.push({ name, runId: name.slice(name.indexOf('-') + 1), alive: holdsTurn(pid), number: /^[1-9][0-9]*$/u.test(content) ? Number(content) : null });
+    turns.push({ name, alive: holdsTurn(pid), number: /^[1-9][0-9]*$/u.test(content) ? Number(content) : null, ...turnOwner(name) });
   }
 
   const live = turns.filter((turn) => turn.alive);
   return [...runs.values()].map((run) => {
     const entry = { runId: run.runId, command: run.command, state: 'ended', exitCode: null, waitMs: null, runMs: null };
     if (run.end !== undefined) return { ...entry, command: run.end.command ?? run.command, exitCode: run.end.exitCode, waitMs: run.end.waitMs, runMs: run.end.runMs };
-    const turn = turns.find((candidate) => candidate.runId === run.runId);
+    // The run id follows the pid; turnFileName appends the kind and the work item to it, an earlier state script nothing.
+    const turn = turns.find(({ name }) => `${name.slice(name.indexOf('-') + 1)}-`.startsWith(`${run.runId}-`));
     if (turn === undefined) {
       if (Date.now() - run.startedAt > GATE_WAIT_NO_TURN_FILE_MS) return { ...entry, state: 'ended-without-result' };
       return { ...entry, state: 'waiting' };
     }
     if (!turn.alive) return { ...entry, state: 'ended-without-result' };
-    const ahead = turn.number === null ? limit : live.filter((other) => other.number !== null && (other.number < turn.number || (other.number === turn.number && other.name < turn.name))).length;
-    return { ...entry, state: ahead < limit ? 'running' : 'waiting' };
+    if (turn.number === null) return { ...entry, state: 'waiting' };
+    const ahead = live.filter((other) => other.number !== null && (other.number < turn.number || (other.number === turn.number && other.name < turn.name)));
+    const holds = ahead.filter((other) => other.kind === 'gate').length < limit && !ahead.some((other) => other.kind === 'load' && other.workItemId !== workItemId);
+    return { ...entry, state: holds ? 'running' : 'waiting' };
   });
 }
 

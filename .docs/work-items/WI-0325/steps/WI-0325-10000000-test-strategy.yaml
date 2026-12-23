@@ -473,6 +473,25 @@ task:
         fixtureRefs:
           - FIX-QUALITY-GATES
         limitations: []
+      - id: WI-0325-10000000_TC-REAL-TURN-FILE
+        title: the turn file of a run is found under the name gate-run writes, and only what holds a gate run back keeps it waiting
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: regression case for WI-0325_REQ_001_AC_002, WI-0325_REQ_003_AC_001 and WI-0325_REQ_004. Since WI-0313 the turn file of a gate run of a work item is named `<pid>-<run id>-0-<hex of the work item>`, and a `gate-wait` that does not find it reports a run in progress as ended without a result."
+        procedure:
+          executionMode: executable
+          target: .claude/scripts/sdlc-orchestrator-state.mjs gate-wait on a temporary repository (tests/claude-entry-dispatch/WI-0325.test.ts)
+          steps:
+            - "With `gateConcurrency` 1, write a `gate-start` event logged a minute ago, a turn file of the test process named `<pid>-<run id>-0-<hex of the work item>` with ticket 3, and a load-run turn file (`-1-<hex>`) of the same work item with ticket 1; run `gate-wait --timeout 2`."
+            - Add a load-run turn file of another work item with ticket 2 and run `gate-wait --timeout 2` again.
+            - In a second repository, write a `gate-start` event logged a minute ago and a turn file named `<pid>-<run id>`, the form an earlier state script writes; run `gate-wait --timeout 2`.
+        expectedOutcome: The run is found under both names and is never reported as ended.
+        passCriteria: All three commands exit 4. The run is `running` while only a load-run of its own work item holds a lower ticket, `waiting` once a load-run of another work item holds one, and `running` under the earlier name. An implementation that does not match the longer name exits 0 with `ended-without-result`, one that counts every live turn file reports the first state as `waiting`, and one that ignores load-runs reports the second as `running`.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-GATE-RECORDS
+        limitations:
+          - The turn file names are written by the test. No real gate run is started, so the test does not prove that gate-run writes these names.
     fixtures:
       - id: FIX-GATE-RECORDS
         name: gate-records-repository
@@ -577,6 +596,18 @@ task:
         testCaseRefs:
           - WI-0325-10000000_TC-DEFINITIONS
         rationale: 'DEFINITIONS: "Required behavior" bullet 6.'
+      - id: COV-007
+        requirementRefs:
+          - REQ-001-AC-002
+          - REQ-003-AC-001
+          - REQ-004
+        invariantRefs:
+          - WI-0325-10000000_INV-001
+        objectiveRefs:
+          - WI-0325-10000000_OBJ-001
+        testCaseRefs:
+          - WI-0325-10000000_TC-REAL-TURN-FILE
+        rationale: 'Added during implementation: REAL-TURN-FILE proves that the states of the earlier cases hold for the turn file names gate-run writes.'
     minimumRequiredTestCaseRefs:
       - WI-0325-10000000_TC-NO-RUN-IN-PROGRESS
       - WI-0325-10000000_TC-ENDS-WHILE-WAITING
@@ -586,6 +617,7 @@ task:
       - WI-0325-10000000_TC-READ-ONLY
       - WI-0325-10000000_TC-INVALID-INVOCATION
       - WI-0325-10000000_TC-DEFINITIONS
+      - WI-0325-10000000_TC-REAL-TURN-FILE
       - WI-0325-10000000_TC-GATES
     recommendedTestCaseRefs: []
     evidenceLimitations:

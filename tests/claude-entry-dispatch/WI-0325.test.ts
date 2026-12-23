@@ -88,14 +88,21 @@ async function logEnd(context: Context, run: RunRecord, result: { readonly exitC
   await appendFile(context.events, `${JSON.stringify({ at: new Date().toISOString(), type: 'gate-end', ...record(run), ...result })}\n`);
 }
 
-/** The name of the turn file of a run held by process `pid`: `<pid>-<run id>`, as `gate-run` names it. */
-function turnName(pid: number, run: RunRecord): string {
-  return `${pid}-${run.runId}`;
+/** The digit a turn file name carries for the kind of its run. */
+const GATE_RUN = 0;
+const LOAD_RUN = 1;
+
+/**
+ * The name of the turn file of a run held by process `pid`, as `gate-run` and `load-run` write it for a run that names a work
+ * item: `<pid>-<run id>-<kind>-<hex of the work item>`.
+ */
+function turnName(pid: number, run: RunRecord, kind = GATE_RUN): string {
+  return `${pid}-${run.runId}-${kind}-${Buffer.from(run.workItemId ?? ID, 'utf8').toString('hex')}`;
 }
 
 /** Writes a turn file; `ticket` is its content (empty while the run is still choosing its ticket). */
-async function writeTurn(context: Context, pid: number, run: RunRecord, ticket: string): Promise<void> {
-  await writeFile(join(context.turns, turnName(pid, run)), ticket);
+async function writeTurn(context: Context, pid: number, run: RunRecord, ticket: string, kind = GATE_RUN): Promise<void> {
+  await writeFile(join(context.turns, turnName(pid, run, kind)), ticket);
 }
 
 /** The pid of a process that has ended and been reaped. */
@@ -262,6 +269,35 @@ describe('STATE gate-wait waits for the gate runs of an agent from the records (
     expect(unbounded.settled(), 'without --timeout the command keeps waiting past a few seconds').toBe(false);
     unbounded.child.kill('SIGKILL');
     await unbounded.result;
+  });
+
+  // SDLC-TEST-CASE: WI-0325-10000000_TC-REAL-TURN-FILE
+  it('WI-0325-10000000_TC-REAL-TURN-FILE finds the turn file of a run under the name gate-run writes, and counts ahead of it what takeGateTurn holds a gate run back for', async () => {
+    // Older than the time a run without a turn file is given, so a turn file that is not matched reads as gone.
+    const at = new Date(Date.now() - 60_000);
+    const context = await repository(1);
+    const run: RunRecord = { runId: randomUUID(), command: 'its turn file has the written name', at };
+    await logStart(context, run);
+    await writeTurn(context, process.pid, run, '3');
+    await writeTurn(context, process.pid, { runId: randomUUID() }, '1', LOAD_RUN);
+
+    const own = await gateWait(context, ['--timeout', '2']);
+    expect(own.run.status, 'in progress, not ended without a result').toBe(4);
+    expect(printed(own.run).runs.map((entry) => entry.state), 'a load-run of the same work item takes no turn').toEqual(['running']);
+
+    await writeTurn(context, process.pid, { runId: randomUUID(), workItemId: 'WI-0901' }, '2', LOAD_RUN);
+    const held = await gateWait(context, ['--timeout', '2']);
+    expect(held.run.status).toBe(4);
+    expect(printed(held.run).runs.map((entry) => entry.state), 'a load-run of another work item holds a gate run back').toEqual(['waiting']);
+
+    // An earlier state script, which a running agent may still hold in memory, names the file `<pid>-<run id>`.
+    const older = await repository(1);
+    const bare: RunRecord = { runId: randomUUID(), command: 'its turn file has the earlier name', at };
+    await logStart(older, bare);
+    await writeFile(join(older.turns, `${process.pid}-${bare.runId}`), '1');
+    const found = await gateWait(older, ['--timeout', '2']);
+    expect(found.run.status).toBe(4);
+    expect(printed(found.run).runs.map((entry) => entry.state)).toEqual(['running']);
   });
 
   // SDLC-TEST-CASE: WI-0325-10000000_TC-OTHER-RUNS-IGNORED
