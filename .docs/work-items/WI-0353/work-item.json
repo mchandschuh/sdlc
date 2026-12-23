@@ -1,0 +1,217 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0353",
+  "status": "planned",
+  "title": "Set the primary branch at bind and install",
+  "type": "feature",
+  "priority": "high",
+  "authoredBy": "Michael Handschuh",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Let `sdlc bind <id>` and `scripts/install.mjs --bind` take `--primary-branch <name>`: they bind on that branch and write the name to `sdlc.primaryBranch` in the local Git configuration of the repository, the registration that the resolver of WI-0338 reads. Without the option they never write the registration. Where both `main` and `master` exist, nothing is registered and the option is not given, they read the `origin/HEAD` of the clone and bind on the branch it points at; when it names no local branch they refuse, change nothing and name `--primary-branch` as required. This amends the WI-0338 rule that only the user writes the registration. Every other command, and a bind in any other state, stay as WI-0338 leaves them.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0353-bind-primary-branch-option",
+      "created": false,
+      "rationale": "Isolates the option, the origin/HEAD step, the documentation and the tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\nsdlc bind and scripts/install.mjs --bind take --primary-branch <name> and write it to the local Git setting sdlc.primaryBranch. When both main and master exist, nothing is registered and no name is given, they refuse and name the option. They never write the setting without the option. This changes the WI-0338 rule that nothing in sdlc writes the registration. IF --primary-branch <name> is not specified, we resolve origin/HEAD and determine what branch it is pointing at, if that does not exist, we exit w/ a failure indicating --primary-branch is required",
+    "sha256": "3521a665bdfef2c576f33639f92d61ad95eb35bcd9c80e42b39c3bc453635344"
+  },
+  "dependsOn": [
+    "WI-0338"
+  ],
+  "scope": [
+    {
+      "name": "primary-branch-option",
+      "description": "`sdlc bind <id>` and `scripts/install.mjs --bind` accept `--primary-branch <name>`, bind on that branch and write it to `sdlc.primaryBranch` of the local Git configuration.",
+      "reason": "Request: \"sdlc bind and scripts/install.mjs --bind take --primary-branch <name> and write it to the local Git setting sdlc.primaryBranch.\""
+    },
+    {
+      "name": "origin-head-step",
+      "description": "Without the option, where both `main` and `master` exist and nothing is registered, the two commands read the local `origin/HEAD` and bind on the branch it names, or refuse naming the option; they write no registration.",
+      "reason": "Request: \"When both main and master exist, nothing is registered and no name is given, they refuse and name the option.\", \"They never write the setting without the option.\" and \"IF --primary-branch <name> is not specified, we resolve origin/HEAD and determine what branch it is pointing at, if that does not exist, we exit w/ a failure indicating --primary-branch is required\"."
+    },
+    {
+      "name": "documentation",
+      "description": "The help of the two commands, README.md and SKILL.md state the option, the `origin/HEAD` step, the refusal, and that these two commands write the registration with the option only.",
+      "reason": "Request: \"This changes the WI-0338 rule that nothing in sdlc writes the registration.\""
+    },
+    {
+      "name": "tests",
+      "description": "One new test file, tests/install/WI-0353.test.ts, runs both commands in temporary repositories; the golden help file and the parser literals of `bind` are re-pinned.",
+      "reason": "Every acceptance criterion is proven by a test case of the strategy; SKILL.md section 2 requires the golden help file and the characterization literals of a changed command in the same commit."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "other-commands-unchanged",
+      "description": "Do not give any other command the option, the `origin/HEAD` step or a write of the registration: `sdlc unbind`, the request and inbox writes, dispatch, the merge train, the request filer and the dispatcher stay as WI-0338 leaves them. Do not add a source value to the resolver or change the report of `sdlc repository info`, and change no schema.",
+      "reason": "The request names `sdlc bind` and `scripts/install.mjs --bind` only and says \"They never write the setting without the option.\"",
+      "forbiddenFileWrites": [
+        "schemas/",
+        "src/cli/commands/unbind.command.ts",
+        ".claude/agents/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-remote-contact",
+      "description": "Do not fetch, run `git remote set-head` or contact a remote in any other way to learn `origin/HEAD`: it is read from the local refs of the clone as they are.",
+      "reason": "The request asks to resolve `origin/HEAD`, a ref of the clone; sdlc reads other repositories and remotes with local Git commands only, and tests never use the network.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-branch-change",
+      "description": "Do not create, rename, check out or move a branch on the user's behalf: a bind is still committed only from a checkout that is on the chosen branch, and a refusal changes nothing.",
+      "reason": "WI-0338, request \"Scope limits\": \"No automatic change of a repository's branch.\" This request changes only who writes the registration.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data or orchestrator state, the user's HOME, `~/.sdlc` or Git configuration, or the network. They use temporary repositories, a temporary HOME and sdlc home, and Git with its global and system configuration ignored.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0353_REQ_001",
+        "name": "option-registers-the-branch",
+        "description": "`sdlc bind <id>` and `scripts/install.mjs --bind` must accept `--primary-branch <name>`. With it they pass `<name>` to the resolver of WI-0338 as the explicit argument, so the bind is committed on `<name>` under the checks of a bind (among them, that the checkout is on that branch), and they write `<name>` to `sdlc.primaryBranch` in the local Git configuration of the repository, replacing a value registered before. A bind that needs no commit, because the repository is already bound to the bundle, still writes it. A run that is refused leaves the registration as it was: a name the resolver does not accept (WI-0338_REQ_005), a branch that does not exist, and every other refusal of a bind. `install.mjs --bind --dry-run` writes nothing.",
+        "reason": "Request: \"sdlc bind and scripts/install.mjs --bind take --primary-branch <name> and write it to the local Git setting sdlc.primaryBranch.\" The refusals are the invalid input and the absence of a mutation on failure that the option implies: a refusal of a bind changes nothing today, and a dry run writes nothing today.",
+        "amends": [
+          {
+            "ref": "WI-0338_REQ_002",
+            "kind": "amends",
+            "reason": "The registration `sdlc.primaryBranch` is no longer set by the user alone: `sdlc bind` and `scripts/install.mjs --bind` write it when `--primary-branch <name>` is given, and only then. The request states this change (\"This changes the WI-0338 rule that nothing in sdlc writes the registration.\"); the order of the resolver and the user's own `git config --local sdlc.primaryBranch <name>` stay."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0353_REQ_001_AC_001",
+            "description": "In a repository that has both `main` and `master` and nothing registered, without `origin/HEAD` and with the checkout on `main`, `sdlc bind <id> --primary-branch main` and `install.mjs --bind --primary-branch main` each exit 0 and make the binding commit on `main`, and `master` stays at its tip. Afterwards `git config --local --get sdlc.primaryBranch` prints `main`, and `sdlc repository info --json` reports the primary branch `main` with the source `registration`."
+          },
+          {
+            "id": "WI-0353_REQ_001_AC_002",
+            "description": "In a repository that has only `main`, is already bound to the bundle, and whose registration names `master`, which does not exist, `sdlc bind <id> --primary-branch main` and `install.mjs --bind --primary-branch main` each exit 0 and make no commit, and afterwards the registration is `main`."
+          },
+          {
+            "id": "WI-0353_REQ_001_AC_003",
+            "description": "In a repository that has both `main` and `master` and nothing registered, each of these runs of `sdlc bind <id>` and of `install.mjs --bind` exits 1 and leaves the registration, every ref, the index and the working tree as they were: with `--primary-branch bad..name` (the message names the value), with `--primary-branch trunk` while no branch `trunk` exists, and with `--primary-branch main` from a checkout on `master`. `install.mjs --bind --primary-branch main --dry-run` from a checkout on `main` exits 0, makes no commit and leaves the registration as it was."
+          }
+        ]
+      },
+      {
+        "id": "WI-0353_REQ_002",
+        "name": "origin-head-or-refusal",
+        "description": "Without `--primary-branch`, when both `main` and `master` exist and nothing is registered, `sdlc bind <id>` and `scripts/install.mjs --bind` must read the `origin/HEAD` of the clone: the symbolic ref `refs/remotes/origin/HEAD`, from the local refs, without contacting a remote. When it points at a remote-tracking branch `origin/<name>` and the local branch `<name>` exists, they bind with `<name>` as the primary branch of that run, passed to the resolver of WI-0338 as the explicit argument, so the bind is committed only from a checkout on `<name>`. Otherwise (there is no `origin/HEAD`, or the branch it names does not exist locally) they refuse: exit 1, nothing changed, and a message that names `--primary-branch <name>` as required, beside what the refusal of WI-0338_REQ_002 names. In every other state (a registration, or only one of `main` and `master`) a bind without the option chooses the branch as WI-0338 defines and does not read `origin/HEAD`.",
+        "reason": "Request: \"When both main and master exist, nothing is registered and no name is given, they refuse and name the option.\" and \"IF --primary-branch <name> is not specified, we resolve origin/HEAD and determine what branch it is pointing at, if that does not exist, we exit w/ a failure indicating --primary-branch is required\". The second sentence is read as the step these commands take before the refusal of the first one, in the state the first one names; the planning commit's Decisions give the readings that were rejected.",
+        "amends": [
+          {
+            "ref": "WI-0338_REQ_002_AC_002",
+            "kind": "amends",
+            "reason": "For `sdlc bind` and `scripts/install.mjs --bind`, the both state with no registration is refused only when `origin/HEAD` names no local branch, and their refusal names `--primary-branch` beside `main`, `master` and `git config --local sdlc.primaryBranch`. Every other write path and the read of that criterion are unchanged."
+          },
+          {
+            "ref": "WI-0338_REQ_001_AC_003",
+            "kind": "amends",
+            "reason": "`sdlc bind` and `scripts/install.mjs --bind` are not refused in the both state with no registration when `--primary-branch` is given or `origin/HEAD` names a local branch: they then commit from a checkout on that branch. `sdlc unbind` and the rest of that criterion are unchanged."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0353_REQ_002_AC_001",
+            "description": "In a repository that has both `main` and `master` and nothing registered, with `origin/HEAD` pointing at `origin/main` and the checkout on `main`, `sdlc bind <id>` and `install.mjs --bind` without the option each exit 0 and make the binding commit on `main`, and `master` stays at its tip."
+          },
+          {
+            "id": "WI-0353_REQ_002_AC_002",
+            "description": "In a repository that has both `main` and `master` and nothing registered, with the checkout on `master`, `sdlc bind <id>` and `install.mjs --bind` without the option each exit 1 with a message that names `--primary-branch`, and leave every ref, the index and the working tree as they were, when there is no `origin/HEAD` and when `origin/HEAD` points at `origin/trunk` while no local branch `trunk` exists. With `origin/HEAD` pointing at `origin/main` and the checkout on `master` they exit 1 with a message that names `main`, and change nothing."
+          },
+          {
+            "id": "WI-0353_REQ_002_AC_003",
+            "description": "A registration precedes `origin/HEAD`, and a repository with one conventional branch needs neither: with both `main` and `master`, `main` registered, `origin/HEAD` pointing at `origin/master` and the checkout on `main`, `sdlc bind <id>` and `install.mjs --bind` without the option each exit 0 and commit on `main`; and in a repository that has only `main`, once without any `origin` ref and once with `origin/HEAD` pointing at `origin/trunk`, they each exit 0 and commit on `main`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0353_REQ_003",
+        "name": "no-write-without-the-option",
+        "description": "Without `--primary-branch`, `sdlc bind` and `scripts/install.mjs --bind` must never write `sdlc.primaryBranch`: not when `origin/HEAD` decides the branch, not when a registration or the only conventional branch decides it, and not when they refuse. The branch that `origin/HEAD` names is used for that run only.",
+        "reason": "Request: \"They never write the setting without the option.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0353_REQ_003_AC_001",
+            "description": "After every run without the option of WI-0353_REQ_002_AC_001, WI-0353_REQ_002_AC_002 and WI-0353_REQ_002_AC_003, `git config --local --get sdlc.primaryBranch` gives what it gave before the run: no value where nothing was registered, and `main` where `main` was registered."
+          }
+        ]
+      },
+      {
+        "id": "WI-0353_REQ_004",
+        "name": "changed-rule-documented",
+        "description": "The help of `sdlc bind` and of `scripts/install.mjs`, README.md and SKILL.md must state the changed rule: `sdlc bind` and `install.mjs --bind` write the registration `sdlc.primaryBranch` when `--primary-branch <name>` is given and only then; without the option, where both `main` and `master` exist and nothing is registered, they read `origin/HEAD` and otherwise refuse naming the option. The user may still set the registration with `git config --local sdlc.primaryBranch <name>`. Text that says that only the user, or nothing in sdlc, writes the registration is corrected.",
+        "reason": "Request: \"This changes the WI-0338 rule that nothing in sdlc writes the registration.\" The rule is stated in the documentation that WI-0338 writes (README.md, SKILL.md) and the option belongs in the help of the two commands, which SKILL.md section 2, \"Command help standard\", requires of a changed command.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0353_REQ_004_AC_001",
+            "description": "`sdlc bind --help` and `node scripts/install.mjs --help` each exit 0 and list `--primary-branch <name>`."
+          },
+          {
+            "id": "WI-0353_REQ_004_AC_002",
+            "description": "Inspection: README.md and SKILL.md describe `--primary-branch <name>` for `sdlc bind` and `install.mjs --bind`, the `origin/HEAD` step and the refusal that names the option, and hold no sentence that says that only the user, or nothing in sdlc, writes `sdlc.primaryBranch`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0353_REQ_005",
+        "name": "otherwise-unchanged",
+        "description": "Everything else must stay as WI-0338 leaves it: no other command takes the option, reads `origin/HEAD` or writes the registration; the resolver keeps its order and its sources, and `sdlc repository info --json` its report; and `sdlc unbind` and every other write are still refused where both `main` and `master` exist and nothing is registered, whatever `origin/HEAD` says.",
+        "reason": "The one criterion that existing behavior is otherwise unchanged. The request names `sdlc bind` and `scripts/install.mjs --bind` only, declares one change of WI-0338 (\"This changes the WI-0338 rule that nothing in sdlc writes the registration.\"), and says \"They never write the setting without the option.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0353_REQ_005_AC_001",
+            "description": "In the repository of WI-0353_REQ_002_AC_001 after its bind (both `main` and `master`, nothing registered, `origin/HEAD` pointing at `origin/main`, the checkout on `main`), `sdlc repository info --json` reports the primary branch `master` with the source `default`, and `sdlc unbind` exits 1 with a message that names `git config --local sdlc.primaryBranch` and changes no ref, no file and no registration."
+          },
+          {
+            "id": "WI-0353_REQ_005_AC_002",
+            "description": "Operational: `yarn typecheck`, `yarn build` and `yarn test` pass on the final tip; the diff of the context branch changes only the ownedPaths of the implementation task and the records of this work item; and of the existing tests only the re-pinned literals of the `bind` help and parser (tests/fixtures/cli-help/bind.txt, tests/support/cli-command-fixtures/bind.json) change."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0353/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "`sdlc bind` and `scripts/install.mjs --bind` gain the option `--primary-branch <name>`, which writes the local Git setting `sdlc.primaryBranch`, and a bind without it reads `origin/HEAD` where both `main` and `master` exist and nothing is registered; every other command, schema and report stays as it is.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
