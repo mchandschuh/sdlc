@@ -54,6 +54,7 @@ Problems: [`sdlc` is not found](#which-sdlc-not-found), [no binding](#no-binding
 - Launch: [Launch from an installed bundle](#launch-from-an-installed-bundle) and `sdlc launch`.
 - Migrate: [Migrating from the legacy layout](#migrating-from-the-legacy-layout).
 - Recovery: [Recovery messages](#recovery-messages).
+- Releases: how sdlc is released today and what is planned, in [`.docs/release-methodology.md`](.docs/release-methodology.md).
 
 ## The installed model
 
@@ -1067,7 +1068,7 @@ mode is what a launch of the checkout's own repository does; everything else is 
 3. To move another repository to a bundle of the new master, runs `node <checkout>/scripts/install.mjs --bind` in that
    repository, on `main` or `master` (it builds the bundle of the checkout's `HEAD`, installs it and commits the binding;
    `sdlc bind <id>` binds an installed bundle); teammates run the repository's own setup script ("Setup for a teammate").
-   Release tags and release names are not decided here: they stay with WI-0159.
+   How releases are tagged, and what is planned for them, is in [`.docs/release-methodology.md`](.docs/release-methodology.md).
 
 **What an agent inside the sdlc repository may rebuild.** An agent may run `yarn build` in its own worktree, for its
 gates, and the integrator and the merge train run it in the main checkout after a merge. An agent never builds, installs,

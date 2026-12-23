@@ -48,6 +48,13 @@ repository. Do not discard unrelated changes in that checkout. When a repository
 process changes, update only this skill and the repository-local guidance that
 owns the process, then inspect and commit only the intended paths.
 
+The `.docs/` directory of the sdlc repository holds its process documentation: the work-item records under
+`.docs/work-items/`, and process and design documents such as `.docs/schema-change-process.md`.
+`.docs/release-methodology.md` is its release methodology: how a release is versioned, gated and tagged, how a repository gets
+a released version, who decides what, and the work items that automate releasing, packaging, publishing and deploying. An
+installed bundle does not contain `.docs/`; read it in the sdlc repository. Read the documents that concern your task before
+you start it.
+
 ## 1. Rules that always apply
 
 1. Read the user request, repository instructions, authoritative work item, and
@@ -2828,8 +2835,8 @@ repository that shares the checkout's Git common directory:
   stale-build line says when it has not); when the agent definitions, the dispatcher or one of its scripts changed, ends the
   session and runs `node scripts/launch.mjs` again (`--take-over` replaces a stale entry lock); and, to move another
   repository to a bundle of the new master, runs `node <checkout>/scripts/install.mjs --bind` in it, on `main` or
-  `master` (`sdlc bind <id>` binds an installed bundle), after which teammates run the repository's setup script. Release
-  tags and names are left to WI-0159.
+  `master` (`sdlc bind <id>` binds an installed bundle), after which teammates run the repository's setup script. How releases
+  are tagged is in `.docs/release-methodology.md`.
 - **What an agent inside the sdlc repository may rebuild.** An agent may run `yarn build` in its own worktree, for its
   gates; the integrator and the merge train run it in the main checkout after a merge. An agent never builds, installs,
   binds or selects a bundle, never runs `install.mjs`, never changes `~/.sdlc` or `~/.claude`, and never relaunches the
@@ -3165,7 +3172,9 @@ merge, rebase, or cherry-pick: they review and commit only their own records.
 
 Release tags belong only on the primary branch, and remote push is conditional
 on the configured remotes and passing primary-branch release checks. Do not tag
-or publish from a context branch.
+or publish from a context branch. No agent tags, pushes, releases, publishes or
+deploys; `.docs/release-methodology.md` of the sdlc repository says who does, today
+and once the planned automation exists.
 
 ### Orchestrator configuration
 
@@ -3527,6 +3536,11 @@ sdlc task record
 sdlc task block
 sdlc task complete
 sdlc release audit
+sdlc release check
+sdlc release create
+sdlc release deliver
+sdlc install
+sdlc update
 sdlc version suggest-new
 ```
 
