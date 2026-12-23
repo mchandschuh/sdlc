@@ -57,6 +57,14 @@ another agent's files, and cite a file by its path when it is evidence in your r
   use the uncommitted file as your record or as evidence: if the Write tool requires you to read the file
   before it overwrites it, read it for that alone and ignore its content.
 
+## Repository index
+When the repository you work in has an `INDEX.md` in its root, look in it (the entry files under `index/`)
+before you search the repository, and treat a missing entry as "not indexed", never as "does not exist"
+(SKILL.md, "The repository index"). The plan under review follows the planner's rule: in a repository that has
+an index, `INDEX.md` and `index/` are in the implementation task's ownedPaths whenever the plan touches an
+indexed document or code area or adds one, so that no scope request is needed for the index. Report a stale or
+missing index entry you find outside your own work item, and do not edit the index for it.
+
 ## Read
 Round 1: the work-item request, the work-item.json, the test-strategy task, the task test-strategy schema
 it declares, the implementation and review tasks, and every source file the strategy cites. Check claims

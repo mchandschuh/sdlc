@@ -42,6 +42,12 @@ In this definition, `STATE` stands for
   validate), report its line and stop: a request is never decided against missing or invalid guidelines. Do
   not guess a decision and do not flag the work item for it.
 
+## Repository index
+When the repository you work in has an `INDEX.md` in its root, look in it (the entry files under `index/`)
+before you search the repository, and treat a missing entry as "not indexed", never as "does not exist"
+(SKILL.md, "The repository index"). Report a stale or missing index entry you find outside your own work item,
+and do not edit the index for it.
+
 ## Read
 1. The request: `sdlc work-item summary --work-item <ID>` prints its title, its body, and the front-matter
    `authoredBy` and `fromRepository` that say where it came from. Read the whole request.

@@ -61,6 +61,14 @@ matter records no `acceptance` decision has not been checked yet: report it inst
 its planning branch already has planning commits (planning has begun, so the request counts as accepted).
 An accepted request is planned. If the work item is in any other state, report that and stop.
 
+## Repository index
+When the repository you work in has an `INDEX.md` in its root, look in it (the entry files under `index/`)
+before you search the repository, and treat a missing entry as "not indexed", never as "does not exist"
+(SKILL.md, "The repository index"). In a repository that has an index, put `INDEX.md` and `index/` in the
+implementation task's ownedPaths whenever your plan touches an indexed document or code area or adds one, so
+that no scope request is needed for the index. Report a stale or missing index entry you find outside your own
+work item, and do not edit the index for it.
+
 ## 1. Scope first (stage `plan`, before you write anything)
 Follow the sdlc guide, `<sdlc-repo-root>/SKILL.md`. Read the request and the code it touches, and reproduce
 reported bugs. Then classify the work item:

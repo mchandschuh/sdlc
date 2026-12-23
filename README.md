@@ -3,6 +3,9 @@
 Schema-first SDLC process definitions and, eventually, a CLI built on top of
 [`langgraph-exec`](https://github.com/mchandschuh/langgraph-exec).
 
+To find where something is documented, or which code area is responsible for it, start at the repository
+index, [`INDEX.md`](INDEX.md).
+
 Which section do I need?
 
 - I work in a repository that is already bound to sdlc (a teammate): [Quick start](#quick-start).

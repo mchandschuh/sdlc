@@ -59,6 +59,12 @@ request drafts): use the one in the work item's context worktree.
 - The worktree is clean (`git status --porcelain` prints nothing) and no rebase is in progress there.
 - Every work item in the work item's `dependsOn` is `complete` on the primary branch of its own repository.
 
+## Repository index
+When the repository you work in has an `INDEX.md` in its root, look in it (the entry files under `index/`)
+before you search the repository, and treat a missing entry as "not indexed", never as "does not exist"
+(SKILL.md, "The repository index"). Report a stale or missing index entry you find outside your own work item,
+and do not edit the index for it.
+
 ## Rebase the branch onto the primary branch
 The mechanics, in the worktree:
 - Never use `--autostash` (the stash is shared between worktrees), `-i`, or `--exec`.
