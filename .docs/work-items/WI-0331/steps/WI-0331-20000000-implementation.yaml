@@ -102,6 +102,7 @@ governance:
     - tests/install/WI-0290-acceptance.test.ts
     - README.md
     - SKILL.md
+    - tests/support/cli-command-fixture.ts
   commitSubject: 'WI-0331: feat(installer): add sdlc launch, --persist, init.sh and skill install'
   commitBody:
     requiredSections:
@@ -141,7 +142,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -408,4 +409,467 @@ task:
     nonGoals:
       - Do not change scripts/launch.mjs, the agent definitions, the agent guard, the work-item and task schemas, the dispatch classification, `sdlc bootstrap` and its template, the home init script scripts/init.mjs,
         scripts/git_hooks.mjs, scripts/build-bundle.mjs, the binding and install-report schemas, or the configuration layers (`<home>/config.json`, sdlc-config/v2, config/defaults.json, `sdlc config show`).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: Every requirement is implemented; typecheck, build, the complete test suite (with five vitest workers), the schema gate and work-item validate pass. tests/support/cli-command-fixture.ts,
+        granted by a scope request, now tracks scripts/init.sh in its bound repository. Round 1 of the review (WI-0331-30000000) requested changes for FIND-001 to FIND-007; CHANGE-009 is the rework, and the result below states what the final run of the tree proves. CHANGE-010 brings the accepted branch up to date
+        with master 5e546478e; the result of the run after it is at the end of EXEC-003.
+      changes:
+        - id: WI-0331-20000000_CHANGE-001
+          type: production-code
+          summary: "`sdlc launch` (command and logic): finds the nearest binding, runs the bound bundle's scripts/launch.mjs with the arguments, streams, signals and exit status passed through, refuses with
+            exit 1, 2 or 3; the shim also forwards SIGQUIT."
+          objectiveRefs:
+            - WI-0331-20000000_OBJ-001
+            - WI-0331-20000000_OBJ-002
+          paths:
+            - src/cli/commands/launch.command.ts
+            - src/core/bundle-launch.ts
+            - scripts/sdlc-shim.mjs
+        - id: WI-0331-20000000_CHANGE-002
+          type: production-code
+          summary: "`--persist`, `--shell`, `--profile`, `--dry-run` and `--remove` of the repository init script: the marked PATH block, the questions read from /dev/tty, the five rc-file safety steps, exit 2
+            for usage errors and 4 for a declined question; Ctrl-C at a question ends the script (the signal handlers are off during the blocking read)."
+          objectiveRefs:
+            - WI-0331-20000000_OBJ-001
+            - WI-0331-20000000_OBJ-003
+          paths:
+            - scripts/init-template.mjs
+        - id: WI-0331-20000000_CHANGE-003
+          type: production-code
+          summary: scripts/init-sh-template.sh, the sourceable scripts/init.sh, which `install.mjs --bind` and `sdlc bind` write, commit, refresh and protect beside scripts/init.mjs.
+          objectiveRefs:
+            - WI-0331-20000000_OBJ-004
+          paths:
+            - scripts/init-sh-template.sh
+            - src/core/repository-bind.ts
+            - scripts/install.mjs
+            - src/cli/commands/bind.command.ts
+        - id: WI-0331-20000000_CHANGE-004
+          type: production-code
+          summary: "`sdlc skill install` and `sdlc skill status` with <home>/skills.json, and the re-linking by `use`, `bind` and `bundle install`."
+          objectiveRefs:
+            - WI-0331-20000000_OBJ-001
+            - WI-0331-20000000_OBJ-005
+          paths:
+            - src/core/skill-links.ts
+            - src/cli/commands/skill/install.command.ts
+            - src/cli/commands/skill/status.command.ts
+            - src/cli/help.ts
+            - src/cli/commands/use.command.ts
+            - src/cli/commands/bind.command.ts
+            - src/cli/commands/bundle/install.command.ts
+        - id: WI-0331-20000000_CHANGE-005
+          type: production-code
+          summary: "Doctor: the `launch` and `skill:<dir>` lines, the `warn` form, the new fix of the PATH line, the init.sh part of the `init` check and `--json`."
+          objectiveRefs:
+            - WI-0331-20000000_OBJ-006
+          paths:
+            - src/core/doctor.ts
+            - src/cli/commands/doctor.command.ts
+        - id: WI-0331-20000000_CHANGE-006
+          type: schema
+          summary: The closed schemas sdlc-cli-checks/v1 and sdlc-skill-directories/v1.
+          objectiveRefs:
+            - WI-0331-20000000_OBJ-001
+            - WI-0331-20000000_OBJ-005
+          paths:
+            - schemas/sdlc-cli-checks/v1/sdlc-cli-checks.schema.json
+            - schemas/sdlc-skill-directories/v1/sdlc-skill-directories.schema.json
+        - id: WI-0331-20000000_CHANGE-007
+          type: documentation
+          summary: 'README.md: the audience list, Quick start, task index, "Why init.mjs alone does not set PATH", skill links, `sdlc launch`, the Recovery anchors and rows. SKILL.md sections 2 and 7.'
+          objectiveRefs:
+            - WI-0331-20000000_OBJ-007
+          paths:
+            - README.md
+            - SKILL.md
+        - id: WI-0331-20000000_CHANGE-008
+          type: test-code
+          summary: Six new test files with one marked test for each executable case; an `origin` option and terminal helpers in tests/support/installer.ts; golden help, command fixture contributions and pinned
+            command lists; re-pins of WI-0287, WI-0290 and WI-0299 tests (no marker added to them); createInstalledRepository of tests/support/cli-command-fixture.ts (granted by a scope request) also
+            writes and commits scripts/init.sh (3 lines added, 1 changed).
+          objectiveRefs:
+            - WI-0331-20000000_OBJ-001
+            - WI-0331-20000000_OBJ-002
+            - WI-0331-20000000_OBJ-003
+            - WI-0331-20000000_OBJ-004
+            - WI-0331-20000000_OBJ-005
+            - WI-0331-20000000_OBJ-006
+            - WI-0331-20000000_OBJ-007
+          paths:
+            - tests/install/WI-0331-launch.test.ts
+            - tests/install/WI-0331-persist.test.ts
+            - tests/install/WI-0331-init-sh.test.ts
+            - tests/install/WI-0331-skill.test.ts
+            - tests/install/WI-0331-doctor.test.ts
+            - tests/install/WI-0331-docs.test.ts
+            - tests/support/installer.ts
+            - tests/support/cli-command-fixtures/launch.json
+            - tests/support/cli-command-fixtures/skill-install.json
+            - tests/support/cli-command-fixtures/skill-status.json
+            - tests/support/cli-command-fixtures/doctor.json
+            - tests/support/cli-command-fixtures/root-and-groups.json
+            - tests/fixtures/cli-help/launch.txt
+            - tests/fixtures/cli-help/skill.txt
+            - tests/fixtures/cli-help/skill-install.txt
+            - tests/fixtures/cli-help/skill-status.txt
+            - tests/fixtures/cli-help/root.txt
+            - tests/fixtures/cli-help/doctor.txt
+            - tests/fixtures/cli-help/use.txt
+            - tests/fixtures/cli-help/bind.txt
+            - tests/fixtures/cli-help/bundle-install.txt
+            - tests/command-discovery.test.ts
+            - tests/cli-help.test.ts
+            - tests/collection-list-removal.test.ts
+            - tests/install/WI-0287-bind.test.ts
+            - tests/install/WI-0287-commands.test.ts
+            - tests/install/WI-0290.test.ts
+            - tests/install/WI-0290-acceptance.test.ts
+            - tests/install/WI-0299.test.ts
+            - tests/support/cli-command-fixture.ts
+        - id: WI-0331-20000000_CHANGE-009
+          type: production-code
+          summary: >-
+            Rework of the review round 1. FIND-001: scripts/init-template.mjs sets the mode of the original on the temporary file (fchmodSync) so the umask no longer reduces it. FIND-002: a symbolic
+            link whose target does not exist, and a chain of links, is followed link by link from the real directory of each link, so the target is created and no link is replaced. FIND-003: the
+            startup file is read and written as bytes (latin1 in both directions), so a byte that is not UTF-8 survives. FIND-004: --persist --remove without --yes and without a block says that nothing
+            changes and exits 0 without asking (an unpaired marker still refuses), and the declined lines name the fix command with --remove. FIND-005: skill install reports a failure to link or to write
+            skills.json as one `sdlc: ...; fix: ...` line with exit status 1; --persist with --yes checks the binding and the installed bundle before it writes, in the same form with exit status 1; every failure
+            line of init.mjs ends with `; fix: <command>`, including the binding lines, so init.sh passes lines of that form on. FIND-006: launch, skill install and skill status take the starting
+            directory from repositoryStartingDirectory(), so a leading `sdlc --repository <name>` selects the repository (the launcher runs in its root); a `--repository <path>` of the launcher still resolves
+            against the caller's directory, and doctor stays on the working directory (FIND-010, which predates this work item and is not pursued). FIND-007: README.md no longer lists `sh scripts/init.sh` as an
+            executed form. FIND-009 (the stray `sdlc: skill ` fragment and the doubled prefix of the skill lines in --persist) is corrected because the same function was changed for FIND-005. Help,
+            golden help files, README.md and SKILL.md say that a leading --repository selects the repository.
+          objectiveRefs:
+            - WI-0331-20000000_OBJ-001
+            - WI-0331-20000000_OBJ-002
+            - WI-0331-20000000_OBJ-003
+            - WI-0331-20000000_OBJ-004
+            - WI-0331-20000000_OBJ-005
+            - WI-0331-20000000_OBJ-006
+          paths:
+            - scripts/init-template.mjs
+            - src/core/bundle-launch.ts
+            - src/cli/commands/launch.command.ts
+            - src/cli/commands/skill/install.command.ts
+            - src/cli/commands/skill/status.command.ts
+            - src/core/skill-links.ts
+            - src/core/doctor.ts
+            - README.md
+            - SKILL.md
+            - tests/fixtures/cli-help/launch.txt
+            - tests/fixtures/cli-help/skill-install.txt
+            - tests/fixtures/cli-help/skill-status.txt
+            - tests/install/WI-0331-persist.test.ts
+            - tests/install/WI-0331-init-sh.test.ts
+            - tests/install/WI-0331-skill.test.ts
+            - tests/install/WI-0331-launch.test.ts
+        - id: WI-0331-20000000_CHANGE-010
+          type: documentation
+          summary: >-
+            Rework of the integration handoff. The branch was first rebased onto master ea2f651e3, where the rebase stopped on
+            conflicts. They were resolved in tests/cli-help.test.ts (both lists kept, `completion` of WI-0302 and `launch` in
+            INSTALLED_BUNDLE_ONLY, and `completion`, `launch` and `skill` in the top-level commands), tests/fixtures/cli-help/root.txt
+            (regenerated from `node bin/cli.js --help`; `launch` and `skill` stand under Other, because WI-0302_REQ_001 fixes the
+            commands of the four named sections) and SKILL.md (the command table holds the rows of this work item and the
+            `completion` row). README.md no longer writes the mistyped word of WI-0302 as an `sdlc` code span, because
+            WI-0331_REQ_016_AC_001 says every `sdlc` invocation of README.md names a command of the catalog and
+            TC-DOCS-INVOCATIONS failed on it after the rebase. The sentence still states the suggestion of WI-0302_REQ_002, as
+            WI-0302_REQ_005 requires; no test changed for it. The history of master was then rewritten, and the 13 commits of
+            the branch were replayed with `git rebase --onto master ea2f651e3` onto 5e546478e, without a conflict; git range-diff
+            reports each of the 13 as unchanged. The rewritten master also accepts the repository.root of this work item's
+            record, which had stopped the pre-commit hook from committing this record.
+          objectiveRefs:
+            - WI-0331-20000000_OBJ-001
+            - WI-0331-20000000_OBJ-002
+            - WI-0331-20000000_OBJ-003
+            - WI-0331-20000000_OBJ-004
+            - WI-0331-20000000_OBJ-005
+            - WI-0331-20000000_OBJ-006
+          paths:
+            - tests/cli-help.test.ts
+            - tests/fixtures/cli-help/root.txt
+            - SKILL.md
+            - README.md
+      testImplementations:
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-LAUNCH-DRY-RUN
+          path: tests/install/WI-0331-launch.test.ts
+          selector: WI-0331-10000000_TC-LAUNCH-DRY-RUN sdlc launch --dry-run prints what the bound bundle launcher prints and writes nothing
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-LAUNCH-DRY-RUN"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-LAUNCH-BOUND-BUNDLE
+          path: tests/install/WI-0331-launch.test.ts
+          selector: WI-0331-10000000_TC-LAUNCH-BOUND-BUNDLE sdlc launch runs the launcher of the bundle the repository is bound to, not of current.json
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-LAUNCH-BOUND-BUNDLE"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-LAUNCH-ARGUMENTS
+          path: tests/install/WI-0331-launch.test.ts
+          selector: WI-0331-10000000_TC-LAUNCH-ARGUMENTS launch options and the arguments after -- reach the launcher and claude unchanged
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-LAUNCH-ARGUMENTS"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-LAUNCH-REPOSITORY
+          path: tests/install/WI-0331-launch.test.ts
+          selector: WI-0331-10000000_TC-LAUNCH-REPOSITORY --repository <path> chooses that repository binding and is forwarded once; given twice it exits 2
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-LAUNCH-REPOSITORY"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-LAUNCH-NOT-BOUND
+          path: tests/install/WI-0331-launch.test.ts
+          selector: WI-0331-10000000_TC-LAUNCH-NOT-BOUND without a binding sdlc launch exits 3 with the fixed line; a bundle that is not installed exits 1; no launcher starts
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-LAUNCH-NOT-BOUND"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-LAUNCH-SIGNALS
+          path: tests/install/WI-0331-launch.test.ts
+          selector: WI-0331-10000000_TC-LAUNCH-SIGNALS %s reaches the launcher and the shell sees status %i
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-LAUNCH-SIGNALS"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-LAUNCH-TTY
+          path: tests/install/WI-0331-launch.test.ts
+          selector: WI-0331-10000000_TC-LAUNCH-TTY under a pseudo-terminal the launcher keeps the terminal and reads its input
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-LAUNCH-TTY"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-LAUNCH-EXIT-STATUS
+          path: tests/install/WI-0331-launch.test.ts
+          selector: WI-0331-10000000_TC-LAUNCH-EXIT-STATUS the launcher exit status and its messages pass through sdlc launch unchanged
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-LAUNCH-EXIT-STATUS"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-LAUNCH-HELP
+          path: tests/install/WI-0331-launch.test.ts
+          selector: WI-0331-10000000_TC-LAUNCH-HELP sdlc launch --help lists every launch option and sdlc config show; sdlc --help lists launch and skill
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-LAUNCH-HELP"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-BLOCK
+          path: tests/install/WI-0331-persist.test.ts
+          selector: WI-0331-10000000_TC-PERSIST-BLOCK --persist --yes writes one marked block, a second run changes nothing, and stdout stays empty
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-PERSIST-BLOCK"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-NEW-SHELL
+          path: tests/install/WI-0331-persist.test.ts
+          selector: WI-0331-10000000_TC-PERSIST-NEW-SHELL a new interactive bash finds sdlc through the block, also with another SDLC_HOME
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-PERSIST-NEW-SHELL"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-REMOVE
+          path: tests/install/WI-0331-persist.test.ts
+          selector: WI-0331-10000000_TC-PERSIST-REMOVE --remove deletes only the block and changes nothing without one
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-PERSIST-REMOVE"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-SHELL-CHOICE
+          path: tests/install/WI-0331-persist.test.ts
+          selector: WI-0331-10000000_TC-PERSIST-SHELL-CHOICE the shell comes from --shell or the basename of $SHELL, and the chosen file is printed
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-PERSIST-SHELL-CHOICE"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-NO-TTY
+          path: tests/install/WI-0331-persist.test.ts
+          selector: WI-0331-10000000_TC-PERSIST-NO-TTY without a terminal the question is printed, nothing is written and the exit status is 4; stdin is ignored
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-PERSIST-NO-TTY"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-PROMPT-ANSWERS
+          path: tests/install/WI-0331-persist.test.ts
+          selector: WI-0331-10000000_TC-PERSIST-PROMPT-ANSWERS at the terminal, %s
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-PERSIST-PROMPT-ANSWERS"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-PROMPT-INTERRUPT
+          path: tests/install/WI-0331-persist.test.ts
+          selector: WI-0331-10000000_TC-PERSIST-PROMPT-INTERRUPT Ctrl-C %s ends the run at once
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-PERSIST-PROMPT-INTERRUPT"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-CI-AND-USAGE
+          path: tests/install/WI-0331-persist.test.ts
+          selector: WI-0331-10000000_TC-PERSIST-CI-AND-USAGE --persist --ci skips with the fixed line; --yes --ci and an unknown option are usage errors
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-PERSIST-CI-AND-USAGE"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-DRY-RUN
+          path: tests/install/WI-0331-persist.test.ts
+          selector: WI-0331-10000000_TC-PERSIST-DRY-RUN --persist --dry-run shows the block and the file on stderr and writes nothing
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-PERSIST-DRY-RUN"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-SYMLINK
+          path: tests/install/WI-0331-persist.test.ts
+          selector: WI-0331-10000000_TC-PERSIST-SYMLINK a startup file that is a symbolic link is written through and the link stays
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-PERSIST-SYMLINK"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-UNWRITABLE
+          path: tests/install/WI-0331-persist.test.ts
+          selector: WI-0331-10000000_TC-PERSIST-UNWRITABLE a startup file that cannot be written fails with one line and leaves no trace
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-PERSIST-UNWRITABLE"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-UNPAIRED-MARKER
+          path: tests/install/WI-0331-persist.test.ts
+          selector: WI-0331-10000000_TC-PERSIST-UNPAIRED-MARKER %s refuses with the fixed line and changes nothing
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-PERSIST-UNPAIRED-MARKER"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-BACKUP-AND-MODE
+          path: tests/install/WI-0331-persist.test.ts
+          selector: WI-0331-10000000_TC-PERSIST-BACKUP-AND-MODE the first change makes the one backup, later changes keep it, and the file mode survives
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-PERSIST-BACKUP-AND-MODE"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-CONCURRENT-AND-LOCK
+          path: tests/install/WI-0331-persist.test.ts
+          selector: WI-0331-10000000_TC-PERSIST-CONCURRENT-AND-LOCK eight concurrent runs leave one block; a held lock refuses with the fixed line
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-PERSIST-CONCURRENT-AND-LOCK"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-INIT-SH-SOURCED
+          path: tests/install/WI-0331-init-sh.test.ts
+          selector: WI-0331-10000000_TC-INIT-SH-SOURCED sourced in %s it puts sdlc on PATH once and passes its options on
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-INIT-SH-SOURCED"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-INIT-SH-EXECUTED
+          path: tests/install/WI-0331-init-sh.test.ts
+          selector: WI-0331-10000000_TC-INIT-SH-EXECUTED executed, init.sh refuses with the fixed line, prints help on --help, and a sourced unknown option returns 2
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-INIT-SH-EXECUTED"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-INIT-SH-CALLER-STATE
+          path: tests/install/WI-0331-init-sh.test.ts
+          selector: WI-0331-10000000_TC-INIT-SH-CALLER-STATE sourcing in %s leaves the caller options and positional parameters and keeps the shell running
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-INIT-SH-CALLER-STATE"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-INIT-SH-FAILURE
+          path: tests/install/WI-0331-init-sh.test.ts
+          selector: WI-0331-10000000_TC-INIT-SH-FAILURE a failing init.mjs leaves PATH and the shell as they were
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-INIT-SH-FAILURE"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-BIND-INIT-SH
+          path: tests/install/WI-0331-init-sh.test.ts
+          selector: WI-0331-10000000_TC-BIND-INIT-SH both bind paths commit, refresh and keep scripts/init.sh with the binding
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-BIND-INIT-SH"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-BIND-INIT-SH-REFUSAL
+          path: tests/install/WI-0331-init-sh.test.ts
+          selector: WI-0331-10000000_TC-BIND-INIT-SH-REFUSAL a scripts/init.sh without the marker line is never replaced
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-BIND-INIT-SH-REFUSAL"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-DOCTOR-INIT-SH
+          path: tests/install/WI-0331-init-sh.test.ts
+          selector: WI-0331-10000000_TC-DOCTOR-INIT-SH doctor init line fails without a tracked scripts/init.sh
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-DOCTOR-INIT-SH"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-SKILL-INSTALL
+          path: tests/install/WI-0331-skill.test.ts
+          selector: WI-0331-10000000_TC-SKILL-INSTALL skill install links, remembers, maps --tool, warns for a repository directory, and reads no input
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-SKILL-INSTALL"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-SKILL-INSTALL-REPLACE
+          path: tests/install/WI-0331-skill.test.ts
+          selector: WI-0331-10000000_TC-SKILL-INSTALL-REPLACE a link elsewhere is replaced; a regular file is refused without --force and backed up with it
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-SKILL-INSTALL-REPLACE"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-SKILL-INSTALL-REFUSALS
+          path: tests/install/WI-0331-skill.test.ts
+          selector: WI-0331-10000000_TC-SKILL-INSTALL-REFUSALS without a binding skill install exits 3; without a directory it is a usage error
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-SKILL-INSTALL-REFUSALS"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-SKILL-STATUS
+          path: tests/install/WI-0331-skill.test.ts
+          selector: WI-0331-10000000_TC-SKILL-STATUS skill status reports current, stale, copy and missing with the exact messages, also as JSON
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-SKILL-STATUS"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-SKILL-RELINK
+          path: tests/install/WI-0331-skill.test.ts
+          selector: WI-0331-10000000_TC-SKILL-RELINK use, bind and bundle install re-link the remembered directories and pass over deleted ones and regular files
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-SKILL-RELINK"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-DOCTOR-LINES
+          path: tests/install/WI-0331-doctor.test.ts
+          selector: WI-0331-10000000_TC-DOCTOR-LINES doctor keeps its nine lines, adds launch and skill lines, and fails only on fail lines
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-DOCTOR-LINES"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-DOCTOR-JSON
+          path: tests/install/WI-0331-doctor.test.ts
+          selector: WI-0331-10000000_TC-DOCTOR-JSON doctor --json matches the human lines and validates against the shared checks schema
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-DOCTOR-JSON"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-DOCS-README-STRUCTURE
+          path: tests/install/WI-0331-docs.test.ts
+          selector: WI-0331-10000000_TC-DOCS-README-STRUCTURE README.md opens with the audience list and a Quick start of at most 40 lines, keeps its sections, and adds the index and the PATH subsection
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-DOCS-README-STRUCTURE"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-DOCS-LINKS-AND-ANCHORS
+          path: tests/install/WI-0331-docs.test.ts
+          selector: WI-0331-10000000_TC-DOCS-LINKS-AND-ANCHORS every relative link and anchor of README.md and SKILL.md resolves, and the recorded anchors exist
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-DOCS-LINKS-AND-ANCHORS"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-DOCS-RECOVERY-MESSAGES
+          path: tests/install/WI-0331-docs.test.ts
+          selector: WI-0331-10000000_TC-DOCS-RECOVERY-MESSAGES each quoted Recovery message matches the line the code prints
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-DOCS-RECOVERY-MESSAGES"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-DOCS-EXPECTED-OUTPUT
+          path: tests/install/WI-0331-docs.test.ts
+          selector: WI-0331-10000000_TC-DOCS-EXPECTED-OUTPUT the expected-output blocks of Quick start have the shape of the real output
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-DOCS-EXPECTED-OUTPUT"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-QUICK-START-END-TO-END
+          path: tests/install/WI-0331-docs.test.ts
+          selector: WI-0331-10000000_TC-QUICK-START-END-TO-END the Quick start command block runs from a clone to sdlc launch --dry-run
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-QUICK-START-END-TO-END"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-DOCS-INVOCATIONS
+          path: tests/install/WI-0331-docs.test.ts
+          selector: WI-0331-10000000_TC-DOCS-INVOCATIONS every invocation in README.md and SKILL.md section 7 is accepted by the matching help
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-DOCS-INVOCATIONS"
+        - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-HELP-README-SECTIONS
+          path: tests/install/WI-0331-docs.test.ts
+          selector: WI-0331-10000000_TC-HELP-README-SECTIONS the help of each added or changed command names a README.md section
+          traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-HELP-README-SECTIONS"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0331-20000000_OBJ-001
+        - WI-0331-20000000_OBJ-002
+        - WI-0331-20000000_OBJ-003
+        - WI-0331-20000000_OBJ-004
+        - WI-0331-20000000_OBJ-005
+        - WI-0331-20000000_OBJ-006
+        - WI-0331-20000000_OBJ-007
+      tests:
+        - id: WI-0331-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-LAUNCH-DRY-RUN
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-LAUNCH-BOUND-BUNDLE
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-LAUNCH-ARGUMENTS
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-LAUNCH-REPOSITORY
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-LAUNCH-NOT-BOUND
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-LAUNCH-SIGNALS
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-LAUNCH-TTY
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-LAUNCH-EXIT-STATUS
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-LAUNCH-HELP
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-BLOCK
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-NEW-SHELL
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-REMOVE
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-SHELL-CHOICE
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-NO-TTY
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-PROMPT-ANSWERS
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-PROMPT-INTERRUPT
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-CI-AND-USAGE
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-DRY-RUN
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-SYMLINK
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-UNWRITABLE
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-UNPAIRED-MARKER
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-BACKUP-AND-MODE
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-CONCURRENT-AND-LOCK
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-INIT-SH-SOURCED
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-INIT-SH-EXECUTED
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-INIT-SH-CALLER-STATE
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-INIT-SH-FAILURE
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-BIND-INIT-SH
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-BIND-INIT-SH-REFUSAL
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-DOCTOR-INIT-SH
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-SKILL-INSTALL
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-SKILL-INSTALL-REPLACE
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-SKILL-INSTALL-REFUSALS
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-SKILL-STATUS
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-SKILL-RELINK
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-DOCTOR-LINES
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-DOCTOR-JSON
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-DOCS-README-STRUCTURE
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-DOCS-LINKS-AND-ANCHORS
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-DOCS-RECOVERY-MESSAGES
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-DOCS-EXPECTED-OUTPUT
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-QUICK-START-END-TO-END
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-DOCS-INVOCATIONS
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-HELP-README-SECTIONS
+          target: the marked tests of the six WI-0331 files, in the full suite on the tree of this record
+          command: "VITEST_MAX_FORKS=5 VITEST_MIN_FORKS=1 yarn test (through STATE gate-run); without the production change: in .claude/.scratch/WI-0331/base (the production files of master, this branch's
+            tests) `yarn build`, then `npx vitest run` of the six WI-0331 files, tests/cli-help.test.ts, tests/command-discovery.test.ts and tests/collection-list-removal.test.ts"
+          status: passed
+          result: "Every WI-0331 test passes: yarn test exit 0, test files 126 passed (126), tests 1765 passed | 1 skipped (1766) (.claude/.scratch/WI-0331/implementer-gate6-yarn-test.txt). Without the
+            production change all 44 executable test cases fail and none passes either way (.claude/.scratch/WI-0331/implementer-without-change.txt: 67 failed, 31 passed, the passing ones being tests of
+            earlier work items; the commits after 4603bd90 change no file under tests/install/, and outside the two task records they change only README.md, SKILL.md, src/cli/commands/bind.command.ts, tests/fixtures/cli-help/bind.txt and tests/support/cli-command-fixture.ts). TC-PERSIST-PROMPT-INTERRUPT also failed, both variants, against this
+            branch's own template before the signal handling was fixed (.claude/.scratch/WI-0331/implementer-interrupt-before-fix.txt). Rework (round 1 of the review): the final tree passes yarn test exit 0 with the default workers, 126 test files passed (126), 1765 tests passed | 1 skipped (1766) (.claude/.scratch/WI-0331/implementer-final-gate3.txt). No test case was added: ten existing marked tests were extended (TC-PERSIST-BLOCK, TC-PERSIST-REMOVE, TC-PERSIST-SYMLINK, TC-PERSIST-UNWRITABLE, TC-PERSIST-BACKUP-AND-MODE, TC-INIT-SH-FAILURE, TC-LAUNCH-REPOSITORY, TC-SKILL-INSTALL, TC-SKILL-INSTALL-REFUSALS, TC-SKILL-STATUS). In .claude/.scratch/WI-0331/implementer-rework-base (git archive of the tip before the rework, with the extended test files; yarn build exit 0, then vitest run of the four files, .claude/.scratch/WI-0331/implementer-rework-base-tests.txt) exactly these ten fail, each on an added assertion (the umask mode 420 against 436; the replaced dangling link; the stray prefix; remove without --yes asking and exiting 4; the missing-binding line without a fix and exit 2; the line of init.mjs without a fix; the launch and the skill install from a directory without a binding exit 3; the raw EEXIST line; the skill status that compares with the bundle of the working directory); the 41 other tests of the four files pass there and here. Not separately proven to fail without the change: the read of a relative link target through a linked directory (TC-PERSIST-SYMLINK, the old code stops at the dangling link before it), the bytes of a Latin-1 line and the --remove pending case (both in TC-PERSIST-REMOVE, which fails earlier on the no-block question), the damaged binding (TC-PERSIST-UNWRITABLE, after the missing binding) and the EACCES line of skill install, which is asserted only when the run can be denied write access (it cannot as root)."
+        - id: WI-0331-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-DOCS-SKILL-AND-RECOVERY
+          target: SKILL.md sections 2 and 7 and the Recovery messages table of README.md, read against the command code
+          command: Read each item of WI-0331_REQ_016 in SKILL.md and README.md beside src/core/bundle-launch.ts, src/core/skill-links.ts, src/core/doctor.ts, the changed command modules,
+            scripts/init-template.mjs and scripts/init-sh-template.sh.
+          status: passed
+          result: "`sdlc launch`: SKILL.md line 174 (table) and the paragraph at line 2233, Recovery row README.md line 539. `scripts/init.mjs --persist`: SKILL.md lines 2233-2254, row README.md line 544.
+            `scripts/init.sh`: SKILL.md line 170 (bind row), lines 2204-2205 and 2233-2254, row line 540. `sdlc skill install` and `skill status`: SKILL.md lines 175 and 176 and the line-2233 paragraph,
+            rows lines 539 and 541-543. Re-linking: SKILL.md lines 165 (bundle install), 170 (bind), 172 (use) and the line-2233 paragraph. Doctor lines: SKILL.md line 173 and the line-2233 paragraph,
+            rows lines 534 and 541-543. Files (skills.json, scripts/init.sh, .sdlc.bak, the lock directory): SKILL.md line 175 and the line-2233 paragraph. One wording was corrected during the reading
+            (the `skill status` row said every state prints an `sdlc:` line). The other --persist failure lines (held lock, unwritable file, declined, no terminal, --ci) have no Recovery row:
+            WI-0331_REQ_015 names seven anchors only."
+        - id: WI-0331-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0331-10000000#test-case/WI-0331-10000000_TC-SCOPE-AND-GATES
+          target: the context branch after the last edit of code, tests and documentation
+          command: git diff --name-only master...HEAD; yarn typecheck; yarn build; VITEST_MAX_FORKS=5 VITEST_MIN_FORKS=1 yarn test; the schema gate (HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG
+            schema-validate --root schemas $(find schemas -type f -name "*.schema.json" -print | sort)); node ./bin/cli.js work-item validate --work-item WI-0331 --json; each gate of STATE gates through
+            STATE gate-run
+          status: passed
+          result: "git diff --name-only master...HEAD: 52 paths, all in ownedPaths (tests/support/cli-command-fixture.ts by the approved scope request) except
+            .docs/work-items/WI-0331/steps/WI-0331-10000000-test-strategy.yaml, the work item's own strategy record, which holds the test case added during implementation and the awaiting-review status
+            the process sets; no path a non-goal forbids. All on 2026-12-13 on the same tree: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 in 268.37s with five workers (test files 126 passed (126); tests 1765 passed | 1
+            skipped (1766)); the schema gate exit 0 (115 schemas PASS); node ./bin/cli.js work-item validate --work-item WI-0331 --json exit 0. An earlier run of the same tree with the default worker count exited 1 (see the limitations). After the rework, on the final tree, each through STATE gate-run after the last edit of code, tests and documentation: yarn typecheck exit 0 (implementer-final-gate1.txt); yarn build exit 0 (implementer-final-gate2.txt); yarn test exit 0 with the default workers in 164.95 s, test files 126 passed (126), tests 1765 passed | 1 skipped (1766) (implementer-final-gate3.txt); the schema gate exit 0 (implementer-final-gate4.txt); STATE validate --work-item WI-0331, sdlc hook precommit testCase and work-item validate: see the commit's Validation section. After the rebase onto master 5e546478e (CHANGE-010), on the final tree of code, tests and documentation, each gate through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with the default workers in 455.83s, test files 158 passed (158), tests 1984 passed | 1 skipped (1985) (.claude/.scratch/WI-0331/implementer-r4-test.txt); the schema gate exit 0 (122 schemas PASS); sdlc work-item trace 204 rows, 0 gaps; git diff --name-only master...HEAD 54 paths; STATE validate, sdlc hook precommit testCase and work-item validate: see the commit's Validation section."
+    limitations:
+      - "Rework of FIND-015 (a failure of skill install for a later directory leaves the earlier ones linked and not remembered) was not made: the reviewer waived it, the change would make a failed run write skills.json and no test case asks for it. FIND-008, FIND-010 to FIND-014 are not pursued either; FIND-010 (bind, unbind, doctor and bootstrap ignore a leading --repository) predates this work item, and doctor deliberately keeps the working directory."
+      - "--persist --yes now fails before it writes when the bound bundle is not installed, as it does for a missing or damaged binding; the interactive run still writes the block first and fails at the skill question. WI-0331_REQ_006 and REQ_007 do not say which comes first."
+
+      - "The passing test gate ran with VITEST_MAX_FORKS=5 and VITEST_MIN_FORKS=1. With the default worker count the gate did not pass on this 18-CPU machine: a run of the same code, tests and documentation on 2026-12-12 took 5471 s and exited 1 (455 failed, 1228 passed, 72 skipped, 21 errors). Its log holds test, hook and vitest-worker timeouts and, as the most frequent error, 89 ENOTEMPTY rmdir errors (implementer-gate5-yarn-test.txt). The 1-minute load average was 0.40 two minutes before the run and 39 to 45 seven to nine minutes into it; what made the run that slow was not established. The six WI-0331 files take 86 s of the 1134 s of test time of the passing run. two earlier
+        default-worker runs were stopped (implementer-gate1-yarn-test.txt, implementer-gate2-yarn-test.txt). Master was not run here; WI-0330, complete on its branch and not yet on master, records yarn test failing under load there and caps the workers at two."
+      - The test case WI-0331-10000000_TC-PERSIST-PROMPT-INTERRUPT was added during implementation; the objectives of this task's intent do not name it.
+      - Tests use a stub claude, temporary homes and pseudo-terminals on Linux; no real Claude Code session, no real startup file and no macOS shell was exercised. Ctrl-C is tested as SIGINT only.
+      - WI-0331_REQ_017_AC_001 names only owned and granted paths, while the branch diff also holds .docs/work-items/WI-0331/steps/WI-0331-10000000-test-strategy.yaml.
+      - Commit f1f06cf8 changed tests/support/cli-command-fixture.ts before the scope request and 0c8e186b reverted it; the change now on the branch is the granted one.

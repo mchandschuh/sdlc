@@ -64,7 +64,7 @@ describe('WI-0287 sdlc bind, unbind, use and doctor', { timeout: 300_000 }, () =
     const bound = await bundleCli(world, id, ['bind', id], consumer);
     expect(bound.code, bound.stderr).toBe(0);
     expect(await commitCount(world, consumer)).toBe(before + 1);
-    expect(await commitChanges(world, consumer)).toEqual(['A .sdlc/binding.json', 'A scripts/init.mjs', ...LEGACY_FILES.map((path) => `D ${path}`)].sort());
+    expect(await commitChanges(world, consumer)).toEqual(['A .sdlc/binding.json', 'A scripts/init.mjs', 'A scripts/init.sh', ...LEGACY_FILES.map((path) => `D ${path}`)].sort());
     const binding = await readJson<Binding>(join(consumer, '.sdlc', 'binding.json'));
     expect(await validateAgainstSchema(BINDING_SCHEMA, binding)).toEqual([]);
     const manifest = await readJson<{ id: string; hash: string; version: string }>(join(world.home, '.sdlc', id, 'bundle.json'));
@@ -177,7 +177,7 @@ describe('WI-0287 sdlc bind, unbind, use and doctor', { timeout: 300_000 }, () =
       const result = await bundleCli(world, id, args, consumer, { PATH: path });
       expect(result.code, `${result.stdout}${result.stderr}`).toBe(0);
       const lines = result.stdout.trim().split('\n');
-      expect(lines.map((line) => line.split(':')[0])).toEqual(['binding', 'init', 'source', 'bundle', 'hooks', 'agents', 'registry', 'PATH', 'node']);
+      expect(lines.map((line) => line.split(':')[0])).toEqual(['binding', 'init', 'source', 'bundle', 'hooks', 'agents', 'registry', 'PATH', 'node', 'launch']);
       for (const line of lines) expect(line, line).toMatch(/^[A-Za-z]+: ok \(/u);
       expect(await everything(world, consumer)).toEqual(before);
     }

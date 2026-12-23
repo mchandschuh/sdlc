@@ -5,10 +5,12 @@ import { delimiter, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { BUNDLE_MANIFEST, resolveBundleHome, verifyBundleDirectory } from './bundle-install.js';
 import { DiscoveryError } from './discovery.js';
-import { INIT_SCRIPT_PATH } from './repository-bind.js';
+import { findLegacyLinks } from './legacy-migration.js';
+import { INIT_SCRIPT_PATH, INIT_SH_PATH } from './repository-bind.js';
 import { BINDING_PATH, parseBinding, type RepositoryBinding } from './repository-binding.js';
 import { repositoryIdentity } from './repository-identity.js';
 import { readRegistryFile } from './repository-registry.js';
+import { skillChecks } from './skill-links.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -17,13 +19,21 @@ const execFileAsync = promisify(execFile);
 export const DOCTOR_CHECKS = ['binding', 'init', 'source', 'bundle', 'hooks', 'agents', 'registry', 'PATH', 'node'] as const;
 export type DoctorCheckName = (typeof DOCTOR_CHECKS)[number];
 
+/** WI-0331: after the nine checks come `launch` and one `skill:<dir>` check for each remembered skill directory. */
+export type DoctorStatus = 'ok' | 'warn' | 'fail';
+
 export interface DoctorCheck {
-  readonly name: DoctorCheckName;
-  readonly ok: boolean;
+  readonly name: string;
+  readonly status: DoctorStatus;
   /** What was found when ok; otherwise the problem. */
   readonly message: string;
   /** How to fix it; present only when not ok. */
   readonly fix?: string;
+}
+
+/** The entry of the cli-checks/v1 document of a check: `fix` is null for an `ok` check. */
+export function checkEntry(check: DoctorCheck): { name: string; status: DoctorStatus; message: string; fix: string | null } {
+  return { name: check.name, status: check.status, message: check.message, fix: check.status === 'ok' ? null : check.fix ?? null };
 }
 
 export interface DoctorOptions {
@@ -39,17 +49,22 @@ const MANAGED_END = '# <<< sdlc managed hook <<<';
 const SHIM_HOOKS = ['pre-commit', 'pre-push', 'post-merge', 'post-checkout'] as const;
 export const INIT_EVAL = 'eval "$(node "${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")"';
 
-function fail(name: DoctorCheckName, message: string, fix: string): DoctorCheck {
-  return { name, ok: false, message, fix };
+function fail(name: string, message: string, fix: string): DoctorCheck {
+  return { name, status: 'fail', message, fix };
 }
 
-function pass(name: DoctorCheckName, message: string): DoctorCheck {
-  return { name, ok: true, message };
+function pass(name: string, message: string): DoctorCheck {
+  return { name, status: 'ok', message };
 }
 
-/** One output line of a check: `<name>: ok (<found>)` or `<name>: <problem>; fix: <fix>`. */
+function warn(name: string, message: string, fix: string): DoctorCheck {
+  return { name, status: 'warn', message, fix };
+}
+
+/** One output line of a check: `<name>: ok (<found>)`, `<name>: warn: <problem>; fix: <fix>` or, for a failure, `<name>: <problem>; fix: <fix>`. */
 export function checkLine(check: DoctorCheck): string {
-  return check.ok ? `${check.name}: ok (${check.message})` : `${check.name}: ${check.message}; fix: ${check.fix}`;
+  if (check.status === 'ok') return `${check.name}: ok (${check.message})`;
+  return check.status === 'warn' ? `${check.name}: warn: ${check.message}; fix: ${check.fix}` : `${check.name}: ${check.message}; fix: ${check.fix}`;
 }
 
 async function gitOutput(root: string, args: readonly string[]): Promise<string | undefined> {
@@ -128,14 +143,17 @@ export function satisfiesRange(version: string, range: string): boolean {
   });
 }
 
-/** `init` (WI-0299): the repository tracks its init script. Reads the index only. */
+/** `init` (WI-0299, WI-0331): the repository tracks its init scripts, `scripts/init.mjs` and the sourceable `scripts/init.sh`. Reads the index only. */
 async function checkInit(root: string, state: BindingState): Promise<DoctorCheck> {
   if ('problem' in state) return fail('init', 'there is no valid binding, so the repository init script cannot be checked', 'bind the repository first (see the binding line)');
-  const tracked = (await gitOutput(root, ['ls-files', '--', INIT_SCRIPT_PATH]))?.split('\n').includes(INIT_SCRIPT_PATH) ?? false;
-  if (!tracked) {
+  const listed = (await gitOutput(root, ['ls-files', '--', INIT_SCRIPT_PATH, INIT_SH_PATH]))?.split('\n') ?? [];
+  if (!listed.includes(INIT_SCRIPT_PATH)) {
     return fail('init', `${join(root, INIT_SCRIPT_PATH)} is not tracked, so a clone has no script of its own that installs the bundle ${state.binding.sdlc.id} and puts sdlc on the PATH`, `run: sdlc bind ${state.binding.sdlc.id} (it adds ${INIT_SCRIPT_PATH} in one commit), or run scripts/install.mjs --bind from an sdlc checkout`);
   }
-  return pass('init', `${INIT_SCRIPT_PATH} is tracked; evaluate it in a clone with: eval "$(node ${INIT_SCRIPT_PATH})"`);
+  if (!listed.includes(INIT_SH_PATH)) {
+    return fail('init', `${join(root, INIT_SH_PATH)} is not tracked, so a clone cannot put sdlc on the PATH of its terminal with: . ${INIT_SH_PATH}`, `run: sdlc bind ${state.binding.sdlc.id} (it adds ${INIT_SH_PATH} beside ${INIT_SCRIPT_PATH} in one commit), or run scripts/install.mjs --bind from an sdlc checkout`);
+  }
+  return pass('init', `${INIT_SCRIPT_PATH} is tracked; evaluate it in a clone with: eval "$(node ${INIT_SCRIPT_PATH})"; ${INIT_SH_PATH} is tracked; source it with: . ${INIT_SH_PATH}`);
 }
 
 /** `source` (WI-0299): the binding lists an archive or a source URL, a route by which a clone can obtain the bound bundle. No network is used. */
@@ -285,7 +303,7 @@ async function firstOnPath(path: string): Promise<string | undefined> {
 async function checkPath(home: string, path: string): Promise<DoctorCheck> {
   const expected = join(home, 'bin', 'sdlc');
   const found = await firstOnPath(path);
-  const fix = `evaluate in this terminal: ${INIT_EVAL}`;
+  const fix = 'run `. scripts/init.sh` in this terminal of a bound repository, and `node scripts/init.mjs --persist --yes` once so that every terminal has it';
   if (found === undefined) return fail('PATH', `no sdlc is on PATH, so the shim ${expected} is not found`, fix);
   const same = found === expected || (await realpath(join(found, '..')).catch(() => found)) === (await realpath(join(expected, '..')).catch(() => expected));
   if (!same) return fail('PATH', `the first sdlc on PATH is ${found}, not the shim ${expected}`, fix);
@@ -303,7 +321,26 @@ function checkNode(state: BindingState, version: string): DoctorCheck {
   return fail('node', `Node ${version} does not satisfy ${range}, the range the bound bundle needs`, `run sdlc with a Node that satisfies ${range}`);
 }
 
-/** Run the nine checks, in order. Nothing is written and no network is used. */
+/** `launch` (WI-0331): `~/.claude/agents` is not a link into an sdlc source checkout, which a launch from the bound bundle does not use. */
+async function checkLaunch(home: string, homeDirectory: string): Promise<DoctorCheck> {
+  const agents = join(homeDirectory, '.claude', 'agents');
+  const links = await findLegacyLinks({ home, homeDirectory, path: '' });
+  const link = links.find((candidate) => candidate.path === agents);
+  if (link === undefined) return pass('launch', `${agents} is not a link into an sdlc source checkout, so a launch uses the agent definitions of the bound bundle`);
+  const resolved = await realpath(agents).catch(() => link.target);
+  return warn('launch', `${agents} is a link into the sdlc source checkout ${resolved}, which a launch from the bound bundle does not use`, 'sdlc migrate');
+}
+
+/** One `skill:<dir>` check for each remembered skill directory (WI-0331), in the order of `<home>/skills.json`. */
+async function checkSkills(home: string): Promise<DoctorCheck[]> {
+  try {
+    return (await skillChecks(home, process.cwd())).map((check) => (check.status === 'ok' ? pass(check.name, check.message) : warn(check.name, check.message, check.fix ?? '')));
+  } catch (error) {
+    return [warn(`skill:${join(home, 'skills.json')}`, (error instanceof Error ? error.message : String(error)).replace(/^sdlc: /u, '').replace(/; fix: .*$/u, ''), 'remove the file, then run sdlc skill install --dir <dir> again')];
+  }
+}
+
+/** Run the nine checks, then `launch` and the `skill:<dir>` checks, in order. Nothing is written and no network is used. */
 export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorCheck[]> {
   const home = options.home ?? resolveBundleHome();
   const homeDirectory = options.homeDirectory ?? homedir();
@@ -322,5 +359,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorChec
     await checkRegistry(root, homeDirectory),
     await checkPath(home, options.path ?? process.env.PATH ?? ''),
     checkNode(state, options.nodeVersion ?? process.versions.node),
+    await checkLaunch(home, homeDirectory),
+    ...await checkSkills(home),
   ];
 }

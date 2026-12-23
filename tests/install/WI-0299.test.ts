@@ -80,7 +80,7 @@ describe('WI-0299 the repository init script, the bind that commits it and the c
     const viaCli = await bundleCli(world, id, ['bind', id], second);
     expect(viaCli.code, viaCli.stderr).toBe(0);
 
-    const expected = ['A .sdlc/binding.json', `A ${SCRIPT}`, ...LEGACY_FILES.map((path) => `D ${path}`)].sort();
+    const expected = ['A .sdlc/binding.json', `A ${SCRIPT}`, 'A scripts/init.sh', ...LEGACY_FILES.map((path) => `D ${path}`)].sort();
     expect(await commitCount(world, first)).toBe(countFirst + 1);
     expect(await commitCount(world, second)).toBe(countSecond + 1);
     expect(await commitChanges(world, first)).toEqual(expected);
@@ -258,7 +258,7 @@ describe('WI-0299 the repository init script, the bind that commits it and the c
     const consumer = await createConsumer(world, 'consumer');
     const id = await bound(world, published, consumer);
     const path = `${join(world.home, '.sdlc', 'bin')}${delimiter}${world.path}`;
-    const names = ['binding', 'init', 'source', 'bundle', 'hooks', 'agents', 'registry', 'PATH', 'node'];
+    const names = ['binding', 'init', 'source', 'bundle', 'hooks', 'agents', 'registry', 'PATH', 'node', 'launch'];
     const doctor = async (root: string, bundle: string): Promise<{ code: number | null; lines: string[] }> => {
       const result = await bundleCli(world, bundle, ['doctor'], root, { PATH: path });
       const lines = result.stdout.trim().split('\n');

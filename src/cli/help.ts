@@ -30,6 +30,7 @@ const GROUP_SUMMARIES: Readonly<Record<string, string>> = {
   question: 'List, show, ask, answer, resolve, and withdraw the questions of the human-questions inbox.',
   ref: 'Validate, resolve, and migrate sdlc references.',
   repository: 'Inspect Git repositories and the repositories registered with sdlc.',
+  skill: 'Link the SKILL.md of the bound bundle into skill directories, and show whether the links are current.',
   task: 'List, order, select, validate, and read the task records of a work item.',
   'work-item': 'Create, list, select, classify, start, summarize, trace, validate, and read work items.',
 };

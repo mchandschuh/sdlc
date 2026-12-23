@@ -3,6 +3,7 @@ import { registerDocumentedOptions, renderUsage } from '../../help.js';
 import { installArchive } from '../../../core/bundle-archive.js';
 import { installBundle } from '../../../core/bundle-install.js';
 import { DiscoveryError } from '../../../core/discovery.js';
+import { relinkRememberedSkills } from '../../../core/skill-links.js';
 
 export const HELP: CommandHelp = {
   kind: 'command',
@@ -14,6 +15,7 @@ export const HELP: CommandHelp = {
     'An id that is already installed is verified and reported as unchanged without modifying it. A source bundle or an installed directory that disagrees with its manifest is one line on stderr and exit status 1, and nothing changes. The paths a bundle was built with (the --final-path of its build) are not rewritten.',
     'With --archive the bundle comes from an archive written by sdlc bundle pack instead of a directory, and exactly one of --bundle and --archive is required. --expect-hash is then required: the sha256 of the archive file (64 lowercase hex characters, the archives[].sha256 of a binding), compared before any member is read. Every member must be a directory or a regular file with a relative name without a .. segment; an absolute, .., symbolic-link, hard-link or other special member, a wrong, malformed, repeated or missing hash, or an archive whose content does not verify against its bundle.json installs nothing, creates nothing in the home and writes nothing outside it. The members are extracted into a temporary directory outside the home that is removed afterwards. A tampered node_modules file is caught only by the archive hash, because bundle.json does not list node_modules.',
     'With --archive and --print-id the archive is checked as the install checks it (the members, the manifest and, when --expect-hash is given, the archive hash), the bundle id is printed on one line of standard output and nothing is installed or written in the home. The id is the cache key of a CI job that caches <home>/<id>.',
+    'The directories remembered by `sdlc skill install` are linked again to the SKILL.md of the bundle that was installed or found installed, so the skill links follow the bundle; a deleted directory and a regular SKILL.md are left as they are and do not change the output or the exit status. See the section "Bundle install and list" of README.md.',
   ],
   options: [
     { name: 'bundle', type: 'string', placeholder: 'directory', description: 'The directory of the built bundle to install. Exactly one of --bundle and --archive is required.' },
@@ -50,11 +52,13 @@ export default function createBundleInstallCommand(_context: SdlcCommandContext)
       if (hasBundle) {
         if (argv.expectHash !== undefined || printId) throw new DiscoveryError('--expect-hash and --print-id apply to --archive only.');
         const result = await installBundle(argv.bundle as string);
+        await relinkRememberedSkills(result.id);
         if (argv.json === true) console.log(JSON.stringify(result, null, 2));
         else console.log(`${result.status} ${result.id} ${result.path}`);
         return 0;
       }
       const result = await installArchive(argv.archive as string, { printId, ...(argv.expectHash !== undefined ? { expectHash: String(argv.expectHash) } : {}) });
+      if (result.printed !== true) await relinkRememberedSkills(result.id);
       if (result.printed === true) console.log(result.id);
       else if (argv.json === true) console.log(JSON.stringify(result, null, 2));
       else console.log(`${result.status} ${result.id} ${result.path}`);
