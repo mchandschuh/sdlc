@@ -40,6 +40,12 @@ The owner asked to automate GitHub pushes and to let users "configure their own 
 - Use the user's own Git login. Never ask for, store or print a credential; fail at once when a prompt would appear.
 - Retry network failures within limits. After an interruption continue with the unpushed release instead of making another. Push several releases in order.
 
+**After a release**
+
+- The stage runner also runs the `post` invocations of the `release` stage, with the conditions WI-0356 defines, before delivery
+  starts. They run too when pushing is turned off. A failed one is reported and does not undo the release. WI-0368 uses this to
+  rebuild the sdlc checkout.
+
 **Delivery**
 
 - After a successful push it starts `sdlc release deliver` (WI-0359) for that release when the repository configures later stages. A failed delivery does not undo or repeat the release or its push.
