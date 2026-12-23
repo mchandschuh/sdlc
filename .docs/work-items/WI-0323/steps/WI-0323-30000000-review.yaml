@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -109,4 +109,100 @@ task:
         ref: .docs/work-items/WI-0323/steps/WI-0323-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1, branch tip 4145861b. No high finding. The command, its closed schema, the help, the rows, SKILL.md and the two definitions meet WI-0323_REQ_001 to WI-0323_REQ_006. work-item trace exits 0 with every row backed by a marker and a passing execution; the full suite passes (1785 tests, 1784 passed, 1 skipped, 0 failed); typecheck, build and work-item validate pass; a run of the command on this branch exits 0, reports 14 test cases `fails` and leaves the checkout, its refs, its worktree list and /tmp unchanged. Three lesser observations are recorded as not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "buildProofCheck reads the work item, the context branch tip, the merge base and the records with Git commands only, makes a detached worktree under a mkdtemp directory of os.tmpdir() with hooks disabled, gives modified and deleted paths their merge-base content with git checkout --pathspec-from-file (literal pathspecs), removes added paths, and keeps recorded test paths and the work item's directory at the tip. Each recorded test of an executable case runs alone (vitest, -t with the anchored escaped full name of the selected declarations, a time limit that kills the process group); a missing path, an unmatched selector, a timeout, missing dependencies and a run in which no test ran are not-run with different reasons; a non-zero exit, a file that cannot load included, is fails. The worktree, its node_modules link and its directory are removed in a finally. TC-RESULTS, TC-RESTORE-SCOPE, TC-NOT-RUN, TC-NOT-RUN-DEPENDENCIES, TC-SKIPPED-TEST and TC-CLEANUP pass."
+        evidenceRefs:
+          - WI-0323-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "removedTests compares the full names of each changed non-added test file at the merge base and the tip as a multiset, and lowerCounts compares findTestDeclarations counts of the recorded path; both are tested with a removed test, a deleted file, an added test, an unchanged file, an equal count and a new path (TC-REMOVED-TESTS, TC-LOWER-COUNT). The human form is one line per case, one per removed test and per lower count, then the summary line; the --json response validates against a closed schema (every object additionalProperties false, result an enum of three) and the test shows that an extra property, a result outside the three and a missing summary are rejected. Exit 0 for a produced report with passes-without-change and not-run; exit 1 with empty stdout and one stderr line for a missing work item, a missing context branch and a worktree that cannot be made, each leaving snapshot, worktree list and temporary directory unchanged (TC-REPORT-JSON, TC-REPORT-HUMAN, TC-REFUSALS, TC-WORKTREE-FAILS)."
+        evidenceRefs:
+          - WI-0323-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "The help metadata, the golden help file, the work-item group row, the contribution file (rows, captured literals, parser entry), the SKILL.md table row and the two definition sentences exist and describe the implemented behavior; the existing proof sentences of both definitions are kept. git diff master...HEAD touches no hook, guard, state-script, configuration, trace or test-declarations path; the only existing test files changed are the two pinned command lists (one entry each). Nothing outside the request was added. The agent guard blocks no sdlc work-item proof-check call for a reviewer."
+        evidenceRefs:
+          - WI-0323-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "work-item trace exits 0: each of the 15 test cases has one implementation entry and one marker directly above its test, and every executable case has a passed execution. TC-SKIPPED-TEST, added during implementation, is justified (an it.skip selector exits 0 without running a test), in scope, covered and has a coverage entry. Every changed path is inside the implementation task's ownedPaths or under .docs/work-items/WI-0323/. The recorded fail-without-change proof lists twelve mutants that each fail a named test, and the four tests it did not mutate (REPORT-JSON, REPORT-HUMAN, REFUSALS, WORKTREE-FAILS) assert concrete values (exact lines, exact exit status, exact stderr, snapshot equality) that a missing or wrong behavior changes. TC-SCOPE-AND-GATES holds: typecheck, build, the full suite and work-item validate pass, and the smoke run of the command on this work item exits 0."
+        evidenceRefs:
+          - WI-0323-20000000#result/implementation
+        findingRefs: []
+    findings:
+      - id: WI-0323-30000000_FIND-001
+        severity: informational
+        status: not-applicable
+        message: "Lesser, not pursued. The temporary worktree is removed in a finally, so every thrown error and every normal return cleans up, but a SIGINT or SIGTERM during a run of recorded tests leaves the registered worktree and its directory under the system temporary directory until git worktree prune. It is a read-only diagnostic the user or an agent reruns; the stale entry is harmless and a handler would add behavior the request does not ask for."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/work-item-proof-check.ts
+        evidenceRefs: []
+      - id: WI-0323-30000000_FIND-002
+        severity: informational
+        status: not-applicable
+        message: "Lesser, not pursued. removeWorktree runs git worktree prune (without a path) when the removed worktree is still registered, which would also prune another worktree entry whose directory is missing. It runs only after a failed git worktree remove of the command's own worktree, so the case is a second failure on top of a failure, and the effect is the pruning Git itself does."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/work-item-proof-check.ts
+        evidenceRefs: []
+      - id: WI-0323-30000000_FIND-003
+        severity: informational
+        status: not-applicable
+        message: "Lesser, not pursued. The passing case of TC-NOT-RUN shares its 20 s time limit with the slow case, so a vitest start slower than 20 s would report it not-run; it took about 1 to 2 s, and in the full suite run on a loaded machine the whole test took 20.6 s because of the 20 s timeout of the slow case alone. The implementer records the limit; no failure was seen in the full suite, so a draft is not worth its cost."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/work-item-proof-check.test.ts
+        evidenceRefs: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0323-20000000#result/implementation
+        claim: "The diff of master...HEAD (tip 4145861b) was read in full: the command, the core module, the schema, the help and rows, SKILL.md, both definitions and both new test files; every changed path is inside ownedPaths or the work item's records."
+        tier: static
+        source: agent
+      - id: EVID-002
+        kind: validation
+        ref: .claude/.scratch/WI-0323/reviewer-test-results.json
+        claim: "yarn typecheck and yarn build passed and yarn test passed through STATE gate-run: 1785 tests, 1784 passed, 1 pending, 0 failed, including the fourteen tests of WI-0323 (outputs reviewer-gate-typecheck.txt, reviewer-gate-build.txt, reviewer-gate-test.txt)."
+        tier: integration
+        source: agent
+      - id: EVID-003
+        kind: validation
+        ref: .claude/.scratch/WI-0323/reviewer-validate-gaterun.json
+        claim: "node ./bin/cli.js work-item validate --work-item WI-0323 --json through STATE gate-run reports valid, 0 findings; work-item trace exits 0 (reviewer-trace.txt). work-item merge-check is not registered in this build, so it was not run."
+        tier: cli-audit
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .claude/.scratch/WI-0323/reviewer-proofcheck.txt
+        claim: "sdlc work-item proof-check --work-item WI-0323 exits 0 and reports 14 fails, 0 passes-without-change, 0 not-run; git status, the worktree list and the refs are identical before and after, and no sdlc-proof-check directory is left in /tmp."
+        tier: cli-audit
+        source: agent
+    limitations:
+      - "The reviewer did not mutate a copy of the source: the fail-without-change proof was checked by reading the twelve recorded mutants against the tests and by reasoning about the four unmutated tests, and by the smoke run, which reports only that each file cannot load or finds the old text without the branch's other changes."
+      - "The remaining per-test checks of a production change are limited to the repository's own vitest; another runner is not supported, and a test declared with placeholders (it.each) is reported not-run, as the implementer records."
+      - "A first gate-run of work-item validate with the Bash tool's inherited standard input did not finish within minutes and was stopped; a rerun with input from /dev/null passed, and the same command run directly passed. Whether gate-run waits for a gate slot or for the standard input of the command was not determined."
+      - "The review does not establish behavior on a repository whose tests need a build output such as dist/, which the temporary worktree does not have."
+    nonClaims:
+      - This decision does not mutate the implementation task lifecycle.
+      - This decision does not authorize deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0323-30000000_EXEC-REVIEW-001
+      status: succeeded

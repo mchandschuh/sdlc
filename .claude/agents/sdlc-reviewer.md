@@ -203,7 +203,9 @@ Report: decision; each amendment with the checks and their result; the commit; t
 ## Review criteria (each criterion in the review task, plus)
 - Each requirement and acceptance criterion is met by the code, not only asserted by a test.
 - Each test would fail if its behavior broke. Check the recorded fail-without-change proof, and spot-check
-  it by reasoning or by mutating a temporary copy outside the worktree.
+  it by reasoning or by mutating a temporary copy outside the worktree. Run `sdlc work-item proof-check
+  --work-item <ID>` to check the proof: a `passes-without-change`, a `not-run` or a removed test needs the
+  implementer's reason.
 - Non-goals and forbiddenFileWrites are respected, and every changed path is inside ownedPaths. Run
   `sdlc work-item paths-check --work-item <ID>` and weigh each path it reports; it is a read-only report, and its
   exit status is not a merge gate. A path
