@@ -90,7 +90,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -203,4 +203,212 @@ task:
       - "Create tests/agent-definitions/WI-0327.test.ts with one executable test for each of WI-0327-10000000_TC-GUARD-REFUSES, TC-GUARD-THROUGH-GATE-RUN, TC-GUARD-LAUNCHERS, TC-GUARD-ANY-DIRECTORY, TC-GUARD-CONFIGURED-RUNNERS, TC-SKILL, TC-TEXT-ONLY, TC-DEFINITIONS and TC-OTHER-ROLES, built from the helpers of tests/support/agent-definitions.ts as tests/agent-definitions/WI-0275.test.ts is; and tests/claude-entry-dispatch/WI-0327.test.ts with one executable test for each of TC-CONFIG-KEY and TC-GATE-RUN-NAMED-FILES, built from the helpers of tests/support/claude-entry-dispatch.ts as tests/claude-entry-dispatch/WI-0286.test.ts is. Precede each test with exactly one `// SDLC-TEST-CASE: <id>` line and put the id in its title. A helper only these tests use stays in their own file."
       - "Other work items own the same files: WI-0240, WI-0271 and WI-0217 change the guard; WI-0160, WI-0193, WI-0202 and WI-0270 change the implementer, reviewer or integrator definitions; WI-0258 changes `loadConfig`; many open work items own SKILL.md. If one has landed first and moved or reworded what this task changes, rebase the context branch onto the primary branch (never merge the primary branch into it), keep both behaviors, request the paths where the code then lives with `STATE scope-request`, and request the wording of each criterion and test case that names the old place with `STATE amend-request`; do not stop or flag the work item for it."
       - "Run every gate through `STATE gate-run` after the final edit, run the diff checks, and record a verification.tests entry for WI-0327-10000000_TC-SCOPE-AND-GATES (operational)."
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: The agent guard refuses, for the roles implementer, reviewer and integrator, a Bash call of the agent's
+        own that starts a configured test runner or gate command outside `STATE gate-run`, with the `STATE gate-run`
+        form in the reason. The runners come from the new team policy key `testRunners` (`[]` by default, `["vitest"]`
+        in the sdlc repository) and the configured `gates`. The three definitions and SKILL.md section 7 say so, and
+        the integrator rebuilds the main checkout through `STATE gate-run`.
+      changes:
+      - id: WI-0327-20000000_CHANGE-001
+        type: production-code
+        summary: '.claude/hooks/sdlc-agent-guard.mjs: new rule `checkTestRuns`, applied last in `checkBash` so every
+          other block keeps its reason, on the command line without its data heredoc bodies (WI-0102). Each simple
+          command is judged by the program it starts, after redirections, assignments, shell keywords and the prefixes
+          env, time, timeout, nice, nohup, command and exec; yarn and npx options and run or exec are left out; strings
+          of a shell, eval and npx -c and command substitutions are judged too. `gates` and `testRunners` are read
+          from the recorded effective configuration of the repository of the hook''s working directory over the shipped
+          defaults. A header paragraph describes the rule.'
+        objectiveRefs:
+        - WI-0327-20000000_OBJ-001
+        - WI-0327-20000000_OBJ-002
+        paths:
+        - .claude/hooks/sdlc-agent-guard.mjs
+      - id: WI-0327-20000000_CHANGE-002
+        type: schema
+        summary: The team policy key `testRunners`, an array of non-empty strings, is added to sdlc-config/v2 (top-level
+          properties, committed-file definition and description), to ORCHESTRATOR_KEYS, POLICY_KEYS and validateConfig
+          of .claude/scripts/sdlc-configuration.mjs, and to config/defaults.json as `[]`.
+        objectiveRefs:
+        - WI-0327-20000000_OBJ-002
+        paths:
+        - schemas/sdlc-config/v2/sdlc-config.schema.json
+        - .claude/scripts/sdlc-configuration.mjs
+        - config/defaults.json
+      - id: WI-0327-20000000_CHANGE-003
+        type: configuration
+        summary: .sdlc/config.json of the sdlc repository sets `testRunners` to `["vitest"]`.
+        objectiveRefs:
+        - WI-0327-20000000_OBJ-002
+        paths:
+        - .sdlc/config.json
+      - id: WI-0327-20000000_CHANGE-004
+        type: documentation
+        summary: The implementer, reviewer and integrator definitions add, next to the `STATE gate-run` rule, that
+          runs of named test files go through it too; the integrator runs the rebuild of the main checkout through
+          `STATE gate-run`. SKILL.md section 7 lists `testRunners` among the team policy keys and describes the key
+          and the rule.
+        objectiveRefs:
+        - WI-0327-20000000_OBJ-002
+        - WI-0327-20000000_OBJ-003
+        paths:
+        - .claude/agents/sdlc-implementer.md
+        - .claude/agents/sdlc-reviewer.md
+        - .claude/agents/sdlc-integrator.md
+        - SKILL.md
+      - id: WI-0327-20000000_CHANGE-005
+        type: test-code
+        summary: Thirteen marked tests in two new files; two of them cover test cases added during implementation
+          (TC-GUARD-SHELL-FORMS, TC-TEXT-FORMS), added to the strategy with their coverage and the minimum required
+          set.
+        objectiveRefs:
+        - WI-0327-20000000_OBJ-001
+        - WI-0327-20000000_OBJ-002
+        - WI-0327-20000000_OBJ-003
+        paths:
+        - tests/agent-definitions/WI-0327.test.ts
+        - tests/claude-entry-dispatch/WI-0327.test.ts
+        - .docs/work-items/WI-0327/steps/WI-0327-10000000-test-strategy.yaml
+      - id: WI-0327-20000000_CHANGE-006
+        type: test-code
+        summary: 'Three re-pins of the new default key `testRunners: []`, with no marker, test case or title change
+          (WI-0327_REQ_003 amends WI-0283_REQ_001 and WI-0294_REQ_002): the policy document of tests/configuration-layers.test.ts,
+          the two printed outputs of tests/support/cli-command-fixtures/config-show.json and the printed configuration
+          of WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG in tests/claude-entry-dispatch.test.ts.'
+        objectiveRefs:
+        - WI-0327-20000000_OBJ-002
+        - WI-0327-20000000_OBJ-003
+        paths:
+        - tests/configuration-layers.test.ts
+        - tests/support/cli-command-fixtures/config-show.json
+        - tests/claude-entry-dispatch.test.ts
+      testImplementations:
+      - testCaseRef: WI-0327-10000000#test-case/WI-0327-10000000_TC-GUARD-REFUSES
+        path: tests/agent-definitions/WI-0327.test.ts
+        selector: WI-0327-10000000_TC-GUARD-REFUSES refuses the implementer, reviewer and integrator a direct gate
+          or runner start with the gate-run form in the reason
+        traceMarker: 'SDLC-TEST-CASE: WI-0327-10000000_TC-GUARD-REFUSES'
+      - testCaseRef: WI-0327-10000000#test-case/WI-0327-10000000_TC-GUARD-THROUGH-GATE-RUN
+        path: tests/agent-definitions/WI-0327.test.ts
+        selector: WI-0327-10000000_TC-GUARD-THROUGH-GATE-RUN allows the same commands as the --command value of gate-run
+          and refuses a direct start beside a gate-run
+        traceMarker: 'SDLC-TEST-CASE: WI-0327-10000000_TC-GUARD-THROUGH-GATE-RUN'
+      - testCaseRef: WI-0327-10000000#test-case/WI-0327-10000000_TC-GUARD-LAUNCHERS
+        path: tests/agent-definitions/WI-0327.test.ts
+        selector: WI-0327-10000000_TC-GUARD-LAUNCHERS refuses every way of starting the runner the request lists,
+          for the full suite and named test files
+        traceMarker: 'SDLC-TEST-CASE: WI-0327-10000000_TC-GUARD-LAUNCHERS'
+      - testCaseRef: WI-0327-10000000#test-case/WI-0327-10000000_TC-GUARD-SHELL-FORMS
+        path: tests/agent-definitions/WI-0327.test.ts
+        selector: WI-0327-10000000_TC-GUARD-SHELL-FORMS refuses a runner started after a shell keyword, with launcher
+          options, or in a nested shell string or substitution
+        traceMarker: 'SDLC-TEST-CASE: WI-0327-10000000_TC-GUARD-SHELL-FORMS'
+      - testCaseRef: WI-0327-10000000#test-case/WI-0327-10000000_TC-GUARD-ANY-DIRECTORY
+        path: tests/agent-definitions/WI-0327.test.ts
+        selector: WI-0327-10000000_TC-GUARD-ANY-DIRECTORY refuses a run in a scratch tree or a temporary directory
+        traceMarker: 'SDLC-TEST-CASE: WI-0327-10000000_TC-GUARD-ANY-DIRECTORY'
+      - testCaseRef: WI-0327-10000000#test-case/WI-0327-10000000_TC-GUARD-CONFIGURED-RUNNERS
+        path: tests/agent-definitions/WI-0327.test.ts
+        selector: WI-0327-10000000_TC-GUARD-CONFIGURED-RUNNERS takes the runners and gates from the configuration
+          and has none built in
+        traceMarker: 'SDLC-TEST-CASE: WI-0327-10000000_TC-GUARD-CONFIGURED-RUNNERS'
+      - testCaseRef: WI-0327-10000000#test-case/WI-0327-10000000_TC-TEXT-ONLY
+        path: tests/agent-definitions/WI-0327.test.ts
+        selector: WI-0327-10000000_TC-TEXT-ONLY allows a command that only names a runner as text
+        traceMarker: 'SDLC-TEST-CASE: WI-0327-10000000_TC-TEXT-ONLY'
+      - testCaseRef: WI-0327-10000000#test-case/WI-0327-10000000_TC-TEXT-FORMS
+        path: tests/agent-definitions/WI-0327.test.ts
+        selector: WI-0327-10000000_TC-TEXT-FORMS allows comments, escaped substitutions, lookups and other commands
+          that only name a runner or a gate
+        traceMarker: 'SDLC-TEST-CASE: WI-0327-10000000_TC-TEXT-FORMS'
+      - testCaseRef: WI-0327-10000000#test-case/WI-0327-10000000_TC-OTHER-ROLES
+        path: tests/agent-definitions/WI-0327.test.ts
+        selector: WI-0327-10000000_TC-OTHER-ROLES refuses nothing for the other roles or for a call of another agent
+        traceMarker: 'SDLC-TEST-CASE: WI-0327-10000000_TC-OTHER-ROLES'
+      - testCaseRef: WI-0327-10000000#test-case/WI-0327-10000000_TC-SKILL
+        path: tests/agent-definitions/WI-0327.test.ts
+        selector: WI-0327-10000000_TC-SKILL lists testRunners as a team policy key and states the guard rule
+        traceMarker: 'SDLC-TEST-CASE: WI-0327-10000000_TC-SKILL'
+      - testCaseRef: WI-0327-10000000#test-case/WI-0327-10000000_TC-DEFINITIONS
+        path: tests/agent-definitions/WI-0327.test.ts
+        selector: WI-0327-10000000_TC-DEFINITIONS has the three definitions send named-file runs through gate-run
+          and the integrator rebuild through it
+        traceMarker: 'SDLC-TEST-CASE: WI-0327-10000000_TC-DEFINITIONS'
+      - testCaseRef: WI-0327-10000000#test-case/WI-0327-10000000_TC-CONFIG-KEY
+        path: tests/claude-entry-dispatch/WI-0327.test.ts
+        selector: WI-0327-10000000_TC-CONFIG-KEY is a team policy key, an array of non-empty strings, empty by default
+          and vitest in the sdlc repository
+        traceMarker: 'SDLC-TEST-CASE: WI-0327-10000000_TC-CONFIG-KEY'
+      - testCaseRef: WI-0327-10000000#test-case/WI-0327-10000000_TC-GATE-RUN-NAMED-FILES
+        path: tests/claude-entry-dispatch/WI-0327.test.ts
+        selector: WI-0327-10000000_TC-GATE-RUN-NAMED-FILES take the gateConcurrency turns, one after the other at
+          a limit of 1
+        traceMarker: 'SDLC-TEST-CASE: WI-0327-10000000_TC-GATE-RUN-NAMED-FILES'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0327-20000000_OBJ-001
+      - WI-0327-20000000_OBJ-002
+      - WI-0327-20000000_OBJ-003
+      tests:
+      - id: WI-0327-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0327-10000000#test-case/WI-0327-10000000_TC-GUARD-REFUSES
+        - WI-0327-10000000#test-case/WI-0327-10000000_TC-GUARD-THROUGH-GATE-RUN
+        - WI-0327-10000000#test-case/WI-0327-10000000_TC-GUARD-LAUNCHERS
+        - WI-0327-10000000#test-case/WI-0327-10000000_TC-GUARD-SHELL-FORMS
+        - WI-0327-10000000#test-case/WI-0327-10000000_TC-GUARD-ANY-DIRECTORY
+        - WI-0327-10000000#test-case/WI-0327-10000000_TC-GUARD-CONFIGURED-RUNNERS
+        - WI-0327-10000000#test-case/WI-0327-10000000_TC-TEXT-ONLY
+        - WI-0327-10000000#test-case/WI-0327-10000000_TC-TEXT-FORMS
+        - WI-0327-10000000#test-case/WI-0327-10000000_TC-OTHER-ROLES
+        - WI-0327-10000000#test-case/WI-0327-10000000_TC-SKILL
+        - WI-0327-10000000#test-case/WI-0327-10000000_TC-DEFINITIONS
+        - WI-0327-10000000#test-case/WI-0327-10000000_TC-CONFIG-KEY
+        - WI-0327-10000000#test-case/WI-0327-10000000_TC-GATE-RUN-NAMED-FILES
+        target: tests/agent-definitions/WI-0327.test.ts tests/claude-entry-dispatch/WI-0327.test.ts
+        command: yarn vitest run tests/agent-definitions/WI-0327.test.ts tests/claude-entry-dispatch/WI-0327.test.ts
+        status: passed
+        result: '`yarn vitest run tests/agent-definitions/WI-0327.test.ts tests/claude-entry-dispatch/WI-0327.test.ts`
+          through STATE gate-run: exit 0, 13 tests passed in 2 files. Fail-without-change proof (.claude/.scratch/WI-0327/implementer-fail-before.txt:
+          the two files run against the unchanged production code): 9 failed, 4 passed. Failed: TC-GUARD-REFUSES,
+          TC-GUARD-THROUGH-GATE-RUN, TC-GUARD-LAUNCHERS, TC-GUARD-SHELL-FORMS, TC-GUARD-ANY-DIRECTORY, TC-GUARD-CONFIGURED-RUNNERS,
+          TC-SKILL, TC-DEFINITIONS and TC-CONFIG-KEY. Pass either way by design: TC-TEXT-ONLY, TC-TEXT-FORMS and TC-OTHER-ROLES
+          (the old guard allows every one of these calls; they guard against an over-broad rule) and TC-GATE-RUN-NAMED-FILES
+          (gate-run is unchanged). The last one discriminates: with its recorded gateConcurrency changed to 2 it fails
+          with start, start, end, end (.claude/.scratch/WI-0327/implementer-mutant-limit2.txt).'
+      - id: WI-0327-20000000_EXEC-002
+        type: cli-audit
+        testCaseRefs:
+        - WI-0327-10000000#test-case/WI-0327-10000000_TC-SCOPE-AND-GATES
+        target: The WI-0327 context branch
+        command: git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item
+          validate --work-item WI-0327 --json
+        status: passed
+        result: 'After the final edit: the changed paths are the implementation task''s ownedPaths and .docs/work-items/WI-0327/
+          only; the three existing test files change only the expected values of the new default key (tests/configuration-layers.test.ts
+          1 line, tests/claude-entry-dispatch.test.ts 1 line, tests/support/cli-command-fixtures/config-show.json
+          2 lines), with no marker added, moved or removed and no test renamed. Through STATE gate-run: yarn typecheck
+          exit 0; yarn build exit 0; yarn test exit 0 (154 test files passed, 1937 tests passed, 1 skipped). work-item
+          validate --work-item WI-0327 exit 0, valid. sdlc hook precommit testCase ran as the pre-commit hook of the
+          commit with no finding. No file outside the ownedPaths was needed, so no scope or amendment request was
+          made.'
+    limitations:
+    - The guard tests decide hook input in the test process. Whether live agents follow the refusal, and how the host's
+      load changes, is observed only in live sessions; no test starts one.
+    - A runner started from inside a script file is not detected (request scope limit), and neither is one started
+      by a program that runs another command from its arguments and is not a listed prefix (for example xargs, find
+      -exec, flock, setsid, sudo, node on the runner's .mjs file, npm or pnpm).
+    - 'The guard is a best-effort split of the command line: a heredoc body that WI-0102 does not treat as data (for
+      example one written with tee) is analysed as commands, so a line in it that starts a runner is refused.'
+    - A gate command that splits into more than one simple command (one with `&&`, or with `2>&1`) contributes no
+      prefix, as WI-0327_REQ_003 states it.
+    - The rule reads the recorded effective configuration, so in the sdlc repository `testRunners` takes effect once
+      the merged .sdlc/config.json is read by the next dispatch classification; the configured gates take effect at
+      the merge.
+    - The usage text of `sdlc config show` (src/cli/commands/config/show.command.ts and its golden file), README.md
+      and the comments of scripts/launch.mjs list the team policy keys without `testRunners`; they already omitted
+      `worktreePreparation`, no criterion names them and they are outside the owned paths.

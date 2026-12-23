@@ -61,7 +61,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: awaiting-review
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -409,6 +409,23 @@ task:
           - FIX-GUARD-REPOSITORY
         limitations:
           - Covers the forms the request lists; a runner started from a script file of the agent is outside the work item.
+      - id: WI-0327-10000000_TC-GUARD-SHELL-FORMS
+        title: A runner started after a shell keyword, with launcher options, or in a nested shell string or substitution is refused
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: negative case covering WI-0327_REQ_002 and WI-0327_REQ_003. Shell keywords (`if`, `for ... do`, `!`, a brace group), `yarn` options and `run` or `exec`, `npx -c`, a program path, the prefixes `env`, `nice`, `nohup` and `command`, `timeout` options, substitutions in double quotes, `sh -c`, `eval`, a continued line and a heredoc fed to a shell would each let a test run past the limit if the guard read only the first word."
+        procedure:
+          executionMode: executable
+          target: "tests/agent-definitions/WI-0327.test.ts: the guard's `decide` for the implementer"
+          steps:
+            - In FIX-GUARD-REPOSITORY with the yarn and vitest configuration, decide for the implementer in its context worktree each command line of the test's list.
+        expectedOutcome: Every call is blocked.
+        passCriteria: Each decision returns a reason that contains the gate-run form; the test names the command of any decision that does not. It fails on master's guard.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-GUARD-REPOSITORY
+        limitations:
+          - Covers the listed forms, not every way a shell can start a program.
       - id: WI-0327-10000000_TC-GUARD-ANY-DIRECTORY
         title: Where the runner runs does not decide anything
         type: integration
@@ -499,6 +516,25 @@ task:
         limitations:
           - The two heredoc calls rely on the data-heredoc handling of WI-0102, on which this work item depends. Under WI-0102 a heredoc redirected into a target the guard cannot resolve (for example `$S/x.sh` with `S` not assigned on the command line) is still analysed, so a runner line in its body is refused; the case uses a literal target.
           - The allowed calls are allowed on master's guard too; the case guards against an implementation that refuses them.
+      - id: WI-0327-10000000_TC-TEXT-FORMS
+        title: Comments, escaped substitutions, lookups and other commands that only name a runner or gate are allowed
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: positive case covering WI-0327_REQ_004 and WI-0327_REQ_003. A guard that reads comments or escaped substitutions as commands, refuses a lookup such as `command -v`, `which` or `yarn why`, matches a gate by the first characters of a word, or takes a prefix from a gate of several simple commands fails it."
+        procedure:
+          executionMode: executable
+          target: "tests/agent-definitions/WI-0327.test.ts: the guard's `decide` for the implementer"
+          steps:
+            - In FIX-GUARD-REPOSITORY with the yarn and vitest configuration, decide for the implementer in its context worktree each command line of the test's list.
+            - In a second FIX-GUARD-REPOSITORY whose recorded gate is `cd web && make check`, decide `cd web` and `make check`.
+        expectedOutcome: Every call is allowed.
+        passCriteria: No decision returns a reason; the test names the command of any decision that returns one.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-GUARD-REPOSITORY
+        limitations:
+          - The calls are allowed on master's guard too; the case guards against an implementation that refuses them.
+          - A heredoc body written by a program that the guard does not treat as a data reader (for example `tee`) is analysed as commands, as WI-0102 leaves it.
       - id: WI-0327-10000000_TC-GATE-RUN-NAMED-FILES
         title: Named-file runs through gate-run take the gateConcurrency turns, one after the other at a limit of 1
         type: integration
@@ -645,7 +681,8 @@ task:
           - WI-0327-10000000_OBJ-001
         testCaseRefs:
           - WI-0327-10000000_TC-GUARD-LAUNCHERS
-        rationale: Each form the request lists is a separate decision.
+          - WI-0327-10000000_TC-GUARD-SHELL-FORMS
+        rationale: Each form the request lists is a separate decision, and so are the further shell forms found during implementation.
       - id: COV-004
         requirementRefs:
           - REQ-002-AC-002
@@ -697,7 +734,8 @@ task:
           - WI-0327-10000000_OBJ-002
         testCaseRefs:
           - WI-0327-10000000_TC-TEXT-ONLY
-        rationale: Each kind of text the request names is a separate decision.
+          - WI-0327-10000000_TC-TEXT-FORMS
+        rationale: Each kind of text the request names is a separate decision, and so are the further forms found during implementation.
       - id: COV-009
         requirementRefs:
           - REQ-005
@@ -746,11 +784,13 @@ task:
       - WI-0327-10000000_TC-GUARD-REFUSES
       - WI-0327-10000000_TC-GUARD-THROUGH-GATE-RUN
       - WI-0327-10000000_TC-GUARD-LAUNCHERS
+      - WI-0327-10000000_TC-GUARD-SHELL-FORMS
       - WI-0327-10000000_TC-GUARD-ANY-DIRECTORY
       - WI-0327-10000000_TC-GUARD-CONFIGURED-RUNNERS
       - WI-0327-10000000_TC-CONFIG-KEY
       - WI-0327-10000000_TC-SKILL
       - WI-0327-10000000_TC-TEXT-ONLY
+      - WI-0327-10000000_TC-TEXT-FORMS
       - WI-0327-10000000_TC-GATE-RUN-NAMED-FILES
       - WI-0327-10000000_TC-DEFINITIONS
       - WI-0327-10000000_TC-OTHER-ROLES

@@ -45,6 +45,13 @@
 // state. Every role, the roles that otherwise change nothing included, may ask, resolve and withdraw a question; only the
 // dispatcher runs `answer`, and only to record an answer the user gave. `question list` and `question show` change nothing.
 //
+// Test runs (WI-0327): the implementer, reviewer and integrator start a test runner (`testRunners` of the orchestrator
+// configuration) or a configured gate command (`gates`) only through `gate-run` of the state script, so that the
+// `gateConcurrency` limit covers every test run. Every simple command is judged by the program it starts, after
+// assignments, shell keywords and prefixes such as `timeout`, also in `sh -c` and `eval` strings and in command
+// substitutions; an argument word, such as the `--command` value of `gate-run` or a commit message, starts nothing. A
+// runner started from inside a script file is not detected.
+//
 // The body of a heredoc that is data is not analysed: one that `cat` reads, that `python3` or `node` reads as its
 // program (`python3 - <<'EOF'`), or that `git commit` reads as its message with no editor (`git commit -F - <<'EOF'`,
 // or `cat` inside `git commit -m "$(...)"`), each named as the first word of its command and piped only into such
@@ -71,7 +78,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
-import { resolveConfiguration, sdlcHome as configuredSdlcHome } from '../scripts/sdlc-configuration.mjs';
+import { loadDefaults, mergeConfigurations, resolveConfiguration, sdlcHome as configuredSdlcHome } from '../scripts/sdlc-configuration.mjs';
 
 export const SCRATCH = join('.claude', '.scratch');
 export const ROLES = ['read-only', 'dispatcher', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'rebaser', 'steward', 'stability-improver', 'request-acceptor'];
@@ -1624,6 +1631,182 @@ function isReadOnlyViolation(call) {
   return false;
 }
 
+/** The roles whose own test runs go through `gate-run` (WI-0327). */
+const GATE_RUN_ROLES = new Set(['implementer', 'reviewer', 'integrator']);
+
+/** The programs that start the command named after their own options, each with the options that take the next word. */
+const COMMAND_PREFIXES = new Map([
+  ['env', ['-u', '--unset', '-C', '--chdir']],
+  ['time', ['-o', '--output', '-f', '--format']],
+  ['timeout', ['-s', '--signal', '-k', '--kill-after']],
+  ['nice', ['-n', '--adjustment']],
+  ['nohup', []],
+  ['command', []],
+  ['exec', ['-a']],
+]);
+
+/** The options of `yarn` and `npx` that take the next word, so that it is not read as what they run. */
+const LAUNCHER_VALUE_OPTIONS = new Map([
+  ['yarn', ['--cwd', '--cache-folder', '--modules-folder', '--mutex', '--network-timeout', '--registry', '--use-yarnrc']],
+  ['npx', ['-c', '--call', '-p', '--package', '-w', '--workspace', '--prefix', '--cache', '--registry']],
+]);
+
+/**
+ * The words of a simple command from the program it starts: its redirections, leading assignments, shell keywords and
+ * COMMAND_PREFIXES with their options left out. Empty when it starts no program (`command -v` only looks a name up).
+ */
+function programWords(command) {
+  const words = [];
+  for (let index = 0; index < command.length; index += 1) {
+    const skipped = redirectionTargets(command, index, command.quotedRedirections);
+    if (skipped !== undefined) {
+      index += skipped;
+      continue;
+    }
+    // A backslash at the end of a line leaves its newline in the word it touches, or as a word of its own.
+    const word = command[index].replace(/^\n+|\n+$/gu, '');
+    if (word !== '') words.push(word);
+  }
+  let index = 0;
+  while (index < words.length) {
+    if (ASSIGNMENT.test(words[index]) || LEADING_RESERVED_WORDS.has(words[index])) {
+      index += 1;
+      continue;
+    }
+    const prefix = basename(words[index]);
+    const valued = COMMAND_PREFIXES.get(prefix);
+    if (valued === undefined) break;
+    for (index += 1; index < words.length && words[index].startsWith('-'); index += 1) {
+      if (prefix === 'command' && /^-p?[vV]/u.test(words[index])) return [];
+      if (valued.includes(words[index])) index += 1;
+    }
+    // `timeout` takes its duration before the command.
+    if (prefix === 'timeout') index += 1;
+  }
+  return words.slice(index);
+}
+
+/** What `yarn` or `npx` (`launcher`) runs: its arguments from the first word after its options and `run` or `exec`. */
+function launched(launcher, args) {
+  let index = 0;
+  let verb = false;
+  for (; index < args.length; index += 1) {
+    if (LAUNCHER_VALUE_OPTIONS.get(launcher).includes(args[index])) index += 1;
+    else if (!verb && (args[index] === 'run' || args[index] === 'exec')) verb = true;
+    else if (!args[index].startsWith('-')) break;
+  }
+  return args.slice(index);
+}
+
+/** The words of a started program as `yarn` and `npx` mean them, without their options and `run` or `exec`. */
+function withoutLauncherOptions(words) {
+  const launcher = basename(words[0]);
+  return LAUNCHER_VALUE_OPTIONS.has(launcher) ? [words[0], ...launched(launcher, words.slice(1))] : words;
+}
+
+/** Whether `words` begin with the words of `gate`; a program the gate names bare also matches when started by a path. */
+function beginsWith(words, gate) {
+  return words.length >= gate.length
+    && gate.every((word, index) => words[index] === word || (index === 0 && !word.includes('/') && basename(words[0]) === word));
+}
+
+/**
+ * The test of one started program against the `gates` and `testRunners` in force for the repository of `cwd`: the
+ * configuration `config` of the state script prints (the recorded effective configuration over the shipped defaults).
+ * Undefined outside a repository and when neither key names anything.
+ */
+function testRunMatcher(cwd) {
+  const common = commonDirectory(cwd);
+  if (common === undefined) return undefined;
+  let recorded;
+  try {
+    recorded = JSON.parse(readFileSync(join(common, 'sdlc-orchestrator', 'config.json'), 'utf8'));
+  } catch {
+    recorded = undefined;
+  }
+  const config = mergeConfigurations(loadDefaults(SDLC_ROOT), recorded);
+  const strings = (value) => (Array.isArray(value) ? value.filter((entry) => typeof entry === 'string') : []);
+  const runners = new Set(strings(config.testRunners));
+  // A gate that splits into more than one simple command contributes no prefix.
+  const gates = strings(config.gates).map(simpleCommands).filter((commands) => commands.length === 1)
+    .map(([command]) => programWords(command)).filter((words) => words.length > 0);
+  if (runners.size === 0 && gates.length === 0) return undefined;
+  return (words) => {
+    const [program, ...args] = words;
+    const launcher = basename(program);
+    if (runners.has(launcher)) return true;
+    // A package run by name may carry a version, as in `npx vitest@2`.
+    if (LAUNCHER_VALUE_OPTIONS.has(launcher) && runners.has(basename(launched(launcher, args)[0] ?? '').replace(/(?<=.)@.*$/u, ''))) return true;
+    return gates.some((gate) => beginsWith(words, gate) || beginsWith(withoutLauncherOptions(words), withoutLauncherOptions(gate)));
+  };
+}
+
+/**
+ * The inner command lines of the outermost command substitutions of a command line, in double quotes or not: the split
+ * into simple commands keeps one in double quotes inside a word. With a heredoc, whose body has quotes the shell does
+ * not pair, every unescaped substitution of the line.
+ */
+function substitutedCommands(command) {
+  const found = [];
+  const heredoc = command.includes('<<');
+  let quoted = false;
+  for (let index = 0; index < command.length; index += 1) {
+    const character = command[index];
+    if (character === '\\') {
+      index += 1;
+    } else if (character === '`' || (character === '$' && command[index + 1] === '(')) {
+      const start = character === '`' ? index : index + 1;
+      const end = substitutionEnd(command, start);
+      found.push(command.slice(start + 1, end));
+      index = end;
+    } else if (heredoc) {
+      continue;
+    } else if (character === '"') {
+      quoted = !quoted;
+    } else if (!quoted && character === '\'') {
+      const end = command.indexOf('\'', index + 1);
+      if (end >= 0) index = end;
+    } else if (!quoted && character === '#' && (index === 0 || /[\s;&|()<>]/u.test(command[index - 1]))) {
+      const end = command.indexOf('\n', index);
+      index = end < 0 ? command.length : end;
+    }
+  }
+  return found;
+}
+
+/**
+ * Whether a command line starts a program that `matches`: in one of its simple commands, in the string a shell, `eval`
+ * or `npx -c` runs, or in a command substitution. A comment is read as one, except in a line with a heredoc, where
+ * both splits of `commandSplits` are analysed.
+ */
+function startsTestRun(command, matches, depth = 0) {
+  const commands = command.includes('<<') ? commandSplits(command).flat() : scan(command, true, false, true);
+  for (const words of commands.map(programWords)) {
+    if (words.length === 0) continue;
+    if (matches(words)) return true;
+    if (depth >= 3) continue;
+    const [program, ...args] = words;
+    const name = basename(program);
+    let script;
+    if (SHELLS.has(name) || name === 'npx') {
+      const flag = args.findIndex((word) => (name === 'npx' ? word === '-c' || word === '--call' : /^-[a-z]*c$/u.test(word)));
+      script = flag < 0 ? undefined : args[flag + 1];
+    } else if (name === 'eval') {
+      script = args.join(' ');
+    }
+    if (script !== undefined && startsTestRun(script, matches, depth + 1)) return true;
+  }
+  return depth < 3 && substitutedCommands(command).some((inner) => startsTestRun(inner, matches, depth + 1));
+}
+
+/** Why a command line of one of the GATE_RUN_ROLES starts a test run outside `gate-run`, or undefined (WI-0327). */
+function checkTestRuns(role, command, cwd) {
+  if (!GATE_RUN_ROLES.has(role)) return undefined;
+  const matches = testRunMatcher(cwd);
+  if (matches === undefined || !startsTestRun(command, matches)) return undefined;
+  return `a test runner or gate command is never started directly: every test run goes through STATE gate-run, which keeps the test runs at once within gateConcurrency. Run it as STATE gate-run --work-item <ID> --agent <role> --command "<command>", with your agent name sdlc-${role} as <role>`;
+}
+
 function checkBash(role, command, cwd) {
   const { command: analysed, writes } = withoutDataHeredocs(command, cwd);
   const calls = toolCalls(analysed, cwd);
@@ -1736,7 +1919,8 @@ function checkBash(role, command, cwd) {
     const reason = checkWrite(role, 'Write', write.path, write.directory);
     if (reason) return reason;
   }
-  return undefined;
+  // Checked last, so every block of the rules above keeps its own reason.
+  return checkTestRuns(role, analysed, cwd);
 }
 
 function checkWrite(role, tool, filePath, cwd) {

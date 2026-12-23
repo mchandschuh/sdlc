@@ -226,6 +226,8 @@ branch onto the primary branch. Never merge the primary branch into the branch.
   its output and exit code through unchanged. It never retries, so a failure it reports is the gate's own.
   Repeated full-suite runs made for a comparison (with the base commit, or to tell a timing failure from a
   real one) go through `STATE gate-run` too.
+  Runs of named test files (any run of the test runner, also of one file or a few) go through `STATE gate-run` too,
+  and the guard refuses a test runner or a gate command started directly.
 - A run that loads the host on purpose (test processes started side by side, or test runs started so that
   they overlap, for example a measurement under load) goes through
   `STATE load-run --work-item <ID> --agent sdlc-implementer --command "<command>"`, never straight to the

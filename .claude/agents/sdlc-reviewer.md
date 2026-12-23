@@ -165,6 +165,8 @@ Report: decision; each amendment with the checks and their result; the commit; t
    execute across the repository's worktrees, then passes the command's output and exit code through
    unchanged and never retries. Repeated full-suite runs made for a comparison (for example to tell a
    timing failure from a real one) go through `STATE gate-run` too.
+   Runs of named test files (any run of the test runner, also of one file or a few) go through `STATE gate-run`
+   too, and the guard refuses a test runner or a gate command started directly.
    A run that loads the host on purpose (test processes started side by side, or test runs started so that
    they overlap, for example a measurement under load) goes through
    `STATE load-run --work-item <ID> --agent sdlc-reviewer --command "<command>"`, never straight to the
