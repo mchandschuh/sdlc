@@ -122,8 +122,8 @@ Internal (`hook`, which the Git hooks call) and Other, which holds every command
 table in `src/cli/help.ts`; the help of a command group and of a command is unchanged.
 
 A mistyped command or subcommand gets a suggestion when exactly one known command at that level is within edit distance 2:
-`sdlc bnd` prints `Did you mean "bind"?` on standard error, after the lines it printed without it, with the same exit status; the
-suggested command is never run, and an unknown option gets no suggestion.
+typing `bnd` for `bind` prints `Did you mean "bind"?` on standard error, after the lines printed without it, with the same exit
+status; the suggested command is never run, and an unknown option gets no suggestion.
 
 `sdlc completion bash` and `sdlc completion zsh` print a completion script on standard output (they write no file) for the
 top-level commands, the subcommands of each command group and the documented options of each command, generated from the same
