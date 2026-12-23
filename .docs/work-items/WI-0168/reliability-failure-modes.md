@@ -6,10 +6,17 @@ remedies are asked for by work items; the failure modes and the work items are l
 
 ## How to read this report
 
-**Status commit.** Every work-item status below was read at master commit `31e56b70fd94f43b2a2ce3927e825eab3a231055`
-(the commit that started WI-0168), with `git show 31e56b70fd94f43b2a2ce3927e825eab3a231055:.docs/work-items/<id>/work-item.json`
+**Status commit.** Every work-item status below was read at master commit `623c8b643984fe7b91a1b71fd0c778e097a9c96a`
+(the commit that started WI-0168), with `git show 623c8b643984fe7b91a1b71fd0c778e097a9c96a:.docs/work-items/<id>/work-item.json`
 for a qualified work item and `sdlc work-item list --json` on master for the rest. A work item that has only a
-`work-item-request.md` there is `written` and counts as not complete.
+`work-item-request.md` there is `written` and counts as not complete. The report was first written when this commit
+had the id `31e56b70fd94f43b2a2ce3927e825eab3a231055`; master's history was rewritten on 2026-12-23 to replace
+home-directory paths, and the statuses read at both ids are the same.
+
+**What has changed since.** The report describes the repository at the status commit, and its present-tense statements
+are about that commit. On 2026-12-23 (master `5e546478e`), 35 of the 40 existing work items that the table below names
+as addressing a failure mode were complete, and so were the work items filed as D2, D3 and D7, so a statement that
+something is missing or unchecked may no longer hold.
 
 **The four goals** of the request, used as the goal codes below:
 
@@ -88,8 +95,8 @@ Each of the four goals is threatened by at least one failure mode.
 
 ### Remedy kinds to the work items that ask for them
 
-Each row names work items that ask for the remedy in their request (read on master for existing items, in the queued
-request draft for filed ones). A remedy that only this report mentions is not counted.
+Each row names work items that ask for the remedy in their request (read on master, for existing and filed items
+alike). A remedy that only this report mentions is not counted.
 
 | Kind | What it enforces | Asked for by |
 | --- | --- | --- |
@@ -100,26 +107,26 @@ request draft for filed ones). A remedy that only this report mentions is not co
 
 ## Filed requests
 
-No sdlc agent runs `sdlc work-item new` (WI-0232; the agent guard refuses it). The requests are queued as request
-drafts in `.claude/.scratch/sdlc-work-item-new/requires-approval/` of the main checkout, as WI-0154 did. When the user
-approves a draft, the request filer files it as a request-only work item whose filing commit has the subject
-`WI-####: request: <title>`, adds only its `work-item-request.md`, and carries the line `Request-Draft: <key>`
-(`git log master --grep 'Request-Draft: <key>'` finds it). The identifier column is filled in when that has happened.
+No sdlc agent runs `sdlc work-item new` (WI-0232; the agent guard refuses it). The requests were queued as request
+drafts in `.claude/.scratch/sdlc-work-item-new/requires-approval/` of the main checkout, as WI-0154 did, and the request
+filer, which files approved drafts, filed all eight on master: D1, D2, D3, D7 and D8 on 2026-12-04, and D4, D6 and D9 on
+2026-12-19. Each is one commit with the subject `WI-####: request: <title>` that adds only the request and carries the
+line `Request-Draft: <key>` (`git log master --grep 'Request-Draft: <key>'` finds it).
 
 | Ref | Draft key | Title | Kind | Failure modes | Work item |
 | --- | --- | --- | --- | --- | --- |
-| D1 | `WI-0168-implementer-test-proof-check` | Add sdlc work-item proof-check: report the marked tests that pass without the work item's production change | quality check | FM-01 | identifier recorded after filing |
-| D2 | `WI-0168-implementer-evidence-check` | Add sdlc work-item evidence-check: report whether the recorded evidence of a work item is complete and current at the branch tip | completeness check | FM-02 | identifier recorded after filing |
-| D3 | `WI-0168-implementer-paths-check` | Add sdlc work-item paths-check: report the paths a context branch changes outside its tasks' ownedPaths or inside a non-goal's forbiddenFileWrites | process check | FM-03 | identifier recorded after filing |
-| D4 | `WI-0168-implementer-progress-report` | Report the agent runs, rounds and waits of a work item that produced no progress, and the state of the main checkout that holds integrations | process check | FM-05, FM-08 | identifier recorded after filing |
-| D6 | `WI-0168-implementer-operator-decision-policy` | Define which decisions agents take themselves with a recorded default and which they ask the user | decision policy | FM-06 | identifier recorded after filing |
-| D7 | `WI-0168-implementer-guard-conformance` | Check the agent guard's command splitter against a real shell parse and the recorded blocked calls | quality check | FM-04 | identifier recorded after filing |
-| D8 | `WI-0168-implementer-plan-currency` | Add sdlc work-item plan-currency: report what landed on the primary branch since a plan that the plan or its tests depend on | process check | FM-07 | identifier recorded after filing |
-| D9 | `WI-0168-implementer-wire-reliability-checks` | Wire the reliability check commands into Git hooks and review gates once agents have used them | hook wiring | FM-01 to FM-05, FM-07 | identifier recorded after filing |
+| D1 | `WI-0168-implementer-test-proof-check` | Add sdlc work-item proof-check: report the marked tests that pass without the work item's production change | quality check | FM-01 | WI-0323 |
+| D2 | `WI-0168-implementer-evidence-check` | Add sdlc work-item evidence-check: report whether the recorded evidence of a work item is complete and current at the branch tip | completeness check | FM-02 | WI-0319 |
+| D3 | `WI-0168-implementer-paths-check` | Add sdlc work-item paths-check: report the paths a context branch changes outside its tasks' ownedPaths or inside a non-goal's forbiddenFileWrites | process check | FM-03 | WI-0321 |
+| D4 | `WI-0168-implementer-progress-report` | Report the agent runs, rounds and waits of a work item that produced no progress, and the state of the main checkout that holds integrations | process check | FM-05, FM-08 | WI-0349 |
+| D6 | `WI-0168-implementer-operator-decision-policy` | Define which decisions agents take themselves with a recorded default and which they ask the user | decision policy | FM-06 | WI-0348 |
+| D7 | `WI-0168-implementer-guard-conformance` | Check the agent guard's command splitter against a real shell parse and the recorded blocked calls | quality check | FM-04 | WI-0320 |
+| D8 | `WI-0168-implementer-plan-currency` | Add sdlc work-item plan-currency: report what landed on the primary branch since a plan that the plan or its tests depend on | process check | FM-07 | WI-0322 |
+| D9 | `WI-0168-implementer-wire-reliability-checks` | Wire the reliability check commands into Git hooks and review gates once agents have used them | hook wiring | FM-01 to FM-05, FM-07 | WI-0350 |
 
 The numbering skips D5, which was dropped: acting on the report of D4 belongs to D9, after the report has been used.
 
-Each queued request is written to stand alone, because this report is on the context branch of WI-0168 until it is
+Each request is written to stand alone, because this report is on the context branch of WI-0168 until it is
 merged: its "Observed need" names its failure modes by identifier and title, cites this report by path
 (`.docs/work-items/WI-0168/reliability-failure-modes.md`), and gives the evidence itself.
 
@@ -133,7 +140,8 @@ merged: its "Observed need" names its failure modes by identifier and title, cit
 - **Sources.** [P1] "no or incomplete verification" and "incorrect verification"; [P2] on a system satisfying the letter of
   its objective instead of the intent; [P11] on tests that do not judge a change by what the task asked. In this repository:
   `.docs/process-reviews/2026-11-29.md`, issue "Tests were deleted to make the suite pass" (commit
-  42944f4 removed four dispatch tests; the suite was green) and the issue "Required strategy findings: a test case that
+  47d91deed, which the review cites by its id before the history rewrite, 42944f4, removed four dispatch tests; the
+  suite was green) and the issue "Required strategy findings: a test case that
   a wrong implementation passes" (4 of 6 required findings, for example WI-0141 SR-1: a definition that keeps the old
   form beside the new one passes; its later occurrence counts 8 of 11 over two windows).
 - **In this repository.** `sdlc work-item trace` exits 0 for a test whose marker is not directly above it
@@ -221,8 +229,8 @@ merged: its "Observed need" names its failure modes by identifier and title, cit
   "A started work item with no branch commit is never dispatched again once its claim is gone" (no work item had
   stranded when it was written; the hazard is that the classification reports such an item `in-progress` and never
   starts it).
-- **In this repository.** The dispatcher rule "an agent that stops on a failed precondition twice for the same work item
-  and stage is not started a third time" (`.claude/agents/sdlc-claude-entry.md`, dispatch cycle rule 4) covers one
+- **In this repository.** The dispatcher rule "If an agent stops on a failed precondition twice for the same work item
+  and stage, do not start it a third time" (`.claude/agents/sdlc-claude-entry.md`, dispatch cycle rule 4) covers one
   cause, a failed precondition, and a work item. The classification detects stale claims and stale locks
   (`stale-claim`, `stale-lock` in `.claude/scripts/sdlc-dispatch-preview.mjs`). Nothing counts runs of one role and stage
   that ended without a commit or record change, or a work item's time in one stage.
@@ -319,8 +327,8 @@ merged: its "Observed need" names its failure modes by identifier and title, cit
   repository's direction consumes the same agent time as work that does.
 - **Sources.** [P1] "disobey task specification" at the level of the request; WI-0154's request and design
   (`.docs/work-item-request-acceptance/README.md`: "Nothing asks whether the repository *should* do what the request
-  asks"). In this repository: `.docs/work-item-request-acceptance/stage.md` ("today's path from filing to planning":
-  dispatch gives every request-only work item the stage `plan`); WI-0154's request ("Some requests will be outside the
+  asks"). In this repository: `.docs/work-item-request-acceptance/stage.md`, "What happens today" (dispatch gives a
+  request-only work item the stage `plan`, or `blocked` while a declared dependency has no `work-item.json`); WI-0154's request ("Some requests will be outside the
   scope/bounds of the repository and should resolve by the work-item-request being rejected") and WI-0272's request
   ("Today, nothing in sdlc lets a repository owner declare such areas. No agent or gate escalates a matching work
   item to the user"); requests now arrive from other repositories and agents (`authoredBy`, `fromRepository` of WI-0150).
@@ -373,13 +381,11 @@ see where filed requests meet them.
   work once implemented.
 - Published sources are cited by title and author or publisher and were not fetched; whether they support the statement
   made of them is not proven here.
-- An agent may not edit a request draft after it is written, and five statements in the queued drafts are less precise
-  than the evidence: D6 says the issue "Questions held the dispatcher" recurs "in every review" of
-  `.docs/process-reviews/2026-11-29.md` and `2026-11-30.md` (it recurs in most of them); D7 says those files count "10 to
-  40" distinct blocked calls per window (the counts are 3 to 40); D8 places WI-0242's required finding in "review round
-  2" (it was a re-review that found FIND-006 after the plan); D6 says every failed precondition is flagged `needs-user`
-  (rule 4 flags after the second stop on the same precondition); D7 lists WI-0253 among splitter defects (it is a false
-  positive of one rule). None changes a requirement of a draft; the user may correct
-  the wording before approving.
+- Some statements in the filed requests are less precise than the evidence. WI-0320 (D7) says the process reviews of
+  2026-11-29 and 2026-11-30 count "10 to 40" distinct blocked calls per window (the counts are 3 to 40) and lists
+  WI-0253 among splitter defects (it is a false positive of one rule). WI-0322 (D8) places WI-0242's required finding in
+  "review round 2" (a re-review after round 2 found it). WI-0319 (D2) names three finding statuses of the review schema
+  and omits `not-applicable`. WI-0323 (D1) cites commit 42944f4, which master no longer contains; the same change there
+  is 47d91deed. None of these changes a required behavior. Not every statement of the filed requests was checked.
 - Whether the catalog is exhaustive, whether a work item addresses a failure mode in full, and whether two requests ask
   for the same behavior, are judgments for the reviewer.
