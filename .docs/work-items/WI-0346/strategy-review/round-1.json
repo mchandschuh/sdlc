@@ -1,0 +1,101 @@
+{
+  "workItemId": "WI-0346",
+  "round": 1,
+  "commit": "d02117af2328ef09fb20f7e99f5f6685509a21cc",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 4,
+      "subject": "WI-0346_REQ_005_AC_002",
+      "problem": "The plan misses the second script that rebases `integrate` branches. .claude/scripts/sdlc-branch-refresher.mjs, which the dispatcher starts as a Monitor (sdlc-claude-entry.md, Start step 5), runs `git rebase <primary tip>` in the shared context worktree of every `integrate` item that is behind the primary branch, whenever its pass reaches the item while the merge train does not hold the integrator lock. The rebased tip is not a tip `agent-run` imported, so under condition 1 the train refuses the item; the step text only says the train's own rebase keeps a tip imported. With `isolation` `required` no agent stage runs for an `integrate` item and no integrator is started, so the item never becomes imported again. The refresher is in no requirement and not in ownedPaths, AC_004_004 does not mention it, and TC-TRAIN-MERGES runs the train without it, so every case passes while reviewed work cannot be merged.",
+      "fix": "State in WI-0346_REQ_005 (and its AC_002) that with `isolation` `required` the branch refresher leaves every `integrate` work item alone (no rebase, gate run or record), so that only the train rebases them; declare the `amends` on WI-0275_REQ_001 (complete); add .claude/scripts/sdlc-branch-refresher.mjs to the implementation task's ownedPaths, scope, steps and SKILL.md text; in TC-TRAIN-MERGES, move the primary branch after the `agent-run` runs and run one `sdlc-branch-refresher.mjs --once` pass before the train pass, asserting that the branch tip is unchanged by it and that the item is merged."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 4,
+      "subject": "WI-0346_REQ_004_AC_002",
+      "problem": "The item-state changes named for import do not match what the agents of these four stages record. No implementer or reviewer records a handoff (the integrator, the rebaser and the branch refresher do). What they do record is not required to be imported: the implementer runs `STATE rereview` and `STATE clear --key handoff` (sdlc-implementer.md, Rework); the reviewer runs `STATE escalate --point review` and `STATE clear --key rereview` (sdlc-reviewer.md). An implementation that imports only the four listed kinds passes every case and (a) drops an escalation, so the hold the user's guidelines require is lost, and (b) drops the clears, so the item stays `rework` (classifyBranch returns `rework` while `state.handoff` is set) or stays in re-review. Also, a rework prompt carries `Record: <absolute path of the handoff brief under the shared Git directory>`, which does not exist in a private clone.",
+      "fix": "In AC_004_002 list the imported changes per stage: author stages (`implement`, `rework`, `resume`): flag, scope request, amendment request, `rereview`, clear of `handoff`; `review`: flag, `escalate` (open escalation), clear of `rereview` (with the `clearedReReview` it leaves). Keep `escalation-decide` and clearing `needs-user` or `hold` excluded, and say so in AC_004_003 instead of 'a cleared flag'. Require that a handoff brief named in the prompt is readable in the workspace at the path the prompt gives. In TC-AGENT-RUN replace the recorded handoff by a handoff set before the `rework` run that the stand-in agent reads and clears, and add a `review` run whose stand-in agent runs `STATE escalate`, asserting the open escalation and the cleared handoff in the shared state."
+    },
+    {
+      "id": "SR-3",
+      "severity": "required",
+      "checklistItem": 4,
+      "subject": "WI-0346_REQ_005_AC_001",
+      "problem": "AC_005_001 refuses an author run when 'the commits of' the run change a task record of type review or set work-item.json to `complete`. A rework run rebases the context branch (sdlc-implementer.md: a handoff brief or a needed primary change), and after a review that rebase replays the reviewer's commit, which changes the review task record and, for an accepted review, sets `complete`. Read by commits, as written, such a normal rework is refused with exit 3 every time; no case runs a rework that rebases.",
+      "fix": "Define the check by content, not by commits: an author run is refused when a review task record of the work item, or the `status` of work-item.json set to `complete`, differs between the tip the workspace was created from and the tip the agent left (a replayed commit that leaves them equal is allowed). In TC-AUTHOR-CANNOT-APPROVE add one positive run: stage `rework` on a branch that holds a review commit, with a stand-in agent that rebases onto a moved primary branch and commits; it exits 0 and is imported."
+    },
+    {
+      "id": "SR-4",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0346_REQ_004_AC_001",
+      "problem": "Nothing asserts that the sandboxes in which gates and agents actually run are restricted. `sandbox-check` proves denials for its own probe sandboxes; TC-GATES-IN-SANDBOX asserts only that commands reach the stand-in runtime and that the checkout is clean; TC-AGENT-RUN asserts no limit, mount, user, environment or network of the agent sandbox; TC-LIMITS-AND-TIME drives only `gate-run`; TC-REAL-AGENT-RUN checks refs and the guard. An `agent-run` that starts its sandbox without the four limits, or `gate-run` and `agent-run` that start sandboxes with network or host mounts while the probe's sandbox is locked down, pass every case, against 'Agents and tests run in disposable workspaces with limited processor, memory, processes and time ... and cannot change shared refs, controller files, policy, credentials or other workspaces'.",
+      "fix": "State in AC_003_001 and AC_004_001 that the gate sandbox and the agent sandbox are started with the same restrictions as the probe sandbox of the same kind that `sandbox-check` proves (limits, user id, mounts, environment allow-list, network). In TC-GATES-IN-SANDBOX and TC-AGENT-RUN assert on the requests the stand-in runtime recorded: the four configured limits, a user id other than the controller's, no mount of the user's home, the shared repository or a host socket, a canary variable of the controller's environment absent, no network for the gate sandbox and only the endpoint for the agent sandbox. In TC-AGENT-RUN-REFUSALS add a run whose stand-in agent outlives a `timeoutSeconds` of one second: it fails naming the time limit, imports nothing and leaves no workspace."
+    },
+    {
+      "id": "SR-5",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0346_REQ_003_AC_001",
+      "problem": "The plan does not say how the controller's test sandbox gets the dependencies a gate needs. Today `primary-gates` symlinks the host `node_modules` into its temporary checkout (prepareCheckout in sdlc-orchestrator-state.mjs), which a sandbox cannot follow without a host mount; REQ_003 makes `prepare-worktree` refuse outside a sandbox, so no shared worktree is prepared; the test sandbox has no network; and no requirement runs `worktreePreparation` in the gate workspace. Spike point (d) records a finding, but no criterion requires the result and its failure is not a reason to stop. All marked gates are dependency-free shell commands and neither recorded real-backend case runs a gate, so every case passes while no `yarn test` can run under isolation, against 'The controller ... runs the required tests itself before it merges'.",
+      "fix": "Add to AC_003_001: before the first gate, the gate workspace has the dependencies its gates need, obtained by the way spike point (d) decides, with no command line of the repository and no package script run outside a sandbox; this replaces the `node_modules` symlink of `primary-gates` under isolation. Add 'the gate workspace cannot get its dependencies' to the spike outcomes that flag the user. Extend TC-HOST-PROOF (no new case) with one `gate-run` or `primary-gates` on the real backend in a temporary repository whose gate needs an installed dependency, which exits 0."
+    },
+    {
+      "id": "SR-6",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0346_REQ_003_AC_001",
+      "problem": "The workspace of the gates has no stated lifetime. The criterion says earlier gates' files are visible to later gates of a commit, and the step says 'give each commit one workspace for its gates and discard it', but `gate-run` is one process per gate and nothing says when the workspace is discarded. No criterion or case requires it: an implementation that keeps one workspace per commit for ever passes, and a later controller run (the train after the refresher, or a rerun) then tests a workspace an earlier run wrote into, against 'Agents and tests run in disposable workspaces'.",
+      "fix": "State in AC_003_001 when a gate workspace is removed, in terms the state script can observe across `gate-run` processes (for example: after the last command of `gates` for that commit has run, after a failed gate, and before a run that finds another commit or other checkout files; `primary-gates*` remove theirs when the command ends). In TC-GATES-IN-SANDBOX assert that no workspace directory remains after the gate sequence and that a repeated first gate does not see the files of the earlier run."
+    },
+    {
+      "id": "SR-7",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0346_REQ_006_AC_001",
+      "problem": "The `network` check denies only a listener on the host. REQ_004 says the agent sandbox reaches the model endpoint only, but a sandbox that blocks the host and leaves other destinations open passes the check.",
+      "fix": "In AC_006_001 require for the agent sandbox that a second destination other than the granted endpoint, reached by the same route as the endpoint and not only on the host, is refused, with its control; HOST-PROOF records it."
+    },
+    {
+      "id": "SR-8",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0346_REQ_008_AC_003",
+      "problem": "Two consequences of the mode are not said. An imported scope or amendment request puts the item in `scope-request-review` or `amendment-review`, which is not started under isolation, so it waits until isolation is off. A request draft, or a `sdlc question` commit on the primary branch, written in the workspace is discarded with it, although the agent definitions tell the agent to write them.",
+      "fix": "Add both to the limits of the boundary that AC_008_003 requires SKILL.md to describe, and have the dispatcher's 'not started under isolation' line name such waiting items."
+    },
+    {
+      "id": "SR-9",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0346_REQ_003",
+      "problem": "In the sdlc repository the merge train runs `yarn build` in the main checkout after each merge (processItem, isSdlcRepository). That is a package script of agent-written code run outside a sandbox, while review criterion CRIT-002 states that with `isolation` `required` no command line of the repository runs outside one.",
+      "fix": "Name this post-merge build as an exception (it runs merged, reviewed controller code) in CRIT-002 and in the limits SKILL.md describes."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-4", "SR-5", "SR-6", "SR-7"],
+    "2": ["SR-4"],
+    "3": "pass",
+    "4": ["SR-1", "SR-2", "SR-3", "SR-8", "SR-9"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "No advisor review: the advisor call of this review returned a rate-limit error.",
+    "Docker, bubblewrap and systemd-run behavior, and a headless Claude Code run inside a sandbox with its guard hook, were not tried; the plan leaves them to the spike. Checked here only: Docker 29.8.0, bubblewrap 0.11.1, systemd 259, Claude Code 2.1.355 are installed and the user is in the docker group.",
+    "The owner's answer quoted in the planning commit was checked against the dispatcher session log (43b04ff4-246c-4476-81a8-bb331603c660.jsonl, 2026-12-17T20:04:21Z) and matches; it is in no committed record.",
+    "How often the branch refresher reaches a behind `integrate` branch before the merge train (SR-1) is a race between their passes; it was read from the two scripts, not run.",
+    "The test suite, typecheck and build were not run; `sdlc work-item validate --work-item WI-0346` exits 0.",
+    "Item 8: TC-SPIKE-AND-RECORD, TC-HOST-PROOF and TC-REAL-AGENT-RUN are recorded provider or operational runs that use the real host backend and, for the agent run, the network and model credentials; accepted as provider evidence, not as marked tests."
+  ]
+}

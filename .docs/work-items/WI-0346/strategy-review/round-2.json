@@ -1,0 +1,67 @@
+{
+  "workItemId": "WI-0346",
+  "round": 2,
+  "commit": "844e4120e23df08a5ecf5227985fb5d93afe1535",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-10",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0346_REQ_004_AC_001",
+      "problem": "The workspace is seeded with the item state and the handoff brief only, but the agent definitions also read the orchestrator configuration. `loadConfig` in .claude/scripts/sdlc-orchestrator-lib.mjs reads the claim or config.json of the shared Git directory and otherwise returns the shipped defaults, which have no gate, no commitTrailer and reviewRounds 3 (this repository commits 4). In a private clone with neither file, `STATE gates` prints nothing: the sandboxed implementer and reviewer run no configured gate and commit without the trailer, and a failing gate is found only by the train, which hands the item back. The step text 'so that the agent definitions need no change' does not hold as written.",
+      "fix": "In the `agent-run` step of the implementation task (and AC_004_001), seed the workspace with the configuration in force for the work item (the recorded config and the claim's config, without machine paths). In TC-AGENT-RUN have the stand-in agent run `STATE gates --work-item <ID>` and `STATE config --key commitTrailer` and assert the values of the shared repository."
+    },
+    {
+      "id": "SR-11",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0346_REQ_005_AC_003",
+      "problem": "A `gate-run` that ran no command (WI-0346_REQ_007_AC_001: no passing sandbox-check, so it exits with a status other than 0 and logs no `gate-start`; also a sandbox that fails to start, or a gate workspace that gets no dependencies) looks to the train like a failed gate, because processItem in sdlc-merge-train.mjs ejects on any status other than 0. AC_005_003 then adds a handoff, so an implementer is sent to fix a fault of the host, and the same happens for every `integrate` item of the pass.",
+      "fix": "Say in AC_005_003 that the train records a handoff only when the gate command itself ran and failed; when `gate-run` ran no command, the train leaves the item with that reason and records no handoff and no ejection."
+    },
+    {
+      "id": "SR-12",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0346_REQ_004_AC_002",
+      "problem": "AC_004_002 imports a flag for the user from `review`, but no case asserts it: the two review runs of TC-AGENT-RUN record an escalation and the clearing of a re-review request, and the review run of TC-NOTHING-ELSE-IMPORTED records only excluded kinds. An implementation that drops a reviewer's flag passes every case.",
+      "fix": "In TC-AGENT-RUN run (c), have the stand-in agent also run `STATE flag`, and assert the flag in the shared state."
+    },
+    {
+      "id": "SR-13",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0346-10000000_TC-AGENT-RUN",
+      "problem": "The stand-in runtime runs the agent on the host, where the path the prompt gives for the handoff brief is the shared brief file itself, so 'the agent read the text of the brief through the path the prompt gives' passes also when no copy is made. Only the recorded run of TC-REAL-AGENT-RUN would catch that.",
+      "fix": "In TC-AGENT-RUN (b) assert on the recorded request that a mount whose destination holds the brief path of the prompt has its source inside the workspace."
+    },
+    {
+      "id": "SR-14",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0346_REQ_006_AC_001",
+      "problem": "The new second destination of the `network` check needs a control that succeeds without the restriction, and the destination is reached 'not only on the host'. The plan does not say that the stand-in runtime answers the controls too. A check that runs that control from its own process would make every default-suite case that runs `sandbox-check` depend on the network.",
+      "fix": "In FIX-RUNTIME say that the controls of `sandbox-check` go through the runtime as the probes do, so that the stand-in answers them and no case of the default suite connects beyond the host."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-12", "SR-13"],
+    "2": ["SR-11"],
+    "3": "pass",
+    "4": ["SR-10"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": ["SR-14"],
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "Round 1 findings SR-1 to SR-6 (required) are fixed in the revised text; SR-7 to SR-9 (advisory) are applied, SR-8 as a documented limit only (the dispatcher line does not name the waiting items).",
+    "Docker behavior, a headless Claude Code run with its guard hook inside a sandbox, and how a gate workspace gets its dependencies were not tried; the plan leaves them to the spike.",
+    "The test suite, typecheck and build were not run; `sdlc work-item validate --work-item WI-0346` exits 0 (.claude/.scratch/WI-0346/strategy-reviewer-validate-r2.json).",
+    "SR-10, SR-11 and SR-13 were read from the scripts and the plan, not run."
+  ]
+}

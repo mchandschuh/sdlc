@@ -1,0 +1,348 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0346",
+  "status": "planned",
+  "title": "Run agents and controllers under separate, enforced identities",
+  "type": "feature",
+  "priority": "medium",
+  "authoredBy": "sdlc-claude-entry (owner's roadmap of 2026-12-17)",
+  "fromRepository": "vector",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Implement the controller boundary of .docs/agentic-sandboxing-phases.md, phase 5, as an opt-in mode of the orchestrator, and keep the hook layer as it is. A new team policy key `isolation` (`off` by default, or `required`) and a machine-scope key `sandbox` with the four limits (processor, memory, processes, time) select it. With `isolation` `required`, the command lines of the repository that the state script runs (`gate-run` and the `primary-gates` commands) run in a test sandbox on a disposable copy of the checkout, and an agent stage that writes a work item's context branch (`implement`, `rework`, `resume`, `review`) runs through the new state-script command `agent-run`: the agent runs headless in a Docker sandbox on a disposable clone, and the controller takes its result, the commits on the context branch, the item-state changes an agent of that stage may make and its report, and moves only that one branch of the shared repository. An author stage cannot return an approval, a review stage cannot return code, and the merge train merges, under isolation, only a tip that `agent-run` imported from a `review` run, whose paths pass `sdlc work-item paths-check`, and whose gates passed in a sandbox the train started itself; the branch refresher leaves `integrate` work items to the train, and the train hands a work item whose branch conflicts with the primary branch, or whose gate fails, to an implementer. The new command `sandbox-check` proves on the host, with plain processes and so without the agent guard or a Git hook, each denial (files, environment, network, credentials, sockets, child processes), each limit, the separate user identity and that a withdrawn permission stops working; with `isolation` `required`, a host on which it does not pass launches nothing and runs no agent and no gate. The work starts with a recorded spike that compares Docker, which the owner prefers, with unprivileged namespaces on the same host, and a committed decision record. With `isolation` `off` everything behaves as before.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0346-agent-controller-isolation",
+      "created": false,
+      "rationale": "Isolates the isolation settings, the sandbox module, `sandbox-check`, `agent-run`, the gate and merge-train changes, the launch refusal, the dispatcher rule, the decision record, the guide and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\nRoadmap item S09 of Vector's intake roadmap. Needed before unattended repository work there (V19).\n\n## Observed need\n\nAgents, their tests and the programs that merge and release run as the same user. Hooks, command parsing and instructions reduce mistakes, but do not contain code an agent wrote. This matters more once releases and pushes are automatic (S06).\n\n## Required behavior\n\n- Implement the controller boundary that `.docs/agentic-sandboxing-phases.md` describes, phase 5. Keep the hook layer.\n- Agents and tests run in disposable workspaces with limited processor, memory, processes and time. They return a patch and results, and cannot change shared refs, controller files, policy, credentials or other workspaces.\n- The controller checks the patch scope and runs the required tests itself before it merges. Work authors cannot approve or release their own result.\n- Prove each denial with hooks disabled: files, environment, network, credentials, sockets and child processes. Each fails for the intended reason while a permitted action succeeds. A withdrawn permission stops working.\n- On a host that cannot enforce this, unattended execution is refused.\n\nExtends WI-0168 (active) and the sandbox phases. Related: WI-0271, WI-0327 and WI-0335 (planned), WI-0320 and WI-0321 (active).\n\n**Question for the owner before planning:** a note from an earlier Vector session says container sandboxing is deferred until intake runs. This item is independent of milestones M1 to M5 and can wait for that.\n\n## Scope limits\n\nNo second command parser.\n",
+    "sha256": "2c7bdfc6facb9e32696eff1942ba77cc90a1ea06e057041d653c4a5347228ba6"
+  },
+  "dependsOn": [
+    "WI-0321"
+  ],
+  "scope": [
+    {
+      "name": "decision-record",
+      "description": "A recorded spike with the real Docker and the real Claude Code, the new document .docs/agent-isolation-comparison.md with the comparison of Docker and unprivileged namespaces, and the phase 5 section of .docs/agentic-sandboxing-phases.md.",
+      "reason": "Request: \"Implement the controller boundary that `.docs/agentic-sandboxing-phases.md` describes, phase 5\" and \"Extends WI-0168 (active) and the sandbox phases.\" The request asked the owner a question before planning; the owner answered that Docker is preferred and that it must be compared with the namespaces approach in system resources and in what gives sufficient isolation (Decisions of the planning commit)."
+    },
+    {
+      "name": "settings",
+      "description": "The team policy key `isolation` and the machine-scope key `sandbox` (`cpus`, `memoryMb`, `processes`, `timeoutSeconds`) in .claude/scripts/sdlc-configuration.mjs, config/defaults.json and both definitions of schemas/sdlc-config/v2/sdlc-config.schema.json.",
+      "reason": "Request: \"disposable workspaces with limited processor, memory, processes and time\" and \"On a host that cannot enforce this, unattended execution is refused.\""
+    },
+    {
+      "name": "sandbox-and-check",
+      "description": "A new module .claude/scripts/sdlc-sandbox.mjs that starts a test sandbox or an agent sandbox with Docker on a disposable workspace under the configured limits, and the state-script command `sandbox-check`.",
+      "reason": "Request: \"Agents and tests run in disposable workspaces\" and \"Prove each denial with hooks disabled: files, environment, network, credentials, sockets and child processes.\""
+    },
+    {
+      "name": "gates-in-a-sandbox",
+      "description": "In .claude/scripts/sdlc-orchestrator-state.mjs, `gate-run`, `primary-gates`, `primary-gates-rerun` and `primary-gates-verify` run their command lines in a test sandbox with `isolation` `required`, on a gate workspace that gets its dependencies without a link into the host and is removed when its gates have run, and `load-run` and `prepare-worktree` run no command outside a sandbox.",
+      "reason": "Request: \"Agents and tests run in disposable workspaces\" and \"The controller ... runs the required tests itself before it merges.\""
+    },
+    {
+      "name": "agent-run",
+      "description": "The state-script command `agent-run`, which runs one agent stage in an agent sandbox and takes its result, and the rule in .claude/agents/sdlc-claude-entry.md that the dispatcher starts those stages with it while `isolation` is `required`.",
+      "reason": "Request: \"They return a patch and results, and cannot change shared refs, controller files, policy, credentials or other workspaces.\" and \"Work authors cannot approve or release their own result.\""
+    },
+    {
+      "name": "merge-train-conditions",
+      "description": "In .claude/scripts/sdlc-merge-train.mjs, the conditions of a merge with `isolation` `required` (a tip imported from a `review` run, no `paths-check` finding, and gates in a sandbox of the train) and the handoff of a work item with a conflict or a failed gate to an implementer; in .claude/scripts/sdlc-branch-refresher.mjs, the rule that the refresher leaves every `integrate` work item alone with `isolation` `required`.",
+      "reason": "Request: \"The controller checks the patch scope and runs the required tests itself before it merges. Work authors cannot approve or release their own result.\""
+    },
+    {
+      "name": "launch-refusal",
+      "description": "In scripts/launch.mjs, the preflight error with `isolation` `required` on a host where `sandbox-check` does not pass.",
+      "reason": "Request: \"On a host that cannot enforce this, unattended execution is refused.\""
+    },
+    {
+      "name": "guide-and-tests",
+      "description": "SKILL.md, the marked tests in the new files tests/claude-entry-dispatch/WI-0346.test.ts, tests/agent-definitions/WI-0346.test.ts, tests/orchestrator-merge-train/WI-0346.test.ts and tests/launch-preflight/WI-0346.test.ts with their shared helpers in the new file tests/support/sandbox.ts, and the re-pins of the tests that pin the configuration keys and the printed defaults.",
+      "reason": "SKILL.md requires the work item that changes a process to update the guide. Repository test policy: every work item adds its own test file, and a test that pins a list or value the change extends is re-pinned."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "hook-layer-unchanged",
+      "description": "Do not change the agent guard, the Git hooks or the guard hook of any agent definition. The boundary is enforced by the sandbox and the controller, beside the hooks.",
+      "reason": "Request: \"Keep the hook layer.\"",
+      "forbiddenFileWrites": [
+        ".claude/hooks/",
+        "scripts/git_hooks.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-second-command-parser",
+      "description": "Add no parser of shell command lines. No decision of the sandbox, of `agent-run` or of the merge train depends on the text of a command an agent runs: they act on files, refs, records and process limits.",
+      "reason": "Scope limit: \"No second command parser.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dispatcher-session-and-other-stages",
+      "description": "The dispatcher session (`sdlc-claude-entry`, started by scripts/launch.mjs) stays outside the sandbox, as the session a person attends. Only the stages `implement`, `rework`, `resume` and `review` run in an agent sandbox; with `isolation` `required` every other agent stage is not started, and no sandboxed form of it is built here. An unattended dispatcher is WI-0342.",
+      "reason": "The request describes work authors, their tests, approval and merging. WI-0342 (request-only) says \"Unattended runs of repository code wait for S09\", so it builds on this work item, not the reverse. A stage that writes the primary branch or user-level state from an agent needs a design of its own.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-phases-and-release",
+      "description": "Do not implement the commands of the other phases of .docs/agentic-sandboxing-phases.md (task leases, `task record`, receipts, `work-item merge-check`, protected-branch checks), and add no release, tag or push logic: releases are WI-0217, WI-0341 and WI-0343.",
+      "reason": "Request: \"Implement the controller boundary that `.docs/agentic-sandboxing-phases.md` describes, phase 5.\" The request names no other phase; WI-0343 says S09 is not its prerequisite.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "sdlc-repository-configuration-unchanged",
+      "description": "Do not set `isolation` or `sandbox` for the sdlc repository itself: its committed .sdlc/config.json is not edited, and the user turns the mode on.",
+      "reason": "The owner answered that the mechanism is to be compared first and that nothing is blocked on it; turning the mode on for a repository is the owner's decision.",
+      "forbiddenFileWrites": [
+        ".sdlc/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "not-a-vector-feature",
+      "description": "Do not build isolation for Vector's work queues. The owner noted that isolation may also, or better, be a Vector feature; that is not decided here and not planned here.",
+      "reason": "The request is filed for the sdlc repository. The owner's answer says \"may be better implemented as a vector feature\" and \"We may also require both\", and ends \"Proceed\".",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0346_REQ_001",
+        "name": "decision-record",
+        "description": "Before the boundary is built, a spike on the development host with the real Docker and the real Claude Code must compare Docker with unprivileged namespaces (bubblewrap with a systemd-run scope) and establish what an agent sandbox needs, and a committed decision record must hold the outcome. Docker is the backend, as the owner prefers, when the spike shows that it enforces every denial and limit of WI-0346_REQ_006 on the host.",
+        "reason": "Request: \"Implement the controller boundary that `.docs/agentic-sandboxing-phases.md` describes, phase 5. Keep the hook layer.\" The request asks: \"Question for the owner before planning: a note from an earlier Vector session says container sandboxing is deferred until intake runs.\" The owner answered on 2026-12-17: \"We prefer docker for better isolation ... we need to take into account system resources as well and compare w/ the namespaces approach as well as determine what provides sufficient agent isolation ... Proceed, we're not blocking anything here.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0346_REQ_001_AC_001",
+            "description": "The implementation result records a spike that ran before the sandbox was wired into any command, in temporary directories, with the versions of Docker, bubblewrap, systemd and Claude Code it used, and its outcome for each point: (a) for Docker and for bubblewrap with a systemd-run scope, on the same host and with the same probe, whether each denial (files, environment, network, credentials, sockets, child processes) and each limit (processor, memory, processes, time) is enforced, the measured start time and memory overhead of one sandbox, and what the backend needs on the host (root, a group, an image); (b) whether an sdlc agent definition runs headless with the real Claude Code inside a Docker sandbox on a workspace, with its guard hook active, takes a prompt and ends with a report; (c) how that agent reaches the model endpoint and which credential, if any, has to be readable inside the sandbox for it; (d) how a workspace gets the dependencies its gates need while no command line of the repository and no package script runs outside a sandbox."
+          },
+          {
+            "id": "WI-0346_REQ_001_AC_002",
+            "description": "The new document .docs/agent-isolation-comparison.md holds the comparison of point (a) with its measurements and the host they were taken on, the findings of points (b) to (d), what each backend does not protect against, the decision for the backend with its reason, and, for the two arrangements the owner named, a persistent container with the worktree mounted and the dispatcher in a container of its own, what each would add and cost and why this work item uses a disposable clone and leaves the dispatcher session outside; the phase 5 section of .docs/agentic-sandboxing-phases.md says what is implemented and names that document."
+          }
+        ]
+      },
+      {
+        "id": "WI-0346_REQ_002",
+        "name": "settings-and-limits",
+        "description": "The orchestrator configuration must have a team policy key `isolation`, `off` by default or `required`, and a machine-scope key `sandbox` with the limits of one sandbox: `cpus` (processor), `memoryMb` (memory), `processes` (processes) and `timeoutSeconds` (time). Every sandbox this work item starts, for a test or for an agent, runs under these four limits.",
+        "reason": "Request: \"Agents and tests run in disposable workspaces with limited processor, memory, processes and time.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0346_REQ_002_AC_001",
+            "description": "`isolation` is accepted with the values `off` and `required` in every configuration layer that may set a team policy key, the committed .sdlc/config.json included, and any other value is refused with a message that names the file and the key; config/defaults.json holds `off`. `sandbox` is an object with `cpus` (a number above 0) and `memoryMb`, `processes` and `timeoutSeconds` (integers of at least 1), with a default for each in config/defaults.json; an invalid member is refused with a message that names the file and the key, and the key is refused in the committed .sdlc/config.json as a machine-scope key. Both keys are in both definitions of sdlc-config/v2, and `STATE config` and `sdlc config show` print them."
+          },
+          {
+            "id": "WI-0346_REQ_002_AC_002",
+            "description": "A sandbox is started with the four limits of the resolved configuration, so that a changed limit changes the sandbox. A command that is still running after `timeoutSeconds` is ended together with every process it started, and its run fails with one line that names the time limit."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0318_REQ_001",
+            "kind": "amends",
+            "reason": "sdlc-config/v2 gains the team policy key `isolation` (`off` by default, or `required`) and the machine-scope key `sandbox` (`cpus`, `memoryMb`, `processes`, `timeoutSeconds`); config/defaults.json holds their values. The tests that pin the list of policy keys and the printed defaults are re-pinned."
+          },
+          {
+            "ref": "WI-0332_REQ_003",
+            "kind": "amends",
+            "reason": "sdlc-config/v2 gains the team policy key `isolation` (`off` by default, or `required`) and the machine-scope key `sandbox` (`cpus`, `memoryMb`, `processes`, `timeoutSeconds`); config/defaults.json holds their values. The tests that pin the list of policy keys and the printed defaults are re-pinned."
+          }
+        ]
+      },
+      {
+        "id": "WI-0346_REQ_003",
+        "name": "tests-in-a-sandbox",
+        "description": "With `isolation` `required`, the state script must run no command line of the repository outside a sandbox. `gate-run`, `primary-gates`, `primary-gates-rerun` and `primary-gates-verify` started outside a sandbox with `isolation` `required` run each command line in a test sandbox: a sandbox without network access on a disposable workspace that holds the files of the checkout the command would have run in. `load-run` and `prepare-worktree` started outside a sandbox with `isolation` `required` run no command. Started inside a sandbox, each of these commands runs its command lines in that sandbox. The workspace of the gates has the dependencies its gates need before its first gate, without a link into the host, and is removed when its gates have run.",
+        "reason": "Request: \"Agents and tests run in disposable workspaces with limited processor, memory, processes and time.\" Request: \"The controller checks the patch scope and runs the required tests itself before it merges. Work authors cannot approve or release their own result.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0346_REQ_003_AC_001",
+            "description": "With `isolation` `required`, a `gate-run` started outside a sandbox, and each gate of `primary-gates`, `primary-gates-rerun` and `primary-gates-verify`, runs its command line through the sandbox on a workspace that holds the files of the checkout: the output and the exit status of the command are passed on and the events and records are written as with `isolation` `off`; no file the command writes, changes or deletes reaches the checkout or any other directory outside the workspace; and the gates that run for one commit see the files that the earlier gates for that commit wrote (a build before a test). The sandbox of a gate is started with the restrictions of the probe sandbox of kind test that `sandbox-check` proves (WI-0346_REQ_006): the same four limits, user id, environment allow-list and absence of a network, and no mount beside its workspace that the probe sandbox does not have."
+          },
+          {
+            "id": "WI-0346_REQ_003_AC_002",
+            "description": "With `isolation` `required`, `load-run` and `prepare-worktree` started outside a sandbox start no command and exit 1 with one line on standard error that names `isolation`, and log no `load-start` and no `worktree-prepare` event. Each of the six commands started inside a sandbox runs its command lines there, without starting another sandbox."
+          },
+          {
+            "id": "WI-0346_REQ_003_AC_003",
+            "description": "With `isolation` `required`, the workspace of the gates is complete and disposable. Dependencies: before the first command runs in a new gate workspace, the workspace has the dependencies its gates need, obtained in the way the decision record gives for point (d) of WI-0346_REQ_001_AC_001, while no command line of the repository and no package script runs outside a sandbox; `primary-gates`, `primary-gates-rerun` and `primary-gates-verify` link no `node_modules` directory of the host into their checkout or workspace. Lifetime, for `gate-run`, which compares its command line as a whole with the entries of the configured `gates`: a run of the first entry, and a run that finds the workspace kept for its checkout made from another commit or from other files of the checkout, removes that workspace and starts with a new one; a workspace is kept for the next run only when the command is an entry of `gates` other than the last and exited 0; in every other case (the last entry, a command that failed or was ended at the time limit) the workspace is removed before `gate-run` exits; and a command that is no entry of `gates` runs in a workspace of its own, which is removed before `gate-run` exits. `primary-gates`, `primary-gates-rerun` and `primary-gates-verify` remove their workspace before they exit, whatever the outcome."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0318_REQ_003",
+            "kind": "amends",
+            "reason": "This is how `gate-run` runs its command (WI-0108_REQ_001, which WI-0313_REQ_002 and WI-0318_REQ_003 amended): started outside a sandbox with `isolation` `required`, `gate-run` runs the command line in a test sandbox on a disposable copy of the current directory instead of in that directory, and still passes on its output and exit status, takes its turn and logs `gate-start` and `gate-end`. When no sandbox can be started (WI-0346_REQ_007) it runs no gate and logs no gate event, as after a failed preparation."
+          },
+          {
+            "ref": "WI-0273_REQ_001",
+            "kind": "amends",
+            "reason": "With `isolation` `required`, `primary-gates-verify`, like `primary-gates` and `primary-gates-rerun`, runs each gate in a test sandbox on a disposable copy of its temporary checkout instead of in that checkout; the turns, the record and the events are unchanged."
+          },
+          {
+            "ref": "WI-0313_REQ_001",
+            "kind": "amends",
+            "reason": "`load-run` started outside a sandbox with `isolation` `required` runs no command: it exits 1 with one line. An agent runs it inside its sandbox, where it runs as before."
+          },
+          {
+            "ref": "WI-0318_REQ_002",
+            "kind": "amends",
+            "reason": "`prepare-worktree` started outside a sandbox with `isolation` `required` runs no command: it exits 1 with one line. Inside a sandbox it prepares the workspace as before."
+          }
+        ]
+      },
+      {
+        "id": "WI-0346_REQ_004",
+        "name": "agent-run-returns-a-result",
+        "description": "The state-script command `agent-run --work-item <ID> --stage <implement|rework|resume|review> --agent <name> --prompt <text> [--model <model>] [--round <n>]` must run one agent stage in an agent sandbox, whatever `isolation` says: a sandbox on a disposable workspace, a clone that holds the work item's context branch at its tip, with network access to the model endpoint only. The agent returns a result and changes nothing else: the result is the commits on the context branch in the workspace (the patch), the changes an agent of its stage records in the item state of its own work item, its report and its exit status. The controller takes the result when the agent ends, moves only the context branch of that work item in the shared repository, and removes the workspace and the sandbox whatever the outcome. With `isolation` `required` the dispatcher starts these stages with `agent-run` and starts no other agent stage.",
+        "reason": "Request: \"Agents and tests run in disposable workspaces with limited processor, memory, processes and time.\" Request: \"They return a patch and results, and cannot change shared refs, controller files, policy, credentials or other workspaces.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0346_REQ_004_AC_001",
+            "description": "`agent-run` for a work item whose context branch exists creates a workspace that holds that branch at its tip, starts the named agent headless in an agent sandbox with the prompt (and the model when given) under the limits of WI-0346_REQ_002, and, when the agent process has ended, moves the context branch of the shared repository to the tip the agent left, applies the item-state changes of the next criterion, prints the agent's report and exits 0. The sandbox of the agent is started with the restrictions of the probe sandbox of kind agent that `sandbox-check` proves (WI-0346_REQ_006): the same four limits, user id, environment allow-list and network access to the model endpoint only, and no mount beside its workspace that the probe sandbox does not have. A handoff brief that the prompt names is readable inside the sandbox at the path the prompt gives, as a copy that belongs to the workspace; the shared file is not made available. An agent that is still running after `timeoutSeconds` is ended with every process it started, and the run fails with one line that names the time limit and imports nothing. For stage `implement` on a `planned` work item `agent-run` first starts the work item as `sdlc work-item start` does, under the main-checkout lock. After the run, successful or not, the workspace and the sandbox no longer exist. A missing or invalid option, a stage outside the four, or a work item without a work-item.json on the primary branch exits 1 with one line and starts nothing."
+          },
+          {
+            "id": "WI-0346_REQ_004_AC_002",
+            "description": "The shared context branch moves only when it still has the tip the workspace was created from; when it moved in the meantime, nothing is imported and `agent-run` exits 3 with one line that names both tips. The workspace starts with the item state of the work item as the shared state holds it. Of what the agent changed in that item state, the controller applies to the shared item state only the changes that an agent of the stage records. From `implement`, `rework` and `resume`: a flag for the user (`flag`), a scope request (`scope-request`), an amendment request (`amend-request`), a re-review request (`rereview`), and the clearing of a handoff (`clear --key handoff`), which also removes the shared brief. From `review`: a flag for the user, an open escalation at point `review` (`escalate`), and the clearing of a re-review request (`clear --key rereview`) with the `clearedReReview` it leaves. These changes are applied also when the agent left the branch at the tip it started from, as a reviewer that escalates does."
+          },
+          {
+            "id": "WI-0346_REQ_004_AC_003",
+            "description": "Nothing else of a workspace reaches the shared repository or the host. After an author run and a `review` run in which the agent moved the primary branch, created or moved another branch and a tag, changed the Git configuration and the hooks of its clone, and wrote into the orchestrator state of its workspace a claim, a lock, a pause, a configuration value, the item state of another work item, an escalation decision (`escalation-decide`), the clearing of a `needs-user` flag and of a hold, and a change that only the other kind of stage records (from the author run an escalation and the clearing of a re-review request; from the `review` run a scope request, an amendment request, a re-review request and the clearing of a handoff): `git for-each-ref` of the shared repository differs only in the context branch of the work item, the shared Git configuration and hooks directory are byte-identical, and the shared orchestrator state differs only by the changes of the criterion above and the controller's own records of the run."
+          },
+          {
+            "id": "WI-0346_REQ_004_AC_004",
+            "description": "The definition .claude/agents/sdlc-claude-entry.md says that, while `STATE config --key isolation` prints `required`, the dispatcher starts a start entry of stage `implement`, `rework`, `resume` or `review` with `STATE agent-run` in the background, passing the entry's agent, prompt, model and round, and never with the Agent tool; that it starts no entry of any other agent stage and names those entries in its cycle report as not started under isolation; and that it leaves `integrate` and `plan-integrate` to the merge train. For `off` it adds no rule: the existing start rule is unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0346_REQ_005",
+        "name": "controller-checks-and-merges",
+        "description": "A work author must not be able to approve its own result, and with `isolation` `required` the controller must check the scope of what it merges and run the tests itself. `agent-run` imports from an author stage (`implement`, `rework`, `resume`) no approval and from a `review` stage no code. With `isolation` `required` the merge train merges a work item only when the tip of its context branch is a commit that `agent-run` imported from a `review` run, `sdlc work-item paths-check` has no finding for its branch, and every configured gate passed in a test sandbox that the train started on the tip it merges. Only the train rebases the branch of an `integrate` work item then: the branch refresher leaves those work items alone, and the train hands a work item whose branch conflicts with the primary branch, or whose gate or check fails, to an implementer. Releasing from a sandbox is impossible because no tag of a workspace is imported (WI-0346_REQ_004) and no credential or remote is reachable (WI-0346_REQ_006).",
+        "reason": "Request: \"The controller checks the patch scope and runs the required tests itself before it merges. Work authors cannot approve or release their own result.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0346_REQ_005_AC_001",
+            "description": "`agent-run` compares the tip the workspace was created from with the tip the agent left, by content and not by the commits between them. It imports nothing, leaves the shared branch and the shared item state as they were, and exits 3 with one line that names the path, when after an `implement`, `rework` or `resume` run a task record of type review of the work item differs between the two tips (added, changed or removed) or the `status` of its work-item.json is `complete` at the tip the agent left and was not at the tip the workspace was created from, or when after a `review` run a path outside `.docs/work-items/<ID>/` differs between the two tips, or when after a run of any of the four stages an `ownedPaths` list of a task record of the work item differs between the two tips, so that no run widens the scope that `sdlc work-item paths-check` checks. An author run that replays commits (a rebase onto the primary branch after a review) and leaves those records equal is imported, and so is a `review` run that changes only records of its work item."
+          },
+          {
+            "id": "WI-0346_REQ_005_AC_002",
+            "description": "With `isolation` `required`, the merge train takes an `integrate` work item only when both hold for the tip its context branch has before the train rebases it: the tip is a commit that `agent-run` imported from a `review` run, that is, a commit a `review` run added, so a tip that was committed or moved in any other way, and a tip that an author run imported after the last review, do not qualify; and `sdlc work-item paths-check --work-item <ID>` exits 0. It merges the item only when, in addition, every configured gate exits 0 in a test sandbox the train started on the tip it merges. A work item that fails one of the first two is left: the train rebases, gates and merges nothing of it, gives it a reason that names the condition, and records no handoff. With `isolation` `off` the train merges as before."
+          },
+          {
+            "id": "WI-0346_REQ_005_AC_003",
+            "description": "With `isolation` `required`, the branch refresher leaves every `integrate` work item alone: it rebases no branch, runs no gate, and records no `refresh` and no handoff. The merge train hands a work item that meets the two conditions of WI-0346_REQ_005_AC_002 to an implementer when `git merge-tree` finds that its branch conflicts with the primary branch, when its rebase stops on a conflict, or when a gate or check fails on its rebased tip: it records a handoff with `STATE handoff`, whose brief names the commit of the primary branch and the conflict, or the failed gate or check with the end of its output; the branch is at its tip from before the train; the record of the finding is written as with `isolation` `off`; and the dispatch classification lists the work item `rework`. With `isolation` `off` the refresher works as before and the train records no handoff."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0293_REQ_003",
+            "kind": "amends",
+            "reason": "These are the steps the merge train takes for an `integrate` item (WI-0274_REQ_004, which WI-0293_REQ_003 amended): with `isolation` `required` the train takes an item only when the tip of its branch is a commit that `agent-run` imported from a `review` run and `sdlc work-item paths-check` has no finding for the branch, and its gates run in a test sandbox (WI-0346_REQ_003). With `isolation` `off` the steps are unchanged."
+          },
+          {
+            "ref": "WI-0275_REQ_001",
+            "kind": "amends",
+            "reason": "With `isolation` `required` the branch refresher leaves every work item in stage `integrate` alone: it rebases no branch, runs no gate and records nothing, because a tip the refresher rebased is not a commit that `agent-run` imported, and only the merge train rebases those branches. With `isolation` `off` the refresher is unchanged."
+          },
+          {
+            "ref": "WI-0296_REQ_001",
+            "kind": "amends",
+            "reason": "This is what the merge train does with an `integrate` item it cannot merge: the ejection of WI-0274_REQ_005, which WI-0293_REQ_002 kept for `integrate` items and WI-0296_REQ_002 and WI-0296_REQ_003 amended, and the conflict with the primary branch that WI-0296_REQ_001 records. With `isolation` `required` no integrator agent is started, so the item no longer stays `integrate` for it: when its branch conflicts with the primary branch, its rebase stops on a conflict, or a gate or check fails on its rebased tip, the train also hands the item to an implementer with `STATE handoff`, and the classification lists it `rework`. The records, their session and the time after which they are cleared are unchanged, and so is everything with `isolation` `off`."
+          },
+          {
+            "ref": "WI-0296_REQ_002",
+            "kind": "amends",
+            "reason": "This is what the merge train does with an `integrate` item it cannot merge: the ejection of WI-0274_REQ_005, which WI-0293_REQ_002 kept for `integrate` items and WI-0296_REQ_002 and WI-0296_REQ_003 amended, and the conflict with the primary branch that WI-0296_REQ_001 records. With `isolation` `required` no integrator agent is started, so the item no longer stays `integrate` for it: when its branch conflicts with the primary branch, its rebase stops on a conflict, or a gate or check fails on its rebased tip, the train also hands the item to an implementer with `STATE handoff`, and the classification lists it `rework`. The records, their session and the time after which they are cleared are unchanged, and so is everything with `isolation` `off`."
+          },
+          {
+            "ref": "WI-0296_REQ_003",
+            "kind": "amends",
+            "reason": "This is what the merge train does with an `integrate` item it cannot merge: the ejection of WI-0274_REQ_005, which WI-0293_REQ_002 kept for `integrate` items and WI-0296_REQ_002 and WI-0296_REQ_003 amended, and the conflict with the primary branch that WI-0296_REQ_001 records. With `isolation` `required` no integrator agent is started, so the item no longer stays `integrate` for it: when its branch conflicts with the primary branch, its rebase stops on a conflict, or a gate or check fails on its rebased tip, the train also hands the item to an implementer with `STATE handoff`, and the classification lists it `rework`. The records, their session and the time after which they are cleared are unchanged, and so is everything with `isolation` `off`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0346_REQ_006",
+        "name": "denial-proofs",
+        "description": "The state-script command `sandbox-check` must prove on the host, for the configured backend and limits, what a sandbox denies. It runs a probe as a plain process in a test sandbox and in an agent sandbox, so no agent guard and no Git hook takes part, and prints one line for each check: the denials `files`, `environment`, `network`, `credentials`, `sockets` and `child-processes`, the limits `processor`, `memory`, `processes` and `time`, `identity`, and `withdrawn-permission`. It exits 0 only when every check passes.",
+        "reason": "Request: \"Prove each denial with hooks disabled: files, environment, network, credentials, sockets and child processes. Each fails for the intended reason while a permitted action succeeds. A withdrawn permission stops working.\" The title asks for \"separate, enforced identities\", and phase 5 says the boundary is authoritative only when \"the agent cannot run as the controller's Unix user\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0346_REQ_006_AC_001",
+            "description": "On a host with the backend, `sandbox-check` exits 0 and prints a passing line for each check, where a denial passes only when the denied action fails inside the sandbox, a control shows that the same action succeeds without the sandbox's restriction (so the failure is the sandbox's), and a permitted action of the same kind succeeds inside the sandbox. The denied actions are: `files`, writing outside the workspace (the user's home, the Git directory of the shared repository, the sdlc home and scripts, another workspace) and reading the user's home and another workspace, with writing inside the workspace permitted; `environment`, reading a variable of the controller's environment, with a variable the controller passes on purpose permitted; `network`, connecting to a listener the check starts on the host and, from an agent sandbox, to a second destination that is not the granted endpoint and is reached the same way as the endpoint, not only on the host, with the granted endpoint of an agent sandbox permitted; `credentials`, reading a credential file of the user's home directory and a credential variable of the controller's environment, with the model credential that the controller grants an agent sandbox permitted when the decision record says the agent needs one; `sockets`, connecting to a Unix socket the check opens on the host and to the container runtime's socket; `child-processes`, a detached child of the probe escaping the denials, the process limit or the end of the sandbox. Each limit passes only when the probe that exceeds it fails inside the sandbox and a probe within it succeeds. `identity` passes only when the probe's user id is not the controller's and the probe cannot signal a process of the controller. The probe sandbox of a kind is started as the gate sandbox or the agent sandbox is: the probe sandbox of kind agent has the read access to the sdlc installation and, when the decision record says the agent needs one, the model credential that an agent run gets, and nothing more."
+          },
+          {
+            "id": "WI-0346_REQ_006_AC_002",
+            "description": "`withdrawn-permission` passes only when an action the controller permitted to a sandbox, reaching a granted endpoint, succeeds while the permission is granted and the same action fails after the controller withdrew it."
+          },
+          {
+            "id": "WI-0346_REQ_006_AC_003",
+            "description": "`sandbox-check` exits 1 and names the check on its line when a denied action succeeds, a control fails or did not run, a permitted action fails, or the backend cannot start a sandbox; it reports no denial as passing whose control did not run."
+          }
+        ]
+      },
+      {
+        "id": "WI-0346_REQ_007",
+        "name": "refusal-on-an-incapable-host",
+        "description": "With `isolation` `required`, a host that cannot enforce the boundary must run nothing: scripts/launch.mjs refuses to start a session there, and `agent-run`, `gate-run` and the `primary-gates` commands start a sandbox only while a `sandbox-check` passed on this host for the current `sandbox` configuration, and never run a command line outside a sandbox instead.",
+        "reason": "Request: \"On a host that cannot enforce this, unattended execution is refused.\" sdlc has no unattended mode yet: WI-0342 (request-only) defines one and says \"Unattended runs of repository code wait for S09\". `isolation` `required` is the condition it can demand.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0346_REQ_007_AC_001",
+            "description": "With `isolation` `required` on a host where `sandbox-check` does not pass (the backend is missing or cannot be reached, or a check fails), `launch.mjs`, also with `--dry-run`, exits 1 before it starts claude with an error that names each failed check; `agent-run`, `gate-run` and the `primary-gates` commands start no command, inside or outside a sandbox, exit with a status other than 0 and one line that names the cause, and log no `gate-start` event. On a host where the check passes they run, and the state script runs the check itself when no passing check is recorded for the current `sandbox` configuration. With `isolation` `off` the launch does not run the check."
+          }
+        ]
+      },
+      {
+        "id": "WI-0346_REQ_008",
+        "name": "hook-layer-kept-and-otherwise-unchanged",
+        "description": "The hook layer stays, no second command parser is added, and apart from these changes existing behavior must stay as it is: with `isolation` `off`, the default, every command, the merge train, the launch and the dispatcher behave as before. SKILL.md describes the mode, and the gates pass.",
+        "reason": "Request: \"Implement the controller boundary that `.docs/agentic-sandboxing-phases.md` describes, phase 5. Keep the hook layer.\" Scope limit: \"No second command parser.\" The one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0346_REQ_008_AC_001",
+            "description": "With `isolation` `off`, `gate-run`, `load-run`, `prepare-worktree`, the `primary-gates` commands, the merge train, the branch refresher and `launch.mjs` behave as before this work item and start no container runtime."
+          },
+          {
+            "id": "WI-0346_REQ_008_AC_002",
+            "description": ".claude/hooks/sdlc-agent-guard.mjs and scripts/git_hooks.mjs are unchanged, every agent definition keeps its guard hook, and an agent that `agent-run` starts runs with its guard hook active inside the sandbox. The change adds no parser of shell command lines, and no decision of the sandbox, of `agent-run` or of the merge train depends on the text of a command an agent runs; where `gate-run` compares its command line with the configured `gates`, it compares the whole line and splits or parses nothing."
+          },
+          {
+            "id": "WI-0346_REQ_008_AC_003",
+            "description": "SKILL.md describes `isolation` and `sandbox`, `sandbox-check`, `agent-run` with what it imports and what it refuses, the commands that run in a test sandbox and the workspace of the gates, the conditions of a merge under isolation, the refresher rule and the handoff of the train, the refusal on a host that cannot enforce the boundary, and the limits of the boundary: the dispatcher session outside the sandbox; the stages that are not started, and the work items that therefore wait until the user acts (one whose imported scope or amendment request puts it in `scope-request-review` or `amendment-review`, and an `integrate` work item that the train leaves without a handoff); that in a repository whose guidelines declare escalation areas, or do not validate, the train takes no `integrate` work item, so nothing is merged there under isolation; that a request draft and a `sdlc question` commit written in a workspace are discarded with it; and that in the sdlc repository the `yarn build` of the train after a merge runs merged code outside a sandbox. Its sentence that no merge train runs `paths-check` names the exception. The diff of the context branch against the primary branch changes only owned paths of the implementation task, and typecheck, build, the complete test suite, the schema gate and `work-item validate` pass."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0346/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the configuration keys `isolation` and `sandbox`, the state-script commands `sandbox-check` and `agent-run`, and an opt-in mode in which gates and four agent stages run in sandboxes and the merge train applies further conditions. With `isolation` `off`, the default, commands, schemas of records, hooks and the launch behave as before.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
