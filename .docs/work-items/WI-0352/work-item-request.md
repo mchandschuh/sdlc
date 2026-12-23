@@ -1,6 +1,6 @@
 ---
 title: "gate-run: do not make a record validation wait for a gate turn behind full-suite runs"
-priority: low
+priority: high
 authoredBy: sdlc-stability-improver WI-0198
 fromRepository: sdlc
 ---
