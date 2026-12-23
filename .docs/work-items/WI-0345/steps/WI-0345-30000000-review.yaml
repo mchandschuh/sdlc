@@ -1,0 +1,130 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0345
+taskUid: WI-0345-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0345-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the protected change of the orchestrator item and pause state
+objective: "Independently review the WI-0345 implementation before merge, against its requirements, non-goals and test strategy: the lock and protected step of the item and pause state, the commands that decide inside it, the error and the merge train's report of it, owner-safe release, recovery of a killed writer, the caller list, and that nothing else changed."
+references:
+  required:
+    - .docs/work-items/WI-0345/work-item.json
+    - .docs/work-items/WI-0345/steps/WI-0345-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0345/steps/WI-0345-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-merge-train.mjs
+    - tests/claude-entry-dispatch/WI-0345.test.ts
+  informational:
+    - .claude/scripts/sdlc-branch-refresher.mjs
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - src/core/work-item-dispatch-agents.ts
+    - tests/support/orchestrator-merge-train.ts
+dependsOn:
+  - WI-0345-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  ownedPaths:
+    - .docs/work-items/WI-0345/steps/WI-0345-30000000-review.yaml
+  commitSubject: "WI-0345: review(orchestrator): inspect protected item and pause state"
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0345
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the lock and protected step, the commands that decide inside it, the error and the merge train's report of it, owner-safe release and recovery, the caller list, the tests, scope and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0345-20000000
+      result:
+        ref: WI-0345-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: |-
+          WI-0345_REQ_001 holds:
+          - the comment at the protected step names every caller in .claude/scripts that changes item or pause state, directly or by running a state-script command as a child process, with what it changes and the locks held at that call before this work item or none, and each named lock is one the code on master holds there;
+          - a search of the scripts at the branch tip finds no other caller and no other child process of the state script that changes item or pause state, and no file of the item or pause state is written or removed outside the step (TC-CALLER-INVENTORY).
+        purpose: Verify the caller list.
+        required: true
+        evidenceRefs:
+          - WI-0345-20000000#result/implementation
+      - id: CRIT-002
+        statement: |-
+          WI-0345_REQ_002 to WI-0345_REQ_004 hold:
+          - `updateItemState` and the pause file read, change and write or delete while they hold the lock, one lock per work item and one for the pause file;
+          - the six commands decide on an open record inside the step and keep today's refusals and exit statuses;
+          - the wait is bounded by a named constant, and its end throws an error that names the work item or pause file and the holder, leaves the state unchanged, and reaches the state script's exit 1 line;
+          - `land-plan` reports that error as its failed cleanup step `clear-planning-state` (exit 3, the merge stays), and neither its report nor the usage header tells the reader to run `land-plan` again;
+          - `handoff` writes its brief and `clear` removes it inside the step;
+          - each of the four state-script commands the merge train runs after a merge puts the command and the last line of its error output into the printed line when its status is not 0, and `flagged:` is printed only for a `flag` that exited 0 (TC-CALLER-INVENTORY, TC-TRAIN-ERROR-LINE);
+          - a lock is released only while it holds its holder's token, a dead holder's lock is recovered without removing a lock another waiter took, and a killed writer's temporary file is removed;
+          - every test seam is inert unless a test sets it;
+          - the tests run separate processes brought to a point before the lock is taken, and the recorded fail-before runs show they fail against today's code.
+        purpose: Verify the protected step, the decisions, the error, release and recovery.
+        required: true
+        evidenceRefs:
+          - WI-0345-20000000#result/implementation
+      - id: CRIT-003
+        statement: |-
+          WI-0345_REQ_005 holds:
+          - no lock or temporary file remains after a change, or after the error once the holder has released, and `items/` holds only `<ID>.json` files;
+          - no new state store; the readers, the branch refresher, the other locks, the CLI, the agent definitions, the hooks and the schemas are unchanged, and the merge train is changed only at the four state-script commands it runs after a merge;
+          - every re-pin is named with its rule and carries no new marker, and the diff stays in ownedPaths and outside every forbiddenFileWrites;
+          - tests use temporary repositories, a temporary HOME and sdlc home only, and stop every process they start;
+          - the gates pass.
+        purpose: Verify the unchanged behavior, scope and isolation.
+        required: true
+        evidenceRefs:
+          - WI-0345-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0345-20000000#result/implementation
+        purpose: Inspect the library and state-script changes, the caller list, the tests and the recorded fail-before runs.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0345/steps/WI-0345-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

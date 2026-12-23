@@ -1,0 +1,75 @@
+{
+  "workItemId": "WI-0345",
+  "round": 1,
+  "commit": "2287d3a7ec8186d09a7c31daac71ad2f3c4ae8fe",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0345_REQ_001_AC_001, WI-0345-10000000_TC-CALLER-INVENTORY",
+      "problem": "The planned caller list misses the callers that run a state-script command as a child process, and states the wrong protection for them. .claude/scripts/sdlc-merge-train.mjs runs `clear --key rereview` (line 662), `flag` (line 665), `clear --key planning` (line 805) and `flag` (line 808), all while the train holds the integrator lock of the primary branch, and all but line 665 also while it holds the main-checkout lock. .claude/scripts/sdlc-branch-refresher.mjs runs `handoff` (line 193) while it holds the work item's branch lock. The implementation step 'Caller list' names only the three `updateItemState` calls of the train and the `refresh` write of the refresher, and says the state-script commands take no lock. TC-CALLER-INVENTORY searches only for 'every call of the functions that change an item state or the pause state' and for direct writes, so a list that omits these five callers and their locks passes, although the request asks for every caller that changes item or pause state and what already protects it.",
+      "fix": "In WI-0345_REQ_001 and AC_001 (and the copied statements in the test strategy), in the scope entry caller-inventory, in the steps and passCriteria of TC-CALLER-INVENTORY and in the implementation step 'Caller list', include every place a script in .claude/scripts runs a state-script command that changes item or pause state (search for spawns of STATE_SCRIPT), with the locks the calling script holds there: the five calls above."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0345_REQ_002, WI-0345_REQ_002_AC_005",
+      "problem": "The merge train discards the exit status of all four state-changing commands it spawns: `run` (sdlc-merge-train.mjs line 178) resolves with { status, output } and never rejects, and lines 662, 665, 805 and 808 ignore the result. With the bounded wait, a `flag` or `clear` that ends with the lock held is therefore dropped without any error reaching the caller; a dropped `flag` leaves a stopped or failed work item open to agents. The request says 'Both independent changes survive, or the caller gets an explicit error it can retry'. The plan does not own the train and justifies this in the implementation non-goal by saying the train changes state through `updateItemState` and its loop catches the error of a pass, which is not so for these four calls. AC_005 covers only the exit of the command itself, so every criterion passes while these changes are lost.",
+      "fix": "Add .claude/scripts/sdlc-merge-train.mjs to the implementation task's ownedPaths and to the scope entry protected-step. Require that when one of these four commands exits non-zero, the train puts the command's error line in the line it emits (it names the work item and says the command can be run again), stated in WI-0345_REQ_002 and in one acceptance criterion, proven by an inspection step in TC-CALLER-INVENTORY or one case in the new test file. Correct the implementation non-goal about sdlc-merge-train.mjs (the refresher's `handoff` already checks its status, line 196)."
+    },
+    {
+      "id": "SR-3",
+      "severity": "required",
+      "checklistItem": 4,
+      "subject": "WI-0345_REQ_002_AC_005",
+      "problem": "REQ_002 and AC_005 say a state-script command that changes an item ends with exit 1 and one line when the lock stays held, and that the command run again exits 0 and writes its change; the implementation step says the thrown error reaches `runCommandLine` and exits 1. This is wrong for `land-plan`: its change is the cleanup step `clear-planning-state` (sdlc-orchestrator-state.mjs lines 1506 to 1513), the `step` wrapper catches the error, and the command ends through `report.failure` with exit 3 and the merge already landed (lines 1525 to 1530). Running `land-plan` again then fails its request-only check, so it cannot be the retry. TC-BUSY-ERROR runs only `hold` and `pause`, so AC_005 passes while `land-plan` violates it.",
+      "fix": "In REQ_002, AC_005, their copies in the test strategy and the implementation step 'Commands', except `land-plan`: it reports the lock error as its failed `clear-planning-state` step, as it reports any failed cleanup step today (exit 3, the merge stays), and the retry is `clear --work-item <ID> --key planning`, not another `land-plan`. No new test case is needed."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0345_REQ_002, the handoff brief",
+      "problem": "`handoff` writes handoffs/<ID>.md before the protected step (line 1811) and `clear --key handoff|all` removes it after the step (line 1931). A `clear` of one process can remove the brief a concurrent `handoff` has just written, leaving a handoff record whose briefPath does not exist. The plan keeps both outside the step.",
+      "fix": "Write the brief in `handoff` and remove it in `clear` inside the `updateItemState` change, so the record and its brief change together."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0345_REQ_004_AC_001, the implementation step 'Protected step'",
+      "problem": "The step recovers a lock whose owner record is missing 'after a grace period' and gives 10 s as an example of the bound. The lock it points to, `withBranchLock`, uses a 10 s grace (line 1135). A holder killed between creating the lock and writing its record would then not be recovered within the bound, which REQ_004 requires.",
+      "fix": "Say in the step that the grace period for a missing owner record is well below the bound."
+    },
+    {
+      "id": "SR-6",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0345-10000000_TC-NO-LEFTOVERS",
+      "problem": "The passCriteria say a lock taken by `status` fails the case, but comparing the state directory before and after `status` cannot see a lock that is taken and released. REQ_005's 'the reading commands take no lock' is therefore not proven.",
+      "fix": "In the same case, run `status` once while a live process holds the lock of an item state and of the pause file and require it to exit 0 before the holder releases; or remove the claim from the passCriteria."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-2", "SR-4", "SR-6"],
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-3", "SR-5"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "The request's own reproduction script and results under ~/src/roadmaps/ were not read. The planner's .claude/.scratch/WI-0345/planner-r3-race.json records serialBoth 10 and overlapBoth 0; the script was not run again.",
+    "No test, typecheck or build was run. `work-item validate` of the planning worktree, run with the main checkout's built CLI, reports valid true.",
+    "The plans and branches of the other work items that own the same files were checked only for WI-0160's `split-done` call.",
+    "The advisor was rate-limited and was not consulted."
+  ]
+}
