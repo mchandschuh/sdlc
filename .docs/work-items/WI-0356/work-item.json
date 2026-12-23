@@ -1,0 +1,289 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0356",
+  "status": "planned",
+  "title": "Release stage contract: design and schemas for stages, hooks, retries, environments and receipts",
+  "type": "feature",
+  "priority": "high",
+  "authoredBy": "Claude Code session (owner request)",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "moderate"
+  },
+  "objective": "Fix the contract of release delivery before its parts are built: one design document, .docs/release-stage-contract.md, and seven closed, versioned JSON schemas with examples. They define the four stages `release`, `package`, `publish` and `deploy` with their named steps; the `pre`, `action` and `post` hooks of every stage and step; an invocation with its failure, `post` and retry rules, the event it receives and the JSON it returns; the configuration files under `.sdlc/release/` and the layers they are combined from; the stage receipts; and the one release description. The work item delivers documents and schemas only, with tests of the schemas: the runner is WI-0357, the configuration commands are WI-0358, and the stages are WI-0359 to WI-0363.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0356-release-stage-contract",
+      "created": false,
+      "rationale": "Isolates the design document, the seven schemas and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepositories differ in language, artifacts, destinations and environments. WI-0343 pushes a branch and a tag only, and nothing\ndefines how a repository packages, publishes or deploys a release. The contract has to be fixed before the parts are built,\nbecause event names and file formats are hard to change later.\n\nPart of the release delivery design the owner approved on 2026-12-23. The owner requires this set for the ongoing Vector\nintake work.\n\n## Required behavior\n\nWrite a design document under `.docs/` and closed, versioned schemas with examples. The design is easy in the normal case and\ngives the user full control when needed.\n\n**Stages and hooks**\n\n- Four stages with named steps: `release` (check, create, push), `package` (build, collect, store), `publish` for each\n  destination (check, upload, verify), `deploy` for each environment (apply, health).\n- Every stage and every step has `pre`, `action` and `post`, each an ordered array of shell invocations. The action of a stage is\n  its steps; a repository can replace one step or the whole action. A replaced action must still report what later stages need.\n- sdlc always keeps file hashes, receipts and order, and never overwrites a published version.\n- Updating an installation is not a stage of the publisher's pipeline. Its hooks come from the settings of the machine or\n  repository that installs, never from the publisher.\n\n**Invocations**\n\n- `id`, `run` (a shell line or an argument list), time limit, working directory, and required variable names, with secret ones\n  marked. The event arrives as JSON on stdin with basic `SDLC_*` variables; JSON may be returned to later steps.\n- A failed `pre` or `action` stops the stage; a failed `post` warns. Each invocation can override that.\n- `post` has a condition `success`, `failure` or `always` (the default). It runs once after the last attempt, also when `pre`\n  failed, and receives the result, the duration and the number of attempts.\n- Retries: `attempts` (default 1), `delay`, `backoff` and `retryOn` (exit codes or timeout), with a default per stage. All\n  attempts share one key, so a script can detect a repeat.\n\n**Configuration**\n\n- `.sdlc/release/release.json` can hold everything. A stage or environment can move to its own file, such as\n  `publish.stage.json` or `environments/production.json`; defining the same thing twice is an error. A plain string is short\n  for one action with default settings. A stage that is left out does not run.\n- Layers in order: built-in, central, repository, environment. `pre` and `post` arrays combine, with outer `pre` first and outer\n  `post` last; the most specific `action` replaces the others. Every entry can be traced to its layer. The central layer is\n  specified but not built: pinned by version and hash in each repository, able to mark entries as required.\n- Package and publish read the configuration of the release commit; deploy reads the tip of the primary branch. The receipt\n  records which commit was used.\n\n**Receipts**\n\n- They extend the release receipt of WI-0341, are stored outside the release tree, and record each stage, destination,\n  environment, attempt and override. The format allows a shared store later, for CI and several machines.\n- One release description serves WI-0343 and every stage.\n\n## Scope limits\n\nDocuments and schemas only: no runner and no central configuration. The settings of WI-0340 stay where that item puts them until the configuration commands move them.\n",
+    "sha256": "de90aacb52485d2388301e0fa3b5612701d3666b94fcc907a899984fb4fea52a"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "design-document",
+      "description": "Write .docs/release-stage-contract.md: stages and hooks, invocations, configuration files, layers, receipts and the release description, with the short configuration of the normal case and one that uses every control.",
+      "reason": "Request: \"Write a design document under `.docs/`\" and the four parts of \"Required behavior\"."
+    },
+    {
+      "name": "configuration-schemas",
+      "description": "Add the schemas of the files under `.sdlc/release/`: schemas/sdlc-release-config/v1/sdlc-release-config.schema.json, schemas/sdlc-release-stage-config/v1/sdlc-release-stage-config.schema.json and schemas/sdlc-release-environment/v1/sdlc-release-environment.schema.json.",
+      "reason": "Request: \"closed, versioned schemas with examples\" and \"Configuration\": \"`.sdlc/release/release.json` can hold everything. A stage or environment can move to its own file\"."
+    },
+    {
+      "name": "invocation-schemas",
+      "description": "Add the schemas of what an invocation receives and returns: schemas/sdlc-release-description/v1/sdlc-release-description.schema.json, schemas/sdlc-release-event/v1/sdlc-release-event.schema.json and schemas/sdlc-release-invocation-output/v1/sdlc-release-invocation-output.schema.json.",
+      "reason": "Request, \"Invocations\": \"The event arrives as JSON on stdin with basic `SDLC_*` variables; JSON may be returned to later steps.\" and \"Receipts\": \"One release description serves WI-0343 and every stage.\""
+    },
+    {
+      "name": "receipt-schema",
+      "description": "Add the schema of the stage receipt, schemas/sdlc-release-stage-receipt/v1/sdlc-release-stage-receipt.schema.json.",
+      "reason": "Request, \"Receipts\": \"record each stage, destination, environment, attempt and override.\""
+    },
+    {
+      "name": "schema-tests",
+      "description": "Add the marked tests of the schemas in the new file tests/release/WI-0356.test.ts.",
+      "reason": "Every acceptance criterion that a schema can enforce is proven by a test that validates documents against it."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-runner-or-command",
+      "description": "Add no runner, no `sdlc release` command, no validator or loader of the release configuration, and no code that reads or writes a file of this contract.",
+      "reason": "Scope limit: \"Documents and schemas only: no runner and no central configuration.\" The runner is WI-0357 and the configuration commands are WI-0358.",
+      "forbiddenFileWrites": [
+        "src/",
+        "scripts/",
+        "bin/",
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-central-configuration-source",
+      "description": "Build no central configuration source and no code that fetches, verifies or applies a central layer; the central layer is specified in the document and the schema only.",
+      "reason": "Scope limit: \"no central configuration\"; request: \"The central layer is specified but not built\".",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "release-settings-stay",
+      "description": "Do not move, copy or redefine the `release` settings that WI-0340 puts in `.sdlc/config.json`, do not change the sdlc configuration schema or defaults, and commit no release configuration for the sdlc repository.",
+      "reason": "Scope limit: \"The settings of WI-0340 stay where that item puts them until the configuration commands move them.\"",
+      "forbiddenFileWrites": [
+        ".sdlc/",
+        "schemas/sdlc-config/",
+        "config/defaults.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-release-receipt-of-wi-0341",
+      "description": "Do not define the release receipt of `sdlc release create`, its schema or where it is stored: WI-0341 defines them. A stage receipt only names the release it belongs to.",
+      "reason": "Request: \"They extend the release receipt of WI-0341\". WI-0341 is a separate work item that is being planned.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-process-document-changes",
+      "description": "Do not change .docs/release-methodology.md, SKILL.md or README.md.",
+      "reason": "The request asks for one design document and schemas. The release methodology already names WI-0356 and its design document as the reference, and WI-0159, which is active, owns that file and SKILL.md.",
+      "forbiddenFileWrites": [
+        ".docs/release-methodology.md",
+        "SKILL.md",
+        "README.md"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0356_REQ_001",
+        "name": "design-document-and-schemas",
+        "description": "The work item must deliver the release stage contract as one design document, .docs/release-stage-contract.md, and seven closed, versioned JSON schemas with examples: the release configuration `.sdlc/release/release.json` (schemas/sdlc-release-config/v1/sdlc-release-config.schema.json), a stage in its own file (schemas/sdlc-release-stage-config/v1/sdlc-release-stage-config.schema.json), an environment in its own file (schemas/sdlc-release-environment/v1/sdlc-release-environment.schema.json), the release description (schemas/sdlc-release-description/v1/sdlc-release-description.schema.json), the event an invocation receives (schemas/sdlc-release-event/v1/sdlc-release-event.schema.json), the JSON an invocation returns (schemas/sdlc-release-invocation-output/v1/sdlc-release-invocation-output.schema.json) and the stage receipt (schemas/sdlc-release-stage-receipt/v1/sdlc-release-stage-receipt.schema.json). The design is easy in the normal case and gives the user full control when needed. Nothing reads these files yet: the runner and the commands are WI-0357 and later.",
+        "reason": "Request, \"Required behavior\": \"Write a design document under `.docs/` and closed, versioned schemas with examples. The design is easy in the normal case and gives the user full control when needed.\" Observed need: \"The contract has to be fixed before the parts are built, because event names and file formats are hard to change later.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0356_REQ_001_AC_001",
+            "description": ".docs/release-stage-contract.md has a part for each of stages and hooks, invocations, configuration files, layers, and receipts. It names each of the seven schemas by its file path and `$id` and says which file or message the schema describes. Every member name, allowed value, default and example the document gives agrees with the schemas."
+          },
+          {
+            "id": "WI-0356_REQ_001_AC_002",
+            "description": "Each of the seven schema files exists at the path the requirement names, has an `$id` of the form `https://schemas.handschuh.dev/sdlc/<name>/v1` with `<name>` the directory name without its `sdlc-` prefix, and holds at least one example in `examples`; every example validates against its own schema."
+          },
+          {
+            "id": "WI-0356_REQ_001_AC_003",
+            "description": "Each schema is closed: a document with an unknown member at its root, or in any object the schema defines with fixed members (a stage, a step, an invocation, a retry setting, a destination, an environment, an attempt, an override, a file entry), is rejected. The only places that accept a name the schemas do not list are maps keyed by a name the user chooses and the JSON an invocation returns for later steps, and the document lists these places."
+          },
+          {
+            "id": "WI-0356_REQ_001_AC_004",
+            "description": "The examples of the release configuration schema, and the document, include a short `release.json` for the normal case in which every configured step is a plain string, and a `release.json` that replaces the action of one step and the whole action of one stage and holds an invocation that sets a time limit, a working directory, a required variable marked secret, the effect of its failure, a `post` condition and retries. Both validate."
+          }
+        ]
+      },
+      {
+        "id": "WI-0356_REQ_002",
+        "name": "stages-and-hooks",
+        "description": "The contract must define four stages with named steps: `release` (`check`, `create`, `push`), `package` (`build`, `collect`, `store`), `publish` for each destination (`check`, `upload`, `verify`) and `deploy` for each environment (`apply`, `health`). Every stage and every step has `pre`, `action` and `post`, each an ordered array of shell invocations. The action of a stage is its steps; a repository can replace the action of one step or the whole action of a stage, and a replaced action must still report what later stages need. sdlc always keeps file hashes, receipts and order, and never overwrites a published version. Updating an installation is not a stage of the publisher's pipeline: its hooks come from the settings of the machine or repository that installs, never from the publisher.",
+        "reason": "Request, \"Stages and hooks\": \"Four stages with named steps: `release` (check, create, push), `package` (build, collect, store), `publish` for each destination (check, upload, verify), `deploy` for each environment (apply, health).\", \"Every stage and every step has `pre`, `action` and `post`, each an ordered array of shell invocations. The action of a stage is its steps; a repository can replace one step or the whole action. A replaced action must still report what later stages need.\", \"sdlc always keeps file hashes, receipts and order, and never overwrites a published version.\" and \"Updating an installation is not a stage of the publisher's pipeline. Its hooks come from the settings of the machine or repository that installs, never from the publisher.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0356_REQ_002_AC_001",
+            "description": "The release configuration schema accepts a configuration that holds the four stages with their named steps: `release` with `check`, `create` and `push`, `package` with `build`, `collect` and `store`, named destinations that each have the `publish` steps `check`, `upload` and `verify`, and named environments that each have the `deploy` steps `apply` and `health`. It rejects any other stage name, `update` included, and a step name the stage does not have, such as `build` under `release`."
+          },
+          {
+            "id": "WI-0356_REQ_002_AC_002",
+            "description": "The release configuration schema accepts `pre`, `action` and `post` on every stage and on every step, each an array of invocations. It accepts a stage whose `action` is given (the whole action replaced) and a stage in which the `action` of one step is given (one step replaced). It rejects any other phase name on a stage or a step. The document states that the order of an array is the order in which its invocations run, and that the action of a stage that is not replaced is its steps in the order the requirement names them."
+          },
+          {
+            "id": "WI-0356_REQ_002_AC_003",
+            "description": "The document states, for each of the four stages, what its action reports for later stages, and that a replaced action reports the same. The invocation output schema defines that report for each stage: it accepts a complete report of each of the four stages and rejects a report that lacks a member the document lists as required for its stage."
+          },
+          {
+            "id": "WI-0356_REQ_002_AC_004",
+            "description": "The document states that, whatever a repository replaces, sdlc keeps the file hashes, the receipts and the order of stages, steps and invocations, and never overwrites a published version. Every file that a stage report or a stage receipt records has a required hash: a file entry without one is rejected by the invocation output schema and by the stage receipt schema."
+          },
+          {
+            "id": "WI-0356_REQ_002_AC_005",
+            "description": "The document states that updating an installation is not a stage of the publisher's pipeline and that the hooks of an update come from the settings of the machine or repository that installs, never from the publisher."
+          }
+        ]
+      },
+      {
+        "id": "WI-0356_REQ_003",
+        "name": "invocations",
+        "description": "An invocation has an `id`, `run` (a shell line or an argument list), a time limit, a working directory and the names of the variables it requires, with the secret ones marked. Its event arrives as JSON on standard input, with basic `SDLC_*` variables, and it may return JSON to later steps. A failed `pre` or `action` stops the stage and a failed `post` warns; each invocation can override that. A `post` invocation has a condition `success`, `failure` or `always` (the default); it runs once after the last attempt, also when `pre` failed, and receives the result, the duration and the number of attempts. Retries are set by `attempts` (default 1), `delay`, `backoff` and `retryOn` (exit codes or timeout), with a default per stage; all attempts share one key, so a script can detect a repeat.",
+        "reason": "Request, \"Invocations\": \"`id`, `run` (a shell line or an argument list), time limit, working directory, and required variable names, with secret ones marked. The event arrives as JSON on stdin with basic `SDLC_*` variables; JSON may be returned to later steps.\", \"A failed `pre` or `action` stops the stage; a failed `post` warns. Each invocation can override that.\", \"`post` has a condition `success`, `failure` or `always` (the default). It runs once after the last attempt, also when `pre` failed, and receives the result, the duration and the number of attempts.\" and \"Retries: `attempts` (default 1), `delay`, `backoff` and `retryOn` (exit codes or timeout), with a default per stage. All attempts share one key, so a script can detect a repeat.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0356_REQ_003_AC_001",
+            "description": "The release configuration schema accepts an invocation object with an `id` and a `run` that is a non-empty shell line, and one whose `run` is a non-empty list of strings, each with a time limit, a working directory and required variable names of which one is marked secret. It rejects an invocation object without `id` or without `run`, and a `run` that is an empty string, an empty list or a list with an entry that is not a string."
+          },
+          {
+            "id": "WI-0356_REQ_003_AC_002",
+            "description": "The event schema describes the JSON an invocation receives on standard input: it requires the stage, the phase, the `id` of the invocation, the number of the attempt, the key the attempts share and the release description, names the step when the invocation belongs to one, and has a place for the JSON that earlier invocations returned. It rejects an event without the key, without the attempt number or without the release description. An event of the `publish` stage names its destination and an event of the `deploy` stage its environment, and the schema rejects either without it. The invocation output schema accepts JSON returned for later steps. The document lists the basic `SDLC_*` variables and states how an invocation returns JSON."
+          },
+          {
+            "id": "WI-0356_REQ_003_AC_003",
+            "description": "The release configuration schema accepts, on an invocation of any phase, the setting that overrides what its failure does, with the two effects stop the stage and warn, and rejects any other value. The document states the defaults: a failed `pre` or `action` invocation stops the stage, and a failed `post` invocation warns."
+          },
+          {
+            "id": "WI-0356_REQ_003_AC_004",
+            "description": "The release configuration schema accepts on a `post` invocation the condition `success`, `failure` or `always`, accepts a `post` invocation without a condition, and rejects any other value. The event schema accepts a `post` event that carries the result, the duration and the number of attempts, and rejects a `post` event without them. The document states that the default condition is `always` and that a `post` invocation runs once after the last attempt, also when `pre` failed."
+          },
+          {
+            "id": "WI-0356_REQ_003_AC_005",
+            "description": "The release configuration schema accepts `attempts`, `delay`, `backoff` and `retryOn` on an invocation and as the retry default of a stage, with `retryOn` entries that are exit codes or `timeout`, and accepts an invocation without retry settings. It rejects an `attempts` that is 0, negative or not an integer, and a `retryOn` entry that is neither an exit code nor `timeout`. The document states that the default of `attempts` is 1 and that every attempt of one invocation receives the same key in its event, by which a script can detect a repeat."
+          }
+        ]
+      },
+      {
+        "id": "WI-0356_REQ_004",
+        "name": "configuration-files",
+        "description": "`.sdlc/release/release.json` can hold the whole configuration. A stage or an environment can move to its own file under `.sdlc/release/`, such as `publish.stage.json` or `environments/production.json`; defining the same thing twice is an error. A plain string is short for one action with default settings. A stage that is left out does not run.",
+        "reason": "Request, \"Configuration\": \"`.sdlc/release/release.json` can hold everything. A stage or environment can move to its own file, such as `publish.stage.json` or `environments/production.json`; defining the same thing twice is an error. A plain string is short for one action with default settings. A stage that is left out does not run.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0356_REQ_004_AC_001",
+            "description": "The release configuration schema accepts one `release.json` that holds all four stages, destinations and environments. The stage file schema accepts one stage in its own file and the environment file schema one environment in its own file, each with every setting that stage or environment can have inside `release.json`, and each rejects an unknown member. The document names the files (`<stage>.stage.json` and `environments/<name>.json` under `.sdlc/release/`) and states that a stage or an environment defined in two places is an error and is not merged."
+          },
+          {
+            "id": "WI-0356_REQ_004_AC_002",
+            "description": "The release configuration schema accepts a plain non-empty string in place of an invocation object and as the whole value of a step, and rejects an empty string in both places. The document states that the string is short for one action invocation that runs that shell line with every setting at its default, and states the `id` such an invocation receives."
+          },
+          {
+            "id": "WI-0356_REQ_004_AC_003",
+            "description": "The release configuration schema requires no stage: a configuration without any stage and one that holds only `package` both validate. The document states that a stage that is left out does not run."
+          }
+        ]
+      },
+      {
+        "id": "WI-0356_REQ_005",
+        "name": "layers",
+        "description": "The configuration is combined from layers in the order built-in, central, repository, environment. `pre` and `post` arrays combine, with outer `pre` first and outer `post` last; the most specific `action` replaces the others; every entry can be traced to its layer. The central layer is specified but not built: each repository pins it by version and hash, and it can mark entries as required. Package and publish read the configuration of the release commit, deploy reads the tip of the primary branch, and the receipt records which commit was used.",
+        "reason": "Request, \"Configuration\": \"Layers in order: built-in, central, repository, environment. `pre` and `post` arrays combine, with outer `pre` first and outer `post` last; the most specific `action` replaces the others. Every entry can be traced to its layer. The central layer is specified but not built: pinned by version and hash in each repository, able to mark entries as required.\" and \"Package and publish read the configuration of the release commit; deploy reads the tip of the primary branch. The receipt records which commit was used.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0356_REQ_005_AC_001",
+            "description": "The document states the four layers in the order built-in, central, repository, environment, that `pre` arrays combine with the outer layer's entries first and `post` arrays with the outer layer's entries last, and that the most specific `action` replaces the others. It holds a worked example with `pre`, `action` and `post` configured in more than one layer that gives the combined order and, for every entry of the result, the layer it came from."
+          },
+          {
+            "id": "WI-0356_REQ_005_AC_002",
+            "description": "The document specifies the central layer: how a repository pins it by version and hash, how the central layer marks an entry as required, what a more specific layer may not do with a required entry, and that no sdlc program reads a central layer yet. The release configuration schema accepts a pin of the central layer with a version and a hash and rejects a pin that lacks either. The mark is a member of the invocation object that the release configuration schema defines, and the schema accepts an invocation object that carries it."
+          },
+          {
+            "id": "WI-0356_REQ_005_AC_003",
+            "description": "The document states that the package and publish stages read the configuration of the release commit and that the deploy stage reads the configuration at the tip of the primary branch. The stage receipt schema requires the commit whose configuration was used and rejects a receipt without it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0356_REQ_006",
+        "name": "receipts-and-release-description",
+        "description": "Stage receipts extend the release receipt of WI-0341: they are stored outside the release tree and record each stage, destination, environment, attempt and override, in a format that allows a shared store later, for CI and several machines. One release description serves WI-0343 and every stage. A stage receipt names the release it belongs to and adds to the release receipt without rewriting it.",
+        "reason": "Request, \"Receipts\": \"They extend the release receipt of WI-0341, are stored outside the release tree, and record each stage, destination, environment, attempt and override. The format allows a shared store later, for CI and several machines.\" and \"One release description serves WI-0343 and every stage.\" WI-0341 is not planned yet, so a stage receipt extends the release receipt by naming its release and adding to it, and this work item defines neither that receipt nor where it is stored (planning commit, Decisions).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0356_REQ_006_AC_001",
+            "description": "The stage receipt schema accepts a receipt of the `release` stage, of the `package` stage, of one `publish` destination and of one `deploy` environment. A receipt names its stage, for `publish` its destination and for `deploy` its environment, each attempt of each invocation that ran with its outcome, and each override of the run with what was overridden and the reason. The schema rejects a `publish` receipt without a destination, a `deploy` receipt without an environment, an attempt without an outcome and an override without a reason. The document defines what counts as an override."
+          },
+          {
+            "id": "WI-0356_REQ_006_AC_002",
+            "description": "The document lists the members by which a stage receipt names the release it belongs to; the stage receipt schema requires them and rejects a receipt without any one of them. The document states that stage receipts are stored outside the release tree, and that they add to the release receipt of WI-0341 and never rewrite it."
+          },
+          {
+            "id": "WI-0356_REQ_006_AC_003",
+            "description": "The document states how the receipt format allows a shared store later, for CI and several machines: how a receipt is identified without a path of the machine that wrote it, and how receipts that different machines write for one release are kept apart or combined."
+          },
+          {
+            "id": "WI-0356_REQ_006_AC_004",
+            "description": "The release description schema describes a release once: it requires the identifier of its own schema and the members the document lists as present at every point of a release, and rejects a description without any one of them. The event schema defines no release members of its own and takes the description by `$ref` to the `$id` of the release description schema: an event of each of the four stages that carries a valid description validates, and an event whose description lacks a required member is rejected. The document states which members of the description exist from which point of the `release` stage on, and that the checks of WI-0343 and the invocations of every stage receive this one description."
+          }
+        ]
+      },
+      {
+        "id": "WI-0356_REQ_007",
+        "name": "documents-and-schemas-only",
+        "description": "The work item must deliver documents and schemas only, with the tests of the schemas: no runner, no command, no central configuration source, and no change to how sdlc reads configuration. The release settings of WI-0340 stay in `.sdlc/config.json`, where that work item puts them, until the configuration commands of WI-0358 move them. Existing behavior is unchanged and the gates pass.",
+        "reason": "Request, \"Scope limits\": \"Documents and schemas only: no runner and no central configuration. The settings of WI-0340 stay where that item puts them until the configuration commands move them.\" The last sentence of the requirement is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0356_REQ_007_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only .docs/release-stage-contract.md, the seven schema files, tests/release/WI-0356.test.ts and paths under .docs/work-items/WI-0356/. It lists no path under `src/`, `scripts/`, `bin/`, `.claude/`, `.sdlc/`, `config/` or `schemas/sdlc-config/`."
+          },
+          {
+            "id": "WI-0356_REQ_007_AC_002",
+            "description": "The document states that the `release` settings of WI-0340 stay in `.sdlc/config.json`, that this contract defines no place for them under `.sdlc/release/`, and that WI-0358 moves them."
+          },
+          {
+            "id": "WI-0356_REQ_007_AC_003",
+            "description": "`yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 and `node ./bin/cli.js work-item validate --work-item WI-0356 --json` exit 0 on the final tip."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0356/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds seven published schemas and a design document. No command, option, output or existing schema changes, and nothing reads the new schemas yet.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
