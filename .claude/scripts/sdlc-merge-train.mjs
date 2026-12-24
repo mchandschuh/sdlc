@@ -43,6 +43,9 @@
 //      is aborted and leaves the plan. A step after the merge that fails never reverts the merge: the remaining steps
 //      still run and the work item is flagged by `sdlc-merge-train` with the failure. `merged <ID> at <merge commit>`
 //      is printed (with `; flagged: <reason>` appended when a step after the merge failed), and the train goes on with the next item.
+//      A `clear` or `flag` of the state script that fails after a merge, here or in step 7, is named in that line with the
+//      last line of its error output (`; <command> failed: <line>`); a `flag` that failed adds `; its reason: <reason>`
+//      to that note and the line does not say `flagged:`.
 //   5. For each `integrate` item in turn, in its own worktree (a worktree that is not clean leaves the item, which is
 //      not ejected for it): the branch is rebased onto the current tip of
 //      the primary branch when that tip is not its ancestor; every configured gate runs on the rebased tip through
@@ -206,6 +209,15 @@ function run(command, args, options = {}) {
 /** The last non-empty line of a command's output, for a reason. */
 function lastLine(output) {
   return lines(output).map((line) => line.trim()).filter(Boolean).at(-1) ?? 'no output';
+}
+
+/**
+ * Runs a state-script command that records something about an item whose merge has landed. Returns undefined when it
+ * succeeded, else a note for the item's line that names the command with the last line of its error output (WI-0345).
+ */
+async function stateCommand(name, args, options) {
+  const result = await run(process.execPath, [STATE_SCRIPT, ...args], options);
+  return result.status === 0 ? undefined : `${name} failed: ${lastLine(result.output)}`;
 }
 
 /** The first finding of the JSON report `validate` printed, else the last line of its output. */
@@ -659,10 +671,13 @@ async function processItem(root, main, item, context, config, emit) {
     }
     const leftBehind = cleanUp(main, worktree, item.branch);
     if (leftBehind !== undefined) notes.push(leftBehind);
-    await run(process.execPath, [STATE_SCRIPT, 'clear', '--work-item', id, '--key', 'rereview']);
+    const uncleared = await stateCommand('clear --key rereview', ['clear', '--work-item', id, '--key', 'rereview']);
+    if (uncleared !== undefined) notes.push(uncleared);
     releaseMainCheckout(root);
     if (stop !== undefined) {
-      await run(process.execPath, [STATE_SCRIPT, 'flag', '--work-item', id, '--by', MERGE_TRAIN_OWNER, '--reason', `${stop}; the merge train stopped`]);
+      const reason = `${stop}; the merge train stopped`;
+      const unflagged = await stateCommand('flag', ['flag', '--work-item', id, '--by', MERGE_TRAIN_OWNER, '--reason', reason]);
+      if (unflagged !== undefined) notes.push(`${unflagged}; its reason: ${reason}`);
       emit(`merged ${id} at ${mergeCommit}${notes.length > 0 ? `; ${notes.join('; ')}` : ''}`);
       return { kind: 'stop', reason: stop, emitted: true };
     }
@@ -802,11 +817,12 @@ async function landPlanLocked(root, main, item, context, config, emit) {
     }
   }
   if (mergeCommit === undefined) return { kind: 'leave' };
-  await run(process.execPath, [STATE_SCRIPT, 'clear', '--work-item', id, '--key', 'planning'], { cwd: main });
+  const uncleared = await stateCommand('clear --key planning', ['clear', '--work-item', id, '--key', 'planning'], { cwd: main });
+  if (uncleared !== undefined) notes.push(uncleared);
   if (failures.length > 0) {
     const reason = oneLine(`${failures.join('; ')}; the merge ${short(mergeCommit)} of ${item.branch} stays on ${primary}`);
-    await run(process.execPath, [STATE_SCRIPT, 'flag', '--work-item', id, '--by', MERGE_TRAIN_OWNER, '--reason', reason], { cwd: main });
-    notes.push(`flagged: ${reason}`);
+    const unflagged = await stateCommand('flag', ['flag', '--work-item', id, '--by', MERGE_TRAIN_OWNER, '--reason', reason], { cwd: main });
+    notes.push(unflagged === undefined ? `flagged: ${reason}` : `${unflagged}; its reason: ${reason}`);
   }
   emit(`merged ${id} at ${mergeCommit}${notes.length > 0 ? `; ${notes.join('; ')}` : ''}`);
   return { kind: 'merged' };

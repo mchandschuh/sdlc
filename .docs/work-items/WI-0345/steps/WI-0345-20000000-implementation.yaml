@@ -73,7 +73,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -177,4 +177,143 @@ task:
         Build the repositories with the helpers of tests/support/claude-entry-dispatch.ts. Start every contending command and holder as an operating-system process of its own that the test can let go, wait for and kill (for example with `spawn`); `state` and `runStateScript` of that file run the scripts of the checkout through the in-process runner of tests/support/orchestrator-state.ts, one command after the other, and a waiting command there would block the test itself. A helper only these tests use stays in their file. WI-0345-10000000_TC-TRAIN-ERROR-LINE builds its repository with the helpers of tests/support/orchestrator-merge-train.ts (`useMergeTrainFixtures`, `createFixture`, `addPlans` with `breakRecord`, `pass`, `itemState`), as tests/orchestrator-merge-train/WI-0293.test.ts does for WI-0293-10000000_TC-PLAN-AFTER-MERGE-FAILURE; it stays in this test file so that it uses the lock holder of the other cases, and a seam variable set for the pass reaches the commands the train runs, because the train passes its environment on to them. Use a temporary HOME and sdlc home, and stop every process a test starts, also when the test fails. The inspection and operational cases get no marker.
       - "Re-pins. None is expected: an uncontended change writes what it wrote before. Run the whole suite before changing any existing assertion; if one must change, it is a re-pin with no marker and no title change, named in the result with the WI-0345 rule that requires it, and its file is requested with `STATE scope-request`."
       - Record fail-before evidence for WI-0345-10000000_TC-BOTH-ORDERS, WI-0345-10000000_TC-DELETION and WI-0345-10000000_TC-OPEN-RECORD-ONCE against the unchanged library and state script (with the test seams added alone, as far as they can be). Run the gates after the final edit and record a verification.tests entry for WI-0345-10000000_TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: Every change of a work item state and of the pause file is one step under a lock across processes, with a bounded wait, owner-only release and recovery from a killed holder. The six commands that decide on an open record decide inside the step, and the merge train names a state command that failed after a merge in the line it prints.
+      changes:
+        - id: WI-0345-20000000_CHANGE-001
+          type: production-code
+          summary: updateItemState, and the new updatePauses, read, change and write or delete under a lock in sdlc-orchestrator/state-locks/ (items/<ID>.lock/ per work item, pauses.lock/ for the pause file). The lock is a directory that is held while it holds a file named <pid>-<uuid>; it is taken by renaming a directory that already holds that file onto the lock path, so a held lock always names its holder and no grace period for a missing record is needed. Release and recovery remove only that uniquely named file, so neither can remove a later holder. A holder whose process is gone or a zombie is recovered. The wait is STATE_LOCK_WAIT_MS (10 s), then an error that names the work item or pause file and the holding process. Temporary files and staging directories of dead processes are removed by the next change. KEEP_STATE leaves a file as it is; writePauses is removed. Test-only seams SDLC_STATE_LOCK_TEST_BEFORE, _HELD and _WAIT_MS are inert unless set.
+          objectiveRefs:
+            - WI-0345-20000000_OBJ-002
+            - WI-0345-20000000_OBJ-003
+            - WI-0345-20000000_OBJ-004
+          paths:
+            - .claude/scripts/sdlc-orchestrator-lib.mjs
+        - id: WI-0345-20000000_CHANGE-002
+          type: documentation
+          summary: The comment at the protected step lists the 17 state-script commands (pause and resume included) and land-plan clear-planning-state, the merge train calls (clearRecord, recordConflict, ejectedLine), the branch refresher record, and the five child-process runs of the state script, each with the locks held there before this work item or none. The runtime-state header comment names state-locks/.
+          objectiveRefs:
+            - WI-0345-20000000_OBJ-001
+          paths:
+            - .claude/scripts/sdlc-orchestrator-lib.mjs
+        - id: WI-0345-20000000_CHANGE-003
+          type: production-code
+          summary: pause and resume use updatePauses. scope-request, amend-request and escalate keep the early refusal and decide again inside the step (same output, exit 2, nothing written or logged). scope-resolve, amend-resolve and escalation-decide take the open record from the state read inside the step and refuse with the same line when it is gone. handoff writes its brief, and clear removes it, inside the step. The usage header describes the lock-busy outcome, including land-plan reporting it as a failed clear-planning-state step.
+          objectiveRefs:
+            - WI-0345-20000000_OBJ-002
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0345-20000000_CHANGE-004
+          type: production-code
+          summary: 'The four state-script commands the train runs after a merge (clear --key rereview, clear --key planning and the two flag runs) add "<command> failed: <last error line>" to the printed line when they fail. A failed flag also adds "; its reason: <reason>" (advisory SR-7 of the strategy review), and "flagged:" is printed only for a flag that exited 0. The header comment of the train describes these notes; nothing else of the train changed.'
+          objectiveRefs:
+            - WI-0345-20000000_OBJ-002
+          paths:
+            - .claude/scripts/sdlc-merge-train.mjs
+        - id: WI-0345-20000000_CHANGE-005
+          type: test-code
+          summary: Twelve marked tests, one per executable case, with real processes on temporary repositories.
+          objectiveRefs:
+            - WI-0345-20000000_OBJ-002
+            - WI-0345-20000000_OBJ-003
+            - WI-0345-20000000_OBJ-004
+          paths:
+            - tests/claude-entry-dispatch/WI-0345.test.ts
+      testImplementations:
+        - testCaseRef: WI-0345-10000000#test-case/WI-0345-10000000_TC-BOTH-ORDERS
+          path: tests/claude-entry-dispatch/WI-0345.test.ts
+          selector: WI-0345-10000000_TC-BOTH-ORDERS a hold and a handoff made at once both survive, whichever process takes the lock first
+          traceMarker: "SDLC-TEST-CASE: WI-0345-10000000_TC-BOTH-ORDERS"
+        - testCaseRef: WI-0345-10000000#test-case/WI-0345-10000000_TC-CONTENTION
+          path: tests/claude-entry-dispatch/WI-0345.test.ts
+          selector: WI-0345-10000000_TC-CONTENTION eight processes that each add a different key to one item state at once all succeed
+          traceMarker: "SDLC-TEST-CASE: WI-0345-10000000_TC-CONTENTION"
+        - testCaseRef: WI-0345-10000000#test-case/WI-0345-10000000_TC-DELETION
+          path: tests/claude-entry-dispatch/WI-0345.test.ts
+          selector: WI-0345-10000000_TC-DELETION clearing the last key at the same time as another change ends as the two made one after the other
+          traceMarker: "SDLC-TEST-CASE: WI-0345-10000000_TC-DELETION"
+        - testCaseRef: WI-0345-10000000#test-case/WI-0345-10000000_TC-OPEN-RECORD-ONCE
+          path: tests/claude-entry-dispatch/WI-0345.test.ts
+          selector: WI-0345-10000000_TC-OPEN-RECORD-ONCE of two escalate, scope-request or amend-request runs exactly one records, the other is refused as open
+          traceMarker: "SDLC-TEST-CASE: WI-0345-10000000_TC-OPEN-RECORD-ONCE"
+        - testCaseRef: WI-0345-10000000#test-case/WI-0345-10000000_TC-RESOLVE-ONCE
+          path: tests/claude-entry-dispatch/WI-0345.test.ts
+          selector: WI-0345-10000000_TC-RESOLVE-ONCE two escalation-decide, scope-resolve or amend-resolve runs resolve an open record exactly once
+          traceMarker: "SDLC-TEST-CASE: WI-0345-10000000_TC-RESOLVE-ONCE"
+        - testCaseRef: WI-0345-10000000#test-case/WI-0345-10000000_TC-PAUSES
+          path: tests/claude-entry-dispatch/WI-0345.test.ts
+          selector: WI-0345-10000000_TC-PAUSES two pause runs, and a pause with a resume of another stage, made at once both take effect
+          traceMarker: "SDLC-TEST-CASE: WI-0345-10000000_TC-PAUSES"
+        - testCaseRef: WI-0345-10000000#test-case/WI-0345-10000000_TC-BUSY-ERROR
+          path: tests/claude-entry-dispatch/WI-0345.test.ts
+          selector: WI-0345-10000000_TC-BUSY-ERROR a change that finds the lock held beyond the bound exits 1 with a retry line and changes nothing
+          traceMarker: "SDLC-TEST-CASE: WI-0345-10000000_TC-BUSY-ERROR"
+        - testCaseRef: WI-0345-10000000#test-case/WI-0345-10000000_TC-TRAIN-ERROR-LINE
+          path: tests/claude-entry-dispatch/WI-0345.test.ts
+          selector: WI-0345-10000000_TC-TRAIN-ERROR-LINE the merge train names a clear and a flag that fail on a held state lock in its merged line
+          traceMarker: "SDLC-TEST-CASE: WI-0345-10000000_TC-TRAIN-ERROR-LINE"
+        - testCaseRef: WI-0345-10000000#test-case/WI-0345-10000000_TC-DIFFERENT-ITEMS
+          path: tests/claude-entry-dispatch/WI-0345.test.ts
+          selector: WI-0345-10000000_TC-DIFFERENT-ITEMS a change of one work item does not wait for the lock of another
+          traceMarker: "SDLC-TEST-CASE: WI-0345-10000000_TC-DIFFERENT-ITEMS"
+        - testCaseRef: WI-0345-10000000#test-case/WI-0345-10000000_TC-OWNER-RELEASE
+          path: tests/claude-entry-dispatch/WI-0345.test.ts
+          selector: WI-0345-10000000_TC-OWNER-RELEASE an old holder whose lock was recovered does not release the lock of the new holder
+          traceMarker: "SDLC-TEST-CASE: WI-0345-10000000_TC-OWNER-RELEASE"
+        - testCaseRef: WI-0345-10000000#test-case/WI-0345-10000000_TC-KILLED-WRITER
+          path: tests/claude-entry-dispatch/WI-0345.test.ts
+          selector: WI-0345-10000000_TC-KILLED-WRITER a writer killed while it holds the lock leaves valid JSON, and the next changes recover
+          traceMarker: "SDLC-TEST-CASE: WI-0345-10000000_TC-KILLED-WRITER"
+        - testCaseRef: WI-0345-10000000#test-case/WI-0345-10000000_TC-NO-LEFTOVERS
+          path: tests/claude-entry-dispatch/WI-0345.test.ts
+          selector: WI-0345-10000000_TC-NO-LEFTOVERS uncontended changes leave no lock or temporary file, and status changes nothing and waits for no lock
+          traceMarker: "SDLC-TEST-CASE: WI-0345-10000000_TC-NO-LEFTOVERS"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0345-20000000_OBJ-001
+        - WI-0345-20000000_OBJ-002
+        - WI-0345-20000000_OBJ-003
+        - WI-0345-20000000_OBJ-004
+      tests:
+        - id: WI-0345-20000000_EXEC-NEW-TESTS
+          type: integration
+          testCaseRefs:
+            - WI-0345-10000000#test-case/WI-0345-10000000_TC-BOTH-ORDERS
+            - WI-0345-10000000#test-case/WI-0345-10000000_TC-CONTENTION
+            - WI-0345-10000000#test-case/WI-0345-10000000_TC-DELETION
+            - WI-0345-10000000#test-case/WI-0345-10000000_TC-OPEN-RECORD-ONCE
+            - WI-0345-10000000#test-case/WI-0345-10000000_TC-RESOLVE-ONCE
+            - WI-0345-10000000#test-case/WI-0345-10000000_TC-PAUSES
+            - WI-0345-10000000#test-case/WI-0345-10000000_TC-BUSY-ERROR
+            - WI-0345-10000000#test-case/WI-0345-10000000_TC-TRAIN-ERROR-LINE
+            - WI-0345-10000000#test-case/WI-0345-10000000_TC-DIFFERENT-ITEMS
+            - WI-0345-10000000#test-case/WI-0345-10000000_TC-OWNER-RELEASE
+            - WI-0345-10000000#test-case/WI-0345-10000000_TC-KILLED-WRITER
+            - WI-0345-10000000#test-case/WI-0345-10000000_TC-NO-LEFTOVERS
+          command: yarn vitest run tests/claude-entry-dispatch/WI-0345.test.ts
+          status: passed
+          result: "With the change: Test Files 1 passed, Tests 12 passed (12); the file also ran in the final yarn test. Fail-without-change, against the library and state script with only the test seams added (updateItemState and updatePauses read, changed and wrote with no lock): first run, Tests 9 failed | 3 passed (12). TC-BOTH-ORDERS and TC-DELETION failed because the second process did not wait while the first was held; TC-CONTENTION kept 2 of the 8 keys; TC-OPEN-RECORD-ONCE (escalate) and TC-RESOLVE-ONCE (escalation-decide) had both runs exit 0; TC-BUSY-ERROR had hold exit 0; TC-TRAIN-ERROR-LINE printed flagged: and no failed clear. TC-OWNER-RELEASE and TC-KILLED-WRITER failed on ENOENT because no lock directory exists, not on an assertion about behavior. TC-PAUSES passed in that run because its two commands were only let go together; its body was changed to hold the first process while the second runs, and a second run of it alone against the same unprotected code failed (the second process did not wait). TC-DIFFERENT-ITEMS and TC-NO-LEFTOVERS pass either way: with no lock there is nothing another item could wait for and nothing to leave behind; they guard against a lock that is too broad or is left over. The two runs differ only in the body of TC-PAUSES."
+        - id: WI-0345-20000000_EXEC-CALLER-INVENTORY
+          type: inspection
+          testCaseRefs:
+            - WI-0345-10000000#test-case/WI-0345-10000000_TC-CALLER-INVENTORY
+          command: grep -nE "updateItemState|updatePauses|writePauses" .claude/scripts/*.mjs; grep -nE "itemStatePath|pausesPath|'items'" .claude/scripts/*.mjs; grep -nE "STATE_SCRIPT|sdlc-orchestrator-state\.mjs'" .claude/scripts/*.mjs; grep -rn writePauses --include=*.ts --include=*.mjs --include=*.js . (without node_modules, dist and scratch)
+          status: passed
+          result: "updateItemState is called 16 times in the state script (land-plan clear-planning-state and the commands planning, handoff, flag, hold, wait-planning, clear, rereview, scope-request, scope-resolve, amend-request, amend-resolve, merge-as-is, escalate, escalation-decide, primary-gates-admit), updatePauses twice (pause, resume), updateItemState three times in the merge train (lines of clearRecord, recordConflict, ejectedLine) and once in the branch refresher (refresh). All are in the list. Item and pause files are written or removed only in updateItemState and updatePauses; writePauses has no remaining reference. Child processes of the state script that change item or pause state: the four merge-train commands through stateCommand (processItem: clear --key rereview, flag; landPlanLocked: clear --key planning, flag) and the handoff of the branch refresher. Its gate-run children and the train validate child change no item state. Locks were checked against the code around each call: the state commands take none of their own (land-plan takes the integrator lock of the primary branch); clearRecord and recordConflict run from select before runTrain takes the integrator lock; ejectedLine runs under it; the refresher holds the branch lock. Each of the four train commands was read: a status other than 0 pushes the command and the last line of its output into notes, which the merged line prints, and flagged: is pushed only when flag exited 0."
+        - id: WI-0345-20000000_EXEC-SCOPE-AND-GATES
+          type: operational
+          testCaseRefs:
+            - WI-0345-10000000#test-case/WI-0345-10000000_TC-SCOPE-AND-GATES
+          command: git diff --name-only master...HEAD; git diff master...HEAD -- tests/; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0345 --json
+          status: passed
+          result: "After the final edit of production and test code, each through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (Test Files 163 passed, Tests 2020 passed | 1 skipped of 2021). work-item validate --work-item WI-0345 --json exit 0 with this record. git diff --name-only master...HEAD lists the three scripts, tests/claude-entry-dispatch/WI-0345.test.ts and files under .docs/work-items/WI-0345/ only; the test diff adds that one new file and removes or changes no existing test, marker or assertion, so there is no re-pin."
+    limitations:
+      - "A dead holder whose process id has been reused by a running process is judged alive: changes of that item (or of the pause file) end with the retry error until that process ends or the lock directory is removed. A zombie holder is recognized through /proc only."
+      - A process that loaded the library before this work item landed (a running merge train or branch refresher) changes item state without the lock until it is restarted.
+      - Taking the lock relies on a rename onto an empty directory, as POSIX allows; it was not run on Windows.
+      - clear --key rereview and flag of an integrate item in processItem are verified by reading only; TC-TRAIN-ERROR-LINE runs the two commands of a plan landing.
+      - "processItem runs those two commands without cwd or --repository, so a train started with --repository from another directory runs them on the wrong repository. This predates WI-0345 and the plan excludes changing it; a failure of them is now visible in the printed line. A request draft of the strategy review exists: WI-0345-sdlc-strategy-reviewer-merge-train-state-commands-ignore-repository.md."
+      - While the merge train waits for a lock in its own updateItemState calls it blocks its event loop for at most the bound, so a signal is handled after that.
