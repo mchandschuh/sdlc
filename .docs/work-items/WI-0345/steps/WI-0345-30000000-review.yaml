@@ -56,7 +56,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -127,4 +127,125 @@ task:
         ref: .docs/work-items/WI-0345/steps/WI-0345-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1, branch tip bb543851. No high finding. WI-0345_REQ_001 to WI-0345_REQ_005 are met. typecheck, build, the full suite (163 files, 2020 passed, 1 skipped, 0 failed) and work-item validate pass; work-item trace reports 66 rows, 0 gaps; paths-check, evidence-check and plan-currency report no finding; 13 source mutations on a copy outside the worktree each failed every test expected to fail (only those tests were run per mutation); proof-check reports 12 fails, 0 passes-without-change, 0 not-run. No escalation: master has no .docs/repository-guidelines.md. Five lesser observations are recorded as not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "WI-0345_REQ_001_AC_001 is met (TC-CALLER-INVENTORY, repeated by the reviewer). Searches of .claude/scripts for updateItemState|updatePauses|writePauses, itemStatePath|pausesPath|'items'|pauses.json, writeJsonFile(|rmSync( and STATE_SCRIPT|orchestrator-state, and of tests, scripts, .claude/hooks and src for writePauses, found: 16 updateItemState calls in the state script (land-plan clear-planning-state and planning, handoff, flag, hold, wait-planning, clear, rereview, scope-request, scope-resolve, amend-request, amend-resolve, merge-as-is, escalate, escalation-decide, primary-gates-admit), 2 updatePauses calls (pause, resume), 3 updateItemState calls in the merge train (clearRecord, recordConflict, ejectedLine), 1 in the branch refresher (record), and 5 child processes of the state script that change item state (the train's clear --key rereview, clear --key planning and two flag runs, and the refresher's handoff). No writePauses reference remains, and items/<ID>.json and pauses.json are written or removed only in updateItemState and updatePauses (the other removals are locks, gate turns, claims and records of other kinds). The comment names every one of them and no other. The named locks were checked against the code: clearRecord and recordConflict run from select before runTrain takes the integrator lock; every ejectedLine and the train's flag after a merge run after the main-checkout lock was released or before it was taken; clear after a merge and both commands of a plan landing run under both locks; the refresher holds the branch lock; land-plan takes the integrator lock itself and only checks that main-checkout is free."
+        evidenceRefs:
+          - WI-0345-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "WI-0345_REQ_002_AC_001, WI-0345_REQ_002_AC_002, WI-0345_REQ_002_AC_003, WI-0345_REQ_002_AC_004, WI-0345_REQ_002_AC_005, WI-0345_REQ_002_AC_006, WI-0345_REQ_003_AC_001, WI-0345_REQ_003_AC_002 and WI-0345_REQ_004_AC_001 are met. updateItemState and updatePauses read, change and write or delete under one lock per work item and one for the pause file; no change callback decides on state read before the lock (planning, clear and wait-planning derive from current), and the six commands decide again inside the step and keep their refusals and exit statuses, the rejected paths included (existing tests). The wait is bounded by STATE_LOCK_WAIT_MS and ends in one error line that names the subject, the holding process, the unchanged state and the retry; land-plan's step wrapper reports it as the failed step clear-planning-state and neither the message nor the usage header says to run land-plan again. The lock is taken by renaming a directory that already holds the holder's uniquely named file, release and recovery remove only that file, and rmdir fails on a later holder's lock. writeJsonFile still writes <path>.<pid>.tmp and renames it, which matches the sweep. A lock timeout thrown in the train or the refresher leaves no orchestrator lock held (finally blocks of runTrain, trainPass and handle). The four train commands put command and last error line into the printed line, and flagged: is printed only for a flag that exited 0. The test seams are inert unless their variables are set. Each of 13 mutations (release removes the lock directory, no dead-holder recovery, one lock for all items, no temporary-file sweep, read before the lock for items and for pauses, no inner check in scope-request and amend-request, outer record in scope-resolve and amend-resolve, brief removed outside the step, flagged: always printed, clear status dropped) failed every case expected to fail; only those cases were run for it."
+        evidenceRefs:
+          - WI-0345-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0345-30000000_FIND-001"
+          - "#finding/WI-0345-30000000_FIND-002"
+          - "#finding/WI-0345-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: WI-0345_REQ_005_AC_001 and WI-0345_REQ_005_AC_002 are met. No lock or temporary file remains after a change or after the error once the holder released (TC-NO-LEFTOVERS, TC-BUSY-ERROR); no new state store; readers, the other locks, the branch refresher, the CLI, agent definitions, hooks and schemas are unchanged, and the merge train changes only at the four state commands, with their helper and header comment. git diff master...HEAD lists the three scripts and one new test file, all in ownedPaths, and the work item's records; no existing test, marker or assertion changed, so there is no re-pin; no forbiddenFileWrites path is touched. The tests use temporary repositories with a temporary HOME and kill the processes they start. Each of the 12 executable cases has one testImplementations entry and one marker directly above its test, the inspection and operational cases have a passed execution, and the gates pass.
+        evidenceRefs:
+          - WI-0345-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0345-30000000_FIND-004"
+          - "#finding/WI-0345-30000000_FIND-005"
+    findings:
+      - id: WI-0345-30000000_FIND-001
+        severity: informational
+        status: not-applicable
+        message: Lesser, not pursued. A waiter killed between mkdirSync of its staging directory and renameSync onto the lock path leaves <name>.lock.<pid>-<uuid>/ until the next change of the same item (or of the pause file) sweeps it. It holds no lock and blocks nothing; the window is between two consecutive system calls.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-lib.mjs
+        evidenceRefs: []
+      - id: WI-0345-30000000_FIND-002
+        severity: informational
+        status: not-applicable
+        message: Lesser, not pursued. A file in a lock directory whose name does not begin with a process id is never recovered, and the error then says "another process". Only a manual edit of the orchestrator state can create one; keeping the lock held is the safe outcome.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-lib.mjs
+        evidenceRefs: []
+      - id: WI-0345-30000000_FIND-003
+        severity: informational
+        status: not-applicable
+        message: Lesser, not pursued. The merge train's remembered() reads the item state before the protected step, judges whether mergeTrainEjection or mergeTrainConflict still holds, and removes it inside the step. Only the train writes these two keys, under one train per repository, so no independent change can be lost; the plan excludes changing the train beyond its four state commands.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/scripts/sdlc-merge-train.mjs
+        evidenceRefs: []
+      - id: WI-0345-30000000_FIND-004
+        severity: informational
+        status: not-applicable
+        message: Lesser, predates this work item. processItem runs clear --key rereview and flag without cwd or --repository, so a train started with --repository from another directory addresses the wrong repository; a failure of them is now visible in the printed line. A draft already exists (WI-0345-sdlc-strategy-reviewer-merge-train-state-commands-ignore-repository, proposal-only, waiting for the user).
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .claude/scripts/sdlc-merge-train.mjs
+        evidenceRefs: []
+      - id: WI-0345-30000000_FIND-005
+        severity: informational
+        status: not-applicable
+        message: "Lesser, predates this work item. The control child run of tests/git-config-isolation.test.ts (WI-0068-10000000_TC-HOSTILE-CONTROL) collects test copies under .claude/.scratch/: the reviewer's first full-suite run failed there (expected 8 to be 4) while the reviewer's mutation copy lay in the scratch directory; after the copy was moved outside the worktree the same tip passed. A draft already exists (WI-0338-sdlc-implementer-control-run-collects-scratch-tests)."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/git-config-isolation.test.ts
+        evidenceRefs: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0345-20000000#result/implementation
+        claim: git diff master...HEAD (tip bb543851, merge base c7bf3b28) of the three scripts and the new test file was read in full; every changed path is inside ownedPaths or the work item records.
+        tier: static
+        source: agent
+      - id: EVID-002
+        kind: validation
+        ref: .claude/.scratch/WI-0345/reviewer-test-2.json
+        claim: "yarn typecheck and yarn build exit 0 (reviewer-gates.log) and yarn test exit 0 through STATE gate-run: 163 files, 2020 passed, 1 skipped, 0 failed (reviewer-gates-2.log). The first run, reviewer-test.json, had the one failure of FIND-005."
+        tier: integration
+        source: agent
+      - id: EVID-003
+        kind: validation
+        ref: .claude/.scratch/WI-0345/reviewer-validate.json
+        claim: work-item validate --work-item WI-0345 --json through STATE gate-run reports valid with 0 invalid and 0 unresolved references, and STATE validate exits 0; work-item trace reports 66 rows, 0 gaps (reviewer-trace.txt). work-item merge-check is not registered in this build, so it was not run.
+        tier: cli-audit
+        source: agent
+      - id: EVID-004
+        kind: test
+        ref: .claude/.scratch/WI-0345/reviewer-mutate.py
+        claim: The unmutated copy passed all 12 tests and each of 13 mutations failed every case it was expected to fail; only those cases were run for each mutation (reviewer-mutations-batch1.json to reviewer-mutations-batch3.json).
+        tier: integration
+        source: agent
+      - id: EVID-005
+        kind: command
+        ref: .claude/.scratch/WI-0345/reviewer-proof-check.json
+        claim: work-item proof-check reports 12 fails, 0 passes-without-change, 0 not-run, no removed test and no lower count. Without the change the test seams do not exist, so this shows only that no test passes without it; the mutations carry the per-behavior proof.
+        tier: cli-audit
+        source: agent
+    limitations:
+      - The clear --key rereview and flag runs of an integrate item in processItem were verified by reading; TC-TRAIN-ERROR-LINE runs the two commands of a plan landing.
+      - The exception for land-plan was verified by reading its step wrapper; no test runs land-plan against a held lock.
+      - The zombie-holder check and recovery under a reused process id have no test; the implementer records the reused id as a limit.
+      - A merge train or branch refresher loaded before this work item lands changes item state without the lock until it is restarted.
+      - Windows and filesystems without POSIX rename-onto-empty-directory were not examined.
+      - The branch is 23 commits behind master; git merge-tree merges it without a conflict and plan-currency reports no landing that touches the plan. Gates were run on the branch tip, not on a rebased tip.
+    nonClaims:
+      - This decision does not mutate the implementation task lifecycle.
+      - This decision does not authorize deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0345-30000000_EXEC-REVIEW-001
+      status: succeeded
