@@ -1,0 +1,68 @@
+{
+  "workItemId": "WI-0341",
+  "round": 1,
+  "commit": "7c61806c902c94e14e5f78e050bdbd5c319d81c4",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0341_REQ_005_AC_001",
+      "problem": "The request says \"A repeat after a lost response returns the receipt and makes no second release.\" The plan returns the receipt only while the tip is still the release commit (WI-0341_REQ_005; Decisions: \"After the tip has moved, the receipt is read from its ref and the command takes the normal path\"). On the normal path, when any commit that completes no work item has landed since the release, the completed set since the new tag is empty and gate R2 fails (WI-0216_REQ_002: \"R2 (the completed set is non-empty and has an impact)\"). The repeat then exits 1 naming R2 and returns no receipt. WI-0341_REQ_005_AC_001 and TC-REPEAT only repeat at an unmoved tip, so both pass while the request sentence is violated. The command has no option to read a receipt.",
+      "fix": "Keep the command without a new option. In WI-0341_REQ_005 add: when T is not itself a release with a receipt, the highest annotated SemVer tag reachable from T has a receipt at refs/sdlc/release-receipts/<version> that names that tag's commit and tag object, and no work item with an impact is complete since it (the state in which gate R2 would fail), the command runs no release gate or installed-result check, creates and changes no ref, and returns that receipt with created false. The checkout step then works against T: a version file that holds its content at T is left, one that holds the content of the release commit's parent is set to its content at T, any other fails the step. Add the sentence to AC_001, and to TC-REPEAT one step: commit an unrelated file on main after the release, run `release create --json`, expect exit 0, created false, the same receipt, unchanged `git for-each-ref` and an empty stub log. Adjust the implementation step \"Repeat\", the WI-0217_REQ_001 amendment reason and the Decisions entry; state there that once further work with an impact is complete the command makes the next release and the earlier receipt is read from its ref."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0341-10000000_TC-GATE-FAILS",
+      "problem": "FIX-GATE-STUBS only records and exits, so an implementation that lets gate commands write to the command's own stdout or stderr passes every case, although WI-0341_REQ_001_AC_003 requires nothing on stdout and exactly one stderr line and AC_004_002 requires exactly one JSON document. Real gates print much output. TC-GATE-FAILS Input B also runs without `--json` only, while AC_003 says \"with and without `--json`\" for R6 too.",
+      "fix": "In FIX-GATE-STUBS have every stub print one marker line to stdout and one to stderr, so that the existing passCriteria of TC-GATE-FAILS and TC-RECEIPT bind. In TC-GATE-FAILS run Input B also with `--json` on a fresh copy."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0341_REQ_001_AC_001",
+      "problem": "Every case configures at most one `release.versionFiles` entry per file. An implementation that rewrites each entry from the file's bytes at T, keyed by path, keeps only the last of two entries that share a path and passes all cases, although \"The release commit sets every configured version file\". A shared path is likely for an npm package-lock.json of lockfileVersion 2 or 3, which holds the version at `/version` and at `/packages//version` (general npm knowledge, not checked in this repository).",
+      "fix": "In the passing fixture of TC-MAIN-VERSION-FILES give package-lock.json both version properties and configure two entries for it (`/version` and `/packages//version`); the passCriteria then require both values replaced in the one file. State in WI-0341_REQ_001 that entries sharing a path are all applied."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0341_REQ_003",
+      "problem": "WI-0341_REQ_003 says the checkout step never overwrites a change, but two changes can be lost. (a) The implementation step follows bringInLine of src/core/work-item-update-priority.ts, which starts with `git reset <commit> -- <paths>`: a staged change of a version file whose working file still holds the parent's content is discarded. (b) The `other-branch` state is defined for the repeat only, so a first run whose operator switched the checkout to another branch during the gates would write the release version into that branch's files and index.",
+      "fix": "In WI-0341_REQ_003 and the step \"Checkout step\": the content test applies to the index entry as well as the working file (either one holding other content fails the step and both are left), and every run, not only a repeat, leaves a checkout that does not have the primary branch checked out untouched with state `other-branch`. In TC-CHECKOUT-STEP Run 4 the changed content may be staged."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0341-10000000_TC-GATE-FAILS",
+      "problem": "The strategy's first nonGoal says the tests of WI-0216, WI-0217 and WI-0340 cover that `release create` stops on the checks. WI-0217's TC-CHECK-FAILS covers R1, R4 and the missing baseline only, and the WI-0340 test strategy has no `release create` case, so no test shows that disagreeing version files (gate `versions`) stop `release create` before it rewrites them.",
+      "fix": "Add to TC-GATE-FAILS an input whose two configured version files hold different versions at T: exit 1 with one line naming `versions`, no gate command run, refs and checkout unchanged. Correct the nonGoal sentence."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-2", "SR-3", "SR-4"],
+    "2": ["SR-2", "SR-5"],
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "The behavior of SR-1 is inferred from the plan and WI-0216_REQ_002: `sdlc release check` and `release create` do not exist on master yet.",
+    "The planner's Git probes of the single reference transaction, the reference-transaction hook and the index lock were not run again.",
+    "WI-0217 and WI-0340 are not implemented, so the files, tests and seams the plan attributes to them were checked against their plans only. The WI-0338 resolver was read on its context branch for its export signatures and refusal message only.",
+    "The test-strategy schema was not read directly; `sdlc work-item validate --work-item WI-0341` passed (4 of 4 objects, no findings).",
+    "Open work items were searched for a missing dependency by title (release, tag, receipt, version, primary), not by reading each request."
+  ]
+}

@@ -1,0 +1,356 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0341",
+  "status": "planned",
+  "title": "Make sdlc release create work in any repository, with a receipt and safe recovery",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "sdlc-claude-entry (owner's roadmap and request of 2026-12-17)",
+  "fromRepository": "vector",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Make `sdlc release create` (WI-0217) work in any repository, on the primary branch WI-0338's resolver resolves for a write and with the release settings of WI-0340. The release commit sets every configured version file, and the release gates and the installed-result check of the settings run in a temporary checkout of that commit, in place of WI-0217's fixed commands. The branch, the annotated tag and a receipt change in one Git reference transaction against the expected old tip and an absent tag, or nothing changes. The receipt is a Git blob at `refs/sdlc/release-receipts/X.Y.Z`, outside the release tree, and names the version, the commit, the tag object, the previous release, the completed work items, the gate evidence and digests. Bringing the checkout in line is a separate step that a later run repeats and whose failure no longer undoes the release. A repeat returns the receipt of the last release and makes no second release, at the released tip and after commits that complete no work item with an impact, so a caller learns what an interrupted run achieved by running the command again. A person can still run the command by hand; the agent guard refuses it for every role, also when sdlc is called through the shim file. The command never pushes, and no release is made in this repository.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0341-release-create-any-repository",
+      "created": false,
+      "rationale": "Isolates the generalized release creation, the receipt and report schemas, the guard rule, the documentation, the help files and the tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\nRoadmap item S04 of Vector's intake roadmap.\n\n## Observed need\n\nWI-0217 plans `sdlc release create` for the sdlc repository: it runs fixed yarn commands, checks `bin/cli.js --version` and changes only `package.json`. Other repositories cannot use that, and a program cannot tell what an interrupted release achieved.\n\n## Required behavior\n\n- `sdlc release create` works in every bound repository with the settings of S03. The release commit sets every configured version file, and the gates run on that exact tree.\n- The branch and the annotated tag change together, against the expected old tip and an absent tag, or neither changes. Bringing a checkout in line is a separate, repeatable step.\n- A receipt, stored outside the release tree, names the version, commit, tag object, previous release, completed work items, gate evidence and digests. A repeat after a lost response returns the receipt and makes no second release.\n- Tests: two releases at once, a branch that moves, an existing tag, and an interruption before and after each change.\n- Running the command by hand stays possible. Agents cannot run it.\n\nDepends on: S03, WI-0217. Related: WI-0218.\n\n## Scope limits\n\nThe command itself never pushes. Automatic release and push are S06.\n",
+    "sha256": "e8e79bbb684edfe2720633591c63e4cf0d522a4e12a1ae0c052563cf774f556f"
+  },
+  "dependsOn": [
+    "WI-0217",
+    "WI-0338",
+    "WI-0340"
+  ],
+  "scope": [
+    {
+      "name": "release-create-generalized",
+      "description": "Change src/core/release-create.ts and src/cli/commands/release/create.command.ts (created by WI-0217): the primary branch from the write resolution of WI-0338's resolver; the release commit that sets every `release.versionFiles` entry; gates R5 and R6 from `release.gates` and `release.installedCheck`; the reference transaction of the branch, the tag and the receipt; the separate checkout step with exit status 2; and the receipt lookup before any gate of the check is evaluated. src/core/release-check.ts (WI-0216, WI-0340) changes only if an export the command needs is missing.",
+      "reason": "Request: \"`sdlc release create` works in every bound repository with the settings of S03. The release commit sets every configured version file, and the gates run on that exact tree.\", \"The branch and the annotated tag change together, against the expected old tip and an absent tag, or neither changes. Bringing a checkout in line is a separate, repeatable step.\" and \"A repeat after a lost response returns the receipt and makes no second release.\""
+    },
+    {
+      "name": "receipt-and-report",
+      "description": "Add the receipt (src/core/release-receipt.ts and the closed schema schemas/sdlc-release-receipt/v1/sdlc-release-receipt.schema.json), stored as a Git blob at `refs/sdlc/release-receipts/X.Y.Z`, and the report sdlc-cli-release-create/v2 (schemas/sdlc-cli-release-create/v2/sdlc-cli-release-create.schema.json); the v1 report schema file stays.",
+      "reason": "Request: \"A receipt, stored outside the release tree, names the version, commit, tag object, previous release, completed work items, gate evidence and digests.\""
+    },
+    {
+      "name": "agent-guard",
+      "description": "Make the universal rule of .claude/hooks/sdlc-agent-guard.mjs that refuses `release create` (WI-0217) also refuse it when sdlc is called as the shim file `sdlc.mjs`, directly or after `node`.",
+      "reason": "Request: \"Running the command by hand stays possible. Agents cannot run it.\""
+    },
+    {
+      "name": "help-and-guide",
+      "description": "Update the command's help metadata, tests/fixtures/cli-help/release-create.txt, the characterization rows of `release create`, the SKILL.md row and description of the command, and .docs/release-methodology.md (WI-0159).",
+      "reason": "SKILL.md section 2 requires the golden help file and the characterization rows to follow a changed command, and both documents describe `release create` (WI-0217_REQ_007)."
+    },
+    {
+      "name": "tests",
+      "description": "Add tests/release/WI-0341.test.ts (temporary repositories, stub gate commands, a reference-transaction hook that records transactions, seams and killed child processes) and tests/agent-definitions/WI-0341.test.ts (the guard), and change WI-0217's tests in tests/release-create.test.ts where this work item changes the behavior they pin.",
+      "reason": "Request: \"Tests: two releases at once, a branch that moves, an existing tag, and an interruption before and after each change.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-push-no-automatic-release",
+      "description": "The command never pushes, fetches or otherwise contacts a Git remote, and nothing here releases automatically: automatic release and push are WI-0343 (S06). The receipt ref is not pushed.",
+      "reason": "Scope limit: \"The command itself never pushes. Automatic release and push are S06.\"",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    },
+    {
+      "name": "no-new-command-or-stage",
+      "description": "Add no command and no option: the repeat of `sdlc release create` is how the receipt is read again and the checkout step repeated. Build no release stages, hooks, runner, packages, publication or delivery (WI-0356 to WI-0363), which extend the receipt later, and do not move the release settings (WI-0358).",
+      "reason": "The request names one command. WI-0356 states that its receipts \"extend the release receipt of WI-0341\".",
+      "forbiddenFileWrites": [
+        "src/cli/main.ts",
+        "src/cli/commands/work-item/",
+        "src/cli/commands/task/",
+        "src/cli/commands/ref/",
+        "src/cli/commands/hook/",
+        "src/core/work-item-validation.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "settings-check-baseline-and-resolver-unchanged",
+      "description": "Do not change the `release` setting or how the configuration is read, `sdlc release check` and its report, `sdlc release baseline` and its record, WI-0216's version rule, or WI-0338's resolver. Whether agents may run `sdlc release baseline` is not decided here: the request speaks of `release create` only.",
+      "reason": "Request: \"with the settings of S03\". The settings, the check and the first baseline are WI-0340, the resolver is WI-0338.",
+      "forbiddenFileWrites": [
+        "src/core/primary-branch.ts",
+        "src/core/release-baseline.ts",
+        "src/cli/commands/release/check.command.ts",
+        "src/cli/commands/release/baseline.command.ts",
+        "schemas/sdlc-config/",
+        "schemas/sdlc-cli-release-check/",
+        "schemas/sdlc-release-baseline/",
+        "schemas/sdlc-cli-release-create/v1/",
+        "config/defaults.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-hook-installer-or-other-guard-change",
+      "description": "Do not change the Git hooks (pre-push is WI-0218), the installer, the shim, the launcher, the orchestrator scripts or the agent definitions. In the agent guard change only the refusal of `release create`: that the guard does not classify a call of the shim file as an sdlc call for its other rules is a separate defect, queued as the request draft `WI-0341-sdlc-planner-guard-shim-file-not-an-sdlc-call`.",
+      "reason": "The request asks for no hook or installer change, and names one command that agents cannot run.",
+      "forbiddenFileWrites": [
+        "scripts/",
+        "bin/",
+        ".claude/scripts/",
+        ".claude/agents/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-release-in-this-repository",
+      "description": "Do not run `sdlc release create` in this repository, create no tag here, and do not change its `.sdlc/config.json`, package.json or yarn.lock: which release gates, installed-result check and version files the sdlc repository uses is the owner's setting. No test runs the command outside a temporary repository.",
+      "reason": "WI-0217 and WI-0340 leave releasing the sdlc repository and its `release` setting to the owner; the request changes neither.",
+      "forbiddenFileWrites": [
+        ".sdlc/",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data-and-real-gates",
+      "description": "Tests do not read, copy or write this repository's own .docs data, tags or configuration, the user's HOME, sdlc home or Git configuration, or the network, and never run real gate commands; they use temporary repositories and stub commands.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0341_REQ_001",
+        "name": "settings-and-exact-tree",
+        "description": "`sdlc release create` must work in any repository, bound to an sdlc bundle or not, on the primary branch that the resolver of src/core/primary-branch.ts (WI-0338) resolves for a write, with the tip `T` it pinned; when the resolver refuses the write, the command exits 1 with the resolver's message and changes nothing. It takes the release settings (WI-0340_REQ_002) from the `.sdlc/config.json` committed at `T` only. When the checks of `sdlc release check` pass, it builds the release commit on `T`, with the parent, subject and body WI-0217_REQ_002 states, which sets the property of every `release.versionFiles` entry to the computed version `X.Y.Z`, keeps every other byte of each file and changes nothing else; entries that name the same file are all applied; without version files the commit has the tree of `T`. It then runs the gates on exactly that tree, in a temporary checkout of the release commit outside the repository's directory: gate R5 is each release gate (`release.gates`, by default the `gates` of the same committed file) in order, and gate R6 is `release.installedCheck` when it is set. Each command runs once through the shell, with the root of that checkout as its working directory and the variables `SDLC_RELEASE_VERSION` (`X.Y.Z`), `SDLC_RELEASE_BASELINE_VERSION`, `SDLC_RELEASE_COMMIT` (the release commit), `SDLC_RELEASE_BASELINE_COMMIT` and `SDLC_RELEASE_REPOSITORY` (the repository root), and passes when it exits 0. The first command that does not pass stops the command: exit 1, one line naming R5 and the command, or R6, and no ref, file or index entry changed. The temporary checkout is removed whether the gates pass or fail. The yarn commands, the schema gate and the `bin/cli.js --version` comparison of WI-0217 are no longer built in: a repository names them in its release settings.",
+        "reason": "Request: \"`sdlc release create` works in every bound repository with the settings of S03. The release commit sets every configured version file, and the gates run on that exact tree.\" S03 is WI-0340, whose `release` setting holds the release gates, the installed-result check and the version files; the primary branch of \"every repository\" is the one WI-0338 resolves. As in WI-0340, \"bound\" is not made a precondition.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0341_REQ_001_AC_001",
+            "description": "In a repository whose only branch is `main`, without `.sdlc/binding.json`, with three `release.versionFiles` entries (`package.json` `/version`, `package-lock.json` `/version` and a second, nested property of `package-lock.json`), two release gates and an installed-result check, a run whose gates pass leaves `main` at a commit whose only parent is `T` and whose diff against `T` names exactly the two files, each with the bytes it has at `T` and only the configured version values replaced by `X.Y.Z` (in files whose formatting a re-serialization would change). The commands run are exactly the two release gates and then the installed-result check, in that order, each in the same directory outside the repository's directory, whose `HEAD` is the release commit and whose three configured properties hold `X.Y.Z`, each with the five `SDLC_RELEASE_*` variables; while they run, `main` points at `T`; afterwards that directory no longer exists."
+          },
+          {
+            "id": "WI-0341_REQ_001_AC_002",
+            "description": "With `release.gates` absent the `gates` of the committed `.sdlc/config.json` are run as the release gates, and with `release.gates` set only those are run; without `installedCheck` no R6 command is run; without `versionFiles` the release commit has the tree of `T` and the release is still made. A `release` set only in `<sdlc home>/config.json` or in the layer `SDLC_CONFIG` names changes neither the commands run nor the files set."
+          },
+          {
+            "id": "WI-0341_REQ_001_AC_003",
+            "description": "When a release gate exits with a non-zero status, and when the installed-result check does, the command exits 1, with and without `--json`, prints nothing on standard output and exactly one line on standard error, naming R5 and the failing command, or R6; no later command is run; the refs (no tag `X.Y.Z` and no receipt), `HEAD`, the index entries and the working tree are as before the run; and the temporary checkout no longer exists. When gate `versions` of the check fails because two configured version files hold different versions at `T`, the command exits 1 with one line naming `versions`, runs no release gate and no installed-result check, and leaves the refs, `HEAD`, the index entries and the working tree as before the run."
+          },
+          {
+            "id": "WI-0341_REQ_001_AC_004",
+            "description": "In a repository whose primary branch `trunk` is registered (`sdlc.primaryBranch`) and set in its committed `.sdlc/config.json`, beside a `master` whose tip, tags and completed work items differ, the release commit, the tag and the receipt are made for `trunk` and `master` keeps its tip. In a repository that has both `main` and `master` and no registration, the command exits 1 with one line that names `main`, `master` and `git config --local sdlc.primaryBranch`, runs no gate command and changes no ref."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0217_REQ_002",
+            "kind": "amends",
+            "reason": "The release commit is built on the tip of the resolved primary branch instead of `master`, and sets the property of every `release.versionFiles` entry of the committed `.sdlc/config.json` instead of the `version` of package.json only; without version files it changes no file. Its parent, subject and body, and that the branch does not move while the gates run, stay as WI-0217_REQ_002 states."
+          },
+          {
+            "ref": "WI-0217_REQ_003",
+            "kind": "supersedes",
+            "reason": "Gate R5 is the release gates of the committed `.sdlc/config.json` (`release.gates`, by default `gates`) and gate R6 is `release.installedCheck` when set, each run through the shell and passing on exit status 0, instead of the fixed yarn commands, the schema gate and the `bin/cli.js --version` comparison. They still run in a temporary checkout of the release commit outside the repository's directory, stop at the first failure and leave nothing behind."
+          }
+        ]
+      },
+      {
+        "id": "WI-0341_REQ_002",
+        "name": "branch-and-tag-together",
+        "description": "Only when every gate passed, the command must change the primary branch from `T` to the release commit and create the annotated tag `X.Y.Z` on the release commit, with the message WI-0217_REQ_004 states, in one Git reference transaction that requires the branch to be at `T` and the tag not to exist. When the branch has moved or a tag `X.Y.Z` exists, neither ref changes, no receipt is stored, and the command exits 1 with one line naming the branch or the tag. No later step moves the branch back or removes the tag. The command never pushes, never contacts a remote, and never moves or deletes an existing tag.",
+        "reason": "Request: \"The branch and the annotated tag change together, against the expected old tip and an absent tag, or neither changes.\" The expected old tip is `T`, the tip the command pinned, as in WI-0217. Scope limit: \"The command itself never pushes.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0341_REQ_002_AC_001",
+            "description": "After a run whose gates pass, the primary branch points at the release commit and `X.Y.Z` is an annotated tag whose object points at the release commit and whose message is `Release X.Y.Z` followed by the work-item lines of the commit body. The repository records exactly one committed reference transaction that changes the branch from `T` to the release commit, and that transaction also creates `refs/tags/X.Y.Z`; no other committed transaction of the run names the branch or the tag. Every other branch and tag, the refs of a configured local remote and the repository's remote-tracking refs are unchanged."
+          },
+          {
+            "id": "WI-0341_REQ_002_AC_002",
+            "description": "When the primary branch moves to another commit after the gates passed and before the reference transaction, the command fails with one line naming the branch (exit 1); the branch points at the commit it was moved to; no tag `X.Y.Z` and no receipt exists, and no committed reference transaction named either; no commit with the release subject is reachable from any ref; the checkout's files and index entries are as the move left them; and the temporary checkout no longer exists."
+          },
+          {
+            "id": "WI-0341_REQ_002_AC_003",
+            "description": "When a tag named `X.Y.Z` is created on another commit after gate R4 passed and before the reference transaction, the command exits 1 with one line naming the tag; the primary branch points at `T` and no committed reference transaction of the run named it; the tag still points at the object it pointed at; no receipt exists; and the checkout's files and index entries are as before the run."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0217_REQ_004",
+            "kind": "amends",
+            "reason": "The branch moves and the annotated tag is created in one reference transaction against `T` and an absent tag, instead of a compare-and-swap of `master`, then the checkout, then the tag; the branch is the resolved primary branch. That the release is made only when every gate passes, the tag message, and that the command never pushes or contacts a remote and never moves or deletes an existing tag stay. The checkout step is WI-0341_REQ_003 and the report WI-0341_REQ_004."
+          }
+        ]
+      },
+      {
+        "id": "WI-0341_REQ_003",
+        "name": "checkout-step",
+        "description": "Bringing the checkout in line must be a separate step after the reference transaction: the command makes the version files of the checkout it runs in, and their index entries, match the commit the primary branch points at (the release commit in the run that made the release, and `T` in a repeat, WI-0341_REQ_005), and touches no other file. It never overwrites a change: a version file whose working file or index entry holds neither that content nor the file's content at the parent of the release commit is left as it is, working file and index entry, and the step then fails. In every run, not only a repeat, the step applies only to a checkout that has the primary branch checked out: any other checkout is left untouched and reported with the checkout state `other-branch`. A failure of this step does not undo the release: the branch, the tag and the receipt stay; the command prints its report with the checkout state `not-in-line`, prints one line on standard error that names the step and says that running `sdlc release create` again repeats it, and exits 2. The step is repeatable: a later run of `sdlc release create` that returns the receipt (WI-0341_REQ_005) performs it again, and a checkout that is in line is left as it is.",
+        "reason": "Request: \"Bringing a checkout in line is a separate, repeatable step.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0341_REQ_003_AC_001",
+            "description": "After a run whose gates pass and whose checkout step succeeds, the command exits 0, the checkout's `HEAD` is the primary branch at the release commit, the version files and their index entries match the release commit, `git status --porcelain` prints nothing, and the report gives the checkout state `in-line`."
+          },
+          {
+            "id": "WI-0341_REQ_003_AC_002",
+            "description": "When the index lock of the checkout is held from right after the reference transaction, the command exits 2; the primary branch still points at the release commit and the tag and the receipt exist; the report on standard output is valid against the v2 report schema with `created` true and the checkout state `not-in-line`; and standard error has one line that names the checkout step and `sdlc release create`. After the lock is removed, a second run exits 0 with `created` false, the same receipt and the checkout state `in-line`, the version files and index entries match the release commit, `git status --porcelain` prints nothing, and no ref changed; a third run exits 0 and changes no ref, file or index entry. A further run, after a version file of the checkout was given other content, exits 2 with the checkout state `not-in-line`, leaves that file byte for byte and changes no ref. A run while only the index entry of a version file holds other content, its working file holding the content of the release commit, also exits 2 with the checkout state `not-in-line` and leaves that index entry and the file as they are. In a second repository, after the first run (exit 2) and the removal of the lock, a commit that completes no work item is added to the primary branch without the checkout changing; the next run exits 0 with `created` false, the same receipt and the checkout state `in-line`, changes no ref, and leaves the version files and their index entries matching the tip of the primary branch."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0217_REQ_005",
+            "kind": "supersedes",
+            "reason": "A failure after the branch moved no longer puts the branch, the tags, the checkout and the index back: the release made by the reference transaction stays, and bringing the checkout in line is a separate step whose failure exits 2 and which a later run repeats. A failure before the reference transaction still leaves everything as it was, with one line naming the gate or step (WI-0341_REQ_001, WI-0341_REQ_002)."
+          }
+        ]
+      },
+      {
+        "id": "WI-0341_REQ_004",
+        "name": "receipt",
+        "description": "Every release the command makes must have a receipt, a JSON document valid against the new closed schema schemas/sdlc-release-receipt/v1/sdlc-release-receipt.schema.json: `schema`, `version`, `commit` (the release commit), `tag` (`name` and `object`, the id of the annotated tag object), `previousRelease` (`version`, `commit` and `source`, `tag` or `record`: the baseline of the check), `completedWorkItems` (each `id` and `impact`, null without one), `gates` (the gate evidence: each gate of the check with its outcome, each release gate command with its exit status, and the installed-result check with its command and exit status, or null when none is set) and `digests` (`tree`, the Git tree id of the release commit, which is the tree the gates ran on, and `versionFiles`, each configured entry with its `path`, `pointer` and the `sha256` of the file's bytes in the release commit). The receipt is stored outside the release tree: as a Git blob that the ref `refs/sdlc/release-receipts/X.Y.Z` points at, created in the reference transaction of WI-0341_REQ_002, so that a release exists with its receipt or not at all; it is no file of the release commit, of another commit or of a working tree. `sdlc release create --json` prints the report sdlc-cli-release-create/v2 (new closed schema schemas/sdlc-cli-release-create/v2/sdlc-cli-release-create.schema.json; the v1 schema file stays unchanged): `schema`, `created` (whether this run made the release), `receipt`, `receiptRef` and `checkout` (`path`, `state`: `in-line`, `not-in-line` or `other-branch`, and `reason`, null when in line). The human output names the version, the release commit, the tag, the receipt ref, whether the run made the release, the checkout state, and that nothing was pushed.",
+        "reason": "Request: \"A receipt, stored outside the release tree, names the version, commit, tag object, previous release, completed work items, gate evidence and digests.\" Observed need: \"a program cannot tell what an interrupted release achieved.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0341_REQ_004_AC_001",
+            "description": "After a run whose gates pass, in a repository with an annotated baseline tag and a completed set of one work item with impact `minor`, one with `revision` and one without an impact, `git cat-file -t refs/sdlc/release-receipts/X.Y.Z` prints `blob`, and its content is valid against schemas/sdlc-release-receipt/v1/sdlc-release-receipt.schema.json and names: the version; the commit the primary branch points at; the tag name and, as tag object, the object `refs/tags/X.Y.Z` points at, whose type is `tag`; the baseline's version and commit with source `tag`; exactly the three work items with their impacts (null for the third); each gate of the check with the outcome passed, each release gate command and the installed-result check with exit status 0; the tree id of the release commit; and, for each `release.versionFiles` entry, its path, its pointer and the sha256 of the file's bytes in the release commit. The reference transaction that moves the branch also creates the receipt ref. The diff of the release commit against `T` names only the version files, and the checkout has no untracked or ignored file that the run added. In a repository whose baseline is a recorded first baseline (WI-0340), without version files and without an installed-result check, the receipt names the record's version and commit with source `record`, null for the installed-result check and no version file."
+          },
+          {
+            "id": "WI-0341_REQ_004_AC_002",
+            "description": "For the same run, `--json` prints exactly one JSON document, valid against schemas/sdlc-cli-release-create/v2/sdlc-cli-release-create.schema.json, with `created` true, `receiptRef` naming the receipt ref, `receipt` equal to the stored receipt, and the checkout state; the human output of a run without `--json` names the version, the release commit, the tag and the receipt ref, and says that nothing was pushed."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0217_REQ_004",
+            "kind": "amends",
+            "reason": "With `--json` the command prints the report sdlc-cli-release-create/v2, which holds whether the run made the release, the receipt (with the version, the release commit, the tag and the completed work items of the v1 report), the receipt ref and the checkout state, instead of cli-release-create/v1; the v1 schema file is kept unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0341_REQ_005",
+        "name": "repeat-and-recovery",
+        "description": "A repeat must return the receipt and make no second release. Before it evaluates any gate, the command determines for the tip `T` the baseline and the completed set as `sdlc release check` does (WI-0216_REQ_001, WI-0340_REQ_006). When the baseline is an annotated tag `X.Y.Z` that has a stored receipt (the blob at `refs/sdlc/release-receipts/X.Y.Z` is a receipt that names the commit of the tag and the tag object the tag ref points at) and no work item with an impact is complete since it, the last release covers `T`: that is so when `T` is the release commit itself, and when only commits that complete no work item with an impact have landed since (the state in which gate R2 fails). The command then evaluates no gate of the check (R1 does not apply either, so a checkout that is not in line or has another branch checked out does not stop it), runs no release gate and no installed-result check, creates no commit and changes no ref; it returns that receipt with `created` false and performs the checkout step of WI-0341_REQ_003 (the checkout state is `other-branch` when the checkout it runs in does not have the primary branch checked out, and no file is touched). Otherwise it runs the checks first, as before: once a work item with an impact is complete since the last release, the command makes the next release, whose receipt names the last one as its previous release, and the earlier receipt stays at its ref. So a caller whose response was lost, or whose run was interrupted, learns what the run achieved by running the command again: after an interruption before the reference transaction the repository's refs, index and tracked files are as before the run and the next run makes the release; after an interruption behind it the next run returns the receipt and completes the checkout step. Of two runs started for the same `T`, at most one makes the release; the other changes nothing.",
+        "reason": "Request: \"A repeat after a lost response returns the receipt and makes no second release.\" and \"Tests: two releases at once, a branch that moves, an existing tag, and an interruption before and after each change.\" The changes are the reference transaction (WI-0341_REQ_002, WI-0341_REQ_004) and the checkout step (WI-0341_REQ_003).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0341_REQ_005_AC_001",
+            "description": "After a run that made a release, a second run in the same checkout, with and without `--json`, exits 0 with `created` false and a receipt equal to the stored one; `git for-each-ref` prints the same before and after (no second release commit, tag or receipt); no release gate and no installed-result check is run; and the checkout state is `in-line` with no file changed. Run in a linked worktree that has another branch checked out, it exits 0 with the same receipt and the checkout state `other-branch`, and changes no file of that worktree. After a commit that adds an unrelated file and completes a work item without an impact is then added to the primary branch, a further run exits 0 with `created` false and the same receipt; `git for-each-ref` prints the same before and after it; and no release gate and no installed-result check is run. After a work item with impact `revision` is then completed on the primary branch, the next run exits 0 with `created` true and makes the release `X.Y.(Z+1)`: its receipt names `X.Y.Z` with the commit of that tag and source `tag` as the previous release and exactly those two work items as completed, and the receipt of `X.Y.Z` still has its content."
+          },
+          {
+            "id": "WI-0341_REQ_005_AC_002",
+            "description": "When two runs read the same `T` and both pass their gates before either changes a ref, exactly one exits 0 with `created` true and the other exits 1 with one line naming the branch or the tag; afterwards the primary branch is exactly one commit ahead of `T`, there is one tag `X.Y.Z` and one receipt, the receipt names the commit the branch points at and the tag object the tag ref points at, and the repository records exactly one committed reference transaction naming the branch, the tag or the receipt ref. A run after both exits 0 with `created` false and that receipt."
+          },
+          {
+            "id": "WI-0341_REQ_005_AC_003",
+            "description": "When a run is ended after every gate passed and before the reference transaction, without any further code of the command running, the refs (no tag `X.Y.Z` and no receipt), `HEAD`, the index entries and the tracked files are as before the run; the next run exits 0 with `created` true, and afterwards the primary branch is exactly one commit ahead of `T`, with one tag `X.Y.Z` and one receipt."
+          },
+          {
+            "id": "WI-0341_REQ_005_AC_004",
+            "description": "When a run is ended right after the reference transaction and before the checkout step, the primary branch points at the release commit and the tag and a valid receipt naming both exist, while the checkout's version files still hold the content of `T`; the next run exits 0 with `created` false and that receipt, runs no gate command, changes no ref, and leaves the checkout in line with `git status --porcelain` printing nothing."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0217_REQ_001",
+            "kind": "amends",
+            "reason": "Before it evaluates a gate of `sdlc release check`, the command determines the baseline and the completed set as the check does. When the baseline is a tag with a stored receipt and no work item with an impact is complete since it (the tip is the release commit, or only commits without such a work item followed), it evaluates no gate, so it does not stop naming R1 or R2, and returns that receipt (WI-0341_REQ_005). Otherwise it runs the checks first and stops on a refusal or a failing gate, as WI-0217_REQ_001 states and WI-0340_REQ_001 amends."
+          }
+        ]
+      },
+      {
+        "id": "WI-0341_REQ_006",
+        "name": "by-hand-not-by-agents",
+        "description": "Running the command by hand must stay possible: `sdlc release create`, with or without `--json`, run by a person in the checkout, needs no option, variable or record that authorizes the run. Agents must not be able to run it: the agent guard refuses `sdlc release create` for every guard role and for a call made by an agent other than the one whose definition declares the hook (WI-0217_REQ_006), also in the forms an installed sdlc is called by in a bound repository: the shim by path, as `<home>/bin/sdlc` and as the file `<home>/bin/sdlc.mjs`, run directly or after `node`; the leading arguments `--repository <name>` and `--force-binding-override`; and a bundle's `bin/cli.js` after `node`. `sdlc release check` stays allowed.",
+        "reason": "Request: \"Running the command by hand stays possible. Agents cannot run it.\" and \"works in every bound repository\": in a bound repository `sdlc` is the shim `<home>/bin/sdlc` and `<home>/bin/sdlc.mjs`, and the guard on master does not classify a call of the file `sdlc.mjs` as an sdlc call.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0341_REQ_006_AC_001",
+            "description": "For every role in ROLES of .claude/hooks/sdlc-agent-guard.mjs, each of these Bash calls is blocked (exit status 2): `sdlc release create`, `sdlc --force-binding-override release create --json`, `sdlc --repository other release create`, `/srv/sdlc-home/bin/sdlc release create`, `/srv/sdlc-home/bin/sdlc.mjs release create`, `node /srv/sdlc-home/bin/sdlc.mjs release create --json` and `node /srv/sdlc-home/0.19.1-0123456789ab/bin/cli.js release create`; and `sdlc release check --json`, `/srv/sdlc-home/bin/sdlc.mjs release check --json` and `node /srv/sdlc-home/bin/sdlc.mjs release check --json` are allowed (exit status 0), as they are before this change. For a call whose `agent_type` names an agent other than the one given with `--agent`, `node /srv/sdlc-home/bin/sdlc.mjs release create` is blocked and `sdlc release check` is allowed."
+          },
+          {
+            "id": "WI-0341_REQ_006_AC_002",
+            "description": "`release create` and `release create --json`, run through the CLI with no other option and without a variable of an agent session, make the release."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0217_REQ_006",
+            "kind": "amends",
+            "reason": "The guard also refuses `release create` when sdlc is called as the shim file `sdlc.mjs` (directly or after `node`), by the shim's path, with the leading argument `--force-binding-override`, and as a bundle's `bin/cli.js`; the forms WI-0217_REQ_006 names stay refused."
+          }
+        ]
+      },
+      {
+        "id": "WI-0341_REQ_007",
+        "name": "help-and-guide",
+        "description": "The command's help, its characterization rows, SKILL.md and .docs/release-methodology.md must describe the command as this work item changes it, so that a person can run it by hand from them.",
+        "reason": "Request: \"Running the command by hand stays possible.\" SKILL.md, section 2: \"A work item that changes a command's output, options, or help updates the characterization literals and golden help files in the same commit\", and its header: the guide is updated in the work item that changed the process. WI-0217_REQ_007 requires both documents to agree with the implementation.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0341_REQ_007_AC_001",
+            "description": "src/cli/commands/release/create.command.ts exports help metadata that names the exit statuses 0, 1 and 2 and says that a repeat returns the receipt; tests/fixtures/cli-help/release-create.txt matches the rendered help; the characterization rows of `release create` include a success row whose release gates are stub commands and which exits 0; and tests/cli-help.test.ts and tests/cli-command-behavior.test.ts pass."
+          },
+          {
+            "id": "WI-0341_REQ_007_AC_002",
+            "description": "The `release create` row of the SKILL.md section 2 command table and the SKILL.md description of the command, and .docs/release-methodology.md where it describes the release commit, the tag and gates R5 and R6, state: that the command works on the resolved primary branch of any repository; that the release commit sets every configured version file; that R5 and R6 are the release gates and the installed-result check of the release settings, run in a temporary checkout of the release commit; that the branch, the tag and the receipt change in one reference transaction; where the receipt is stored (`refs/sdlc/release-receipts/X.Y.Z`), how to read it and what it names; that a repeat returns the receipt and makes no second release; the checkout step and exit status 2; that the command never pushes; and that the agent guard refuses it for every role in every form. Both agree with the implementation and no longer describe the fixed yarn commands, the `bin/cli.js --version` comparison or the rollback after the branch moved."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0217_REQ_007",
+            "kind": "amends",
+            "reason": "SKILL.md and .docs/release-methodology.md describe the command as WI-0341 changes it: the release settings in place of the fixed gate commands, the reference transaction of branch, tag and receipt, the receipt, the repeat, and the checkout step in place of the rollback."
+          },
+          {
+            "ref": "WI-0217_REQ_008",
+            "kind": "amends",
+            "reason": "The help metadata names the exit statuses 0, 1 and 2 instead of 0 and 1, and the characterization rows of `release create` follow the changed command; the rest of the help standard stays."
+          }
+        ]
+      },
+      {
+        "id": "WI-0341_REQ_008",
+        "name": "unchanged-and-gates",
+        "description": "Apart from these changes, existing commands and tests must behave as before; no release is made in this repository, its `.sdlc/config.json`, package.json and tags do not change; and the gates must pass.",
+        "reason": "The request changes `sdlc release create` only. Scope limits: \"The command itself never pushes. Automatic release and push are S06.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0341_REQ_008_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0341/, none under a forbiddenFileWrites entry; existing tests keep their assertions apart from the changes to WI-0217's tests and characterization rows that the implementation result names; `git tag --list` prints the same before and after the work; and `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 and `node ./bin/cli.js work-item validate --work-item WI-0341 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0341/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Lets `sdlc release create` run in any repository from its release settings and adds the release receipt (sdlc-release-receipt/v1), the receipt ref and the report sdlc-cli-release-create/v2 with exit status 2. For a repository that used WI-0217's built-in gate commands the gates now come from its settings; the owner may judge that a breaking change and raise the impact.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final changes are larger or more breaking than expected."
+  }
+}
