@@ -115,7 +115,7 @@ async function sandbox(): Promise<Sandbox> {
 
 /** Install the fixture bundle of `variant` into the home of the sandbox with the production install function. */
 async function install(box: Sandbox, variant: string): Promise<FixtureBundle> {
-  const bundle = await writeFixtureBundle(join(box.parent, `source-${variant}`), { variant });
+  const bundle = await writeFixtureBundle(join(box.parent, `source-${variant}`), { variant, home: box.sdlcHome });
   await installFixture(bundle.directory, { home: box.sdlcHome });
   return bundle;
 }
@@ -558,10 +558,12 @@ describe('bundle pack and the archive install (WI-0289)', () => {
     }
     const files = new Map(members.filter((member) => member.type === 'file').map((member) => [member.name, member.content!]));
     expect(files.has('bundle.json')).toBe(true);
+    // The archive is portable (WI-0355): each listed file has the bytes of its sha256 and bundle.json says so.
     for (const entry of bundle.manifest.files) {
-      expect(files.get(entry.path), entry.path).toEqual(await readFile(join(installed, entry.path)));
+      expect(sha256(files.get(entry.path)!), entry.path).toBe(entry.sha256);
     }
-    expect(files.get('bundle.json')).toEqual(await readFile(join(installed, 'bundle.json')));
+    const installedManifest = JSON.parse(await readFile(join(installed, 'bundle.json'), 'utf8')) as FixtureBundle['manifest'];
+    expect(JSON.parse(files.get('bundle.json')!.toString('utf8'))).toEqual({ ...installedManifest, portable: true, files: installedManifest.files.map((file) => ({ ...file, installedSha256: file.sha256 })) });
     expect(files.get('node_modules/pkg/index.js')).toEqual(await readFile(join(installed, 'node_modules', 'pkg', 'index.js')));
     expect(members.some((member) => member.name.startsWith('node_modules/outside-link') || member.name === 'node_modules/.bin/pkg')).toBe(false);
     expect(gunzipArchive(bytes).indexOf(outsideBytes)).toBe(-1);
@@ -603,8 +605,15 @@ describe('bundle pack and the archive install (WI-0289)', () => {
 
     const installed = join(target.sdlcHome, bundle.id);
     const original = join(source.sdlcHome, bundle.id);
-    for (const entry of [...bundle.manifest.files.map((file) => file.path), 'bundle.json']) {
-      expect(await readFile(join(installed, entry)), entry).toEqual(await readFile(join(original, entry)));
+    // The install puts the final path of the target home into the files (WI-0355): the expected bytes are those of the source
+    // installation with its path replaced, and bundle.json lists their digests.
+    const forTarget = (bytes: Buffer): string => bytes.toString('utf8').split(original).join(installed);
+    const listed = bundle.manifest.files.map((file) => file.path);
+    const expected = JSON.parse(await readFile(join(original, 'bundle.json'), 'utf8')) as FixtureBundle['manifest'];
+    for (const file of expected.files) file.installedSha256 = sha256(forTarget(await readFile(join(original, file.path))));
+    expect(await readFile(join(installed, 'bundle.json'), 'utf8')).toBe(`${JSON.stringify(expected, null, 2)}\n`);
+    for (const entry of [...listed, 'bundle.json']) {
+      if (entry !== 'bundle.json') expect(await readFile(join(installed, entry), 'utf8'), entry).toBe(forTarget(await readFile(join(original, entry))));
       expect((await stat(join(installed, entry))).mode & 0o111, entry).toBe((await stat(join(original, entry))).mode & 0o111);
     }
     for (const executable of bundle.executables) expect((await stat(join(installed, executable))).mode & 0o111).not.toBe(0);

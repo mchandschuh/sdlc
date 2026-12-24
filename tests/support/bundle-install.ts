@@ -93,9 +93,10 @@ export async function rewriteManifest(directory: string, change: (manifest: Reco
 /**
  * Write a fixture bundle into `directory` (created): an executable file, an agent file whose shipped bytes differ from the
  * hashed ones, nested directories, and a node_modules directory with a file, a relative link, and a link to a file outside
- * the bundle. `variant` changes the content, so two variants have different ids.
+ * the bundle. `variant` changes the content, so two variants have different ids. With `home` the shipped bytes of the agent
+ * file name the final path `<home>/<id>`, as in a bundle built for that home, which `bundle pack` requires (WI-0355).
  */
-export async function writeFixtureBundle(directory: string, options: { version?: string; variant?: string; outside?: string } = {}): Promise<FixtureBundle> {
+export async function writeFixtureBundle(directory: string, options: { version?: string; variant?: string; outside?: string; home?: string } = {}): Promise<FixtureBundle> {
   const version = options.version ?? '0.1.0';
   const variant = options.variant ?? 'a';
   const files: FixtureFile[] = [
@@ -106,10 +107,14 @@ export async function writeFixtureBundle(directory: string, options: { version?:
     { path: 'SKILL.md', content: `skill ${variant}\n`, mode: '644' },
   ];
   await mkdir(directory, { recursive: true });
+  // The id covers the bytes before the replacement only, so it is known before the shipped bytes, which may name it.
+  const lockfileSha256 = sha256(`lockfile ${variant}\n`);
+  const hash = contentHash(files.map((file) => ({ path: file.path, mode: file.mode, sha256: sha256(file.content) })), lockfileSha256);
+  const id = `${version}-${hash.slice(0, 12)}`;
   const entries: FixtureBundle['manifest']['files'] = [];
   let regularBytes = 0;
   for (const file of files) {
-    const shipped = file.shipped ?? file.content;
+    const shipped = options.home !== undefined && file.shipped !== undefined ? file.content.replace('{{SDLC_HOME}}', join(options.home, id)) : file.shipped ?? file.content;
     await mkdir(dirname(join(directory, file.path)), { recursive: true });
     await writeFile(join(directory, file.path), shipped);
     await chmod(join(directory, file.path), file.mode === '755' ? 0o755 : 0o644);
@@ -127,9 +132,6 @@ export async function writeFixtureBundle(directory: string, options: { version?:
   await symlink(outsideFile, join(directory, 'node_modules', 'outside-link'));
 
   entries.sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
-  const lockfileSha256 = sha256(`lockfile ${variant}\n`);
-  const hash = contentHash(entries, lockfileSha256);
-  const id = `${version}-${hash.slice(0, 12)}`;
   const manifest = {
     schema: 'https://schemas.handschuh.dev/sdlc/bundle/v1',
     id,

@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, symlinkSync } from 'node:fs';
+import { chmodSync, copyFileSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { putFinalPath, UNUSABLE_IN_FINAL_PATH } from './bundle-relocation.js';
 import { DiscoveryError } from './discovery.js';
 import { validateAgainstSchema } from './work-item-validation.js';
 
@@ -29,12 +30,14 @@ export interface BundleInstallResult {
   readonly path: string;
 }
 
-/** The properties of bundle.json that the verification reads, after the schema accepted the document. */
-interface BundleManifest {
+/** The properties of bundle.json that the verification and the install read, after the schema accepted the document. */
+export interface BundleManifest {
   readonly id: string;
   readonly version: string;
   readonly hash: string;
   readonly lockfileSha256: string;
+  /** Set in the archive that `bundle pack` writes: the listed files hold no final path, and the install puts it in place (WI-0355). */
+  readonly portable?: true;
   readonly files: readonly { readonly path: string; readonly mode: '644' | '755'; readonly sha256: string; readonly installedSha256: string }[];
 }
 
@@ -42,6 +45,8 @@ export interface BundleVerification {
   /** The id of the manifest, when it could be read. */
   readonly id?: string;
   readonly version?: string;
+  /** The parsed bundle.json, every property in the order of the file, when the schema accepted it. */
+  readonly manifest?: BundleManifest;
   readonly findings: readonly string[];
 }
 
@@ -145,7 +150,7 @@ export async function verifyBundleDirectory(directory: string): Promise<BundleVe
       findings.push(errorCode(error) === 'ENOENT' || errorCode(error) === 'ENOTDIR' ? `${entry.path} is missing` : `${entry.path} cannot be read: ${reason(error)}`);
     }
   }
-  return { id: manifest.id, version: manifest.version, findings };
+  return { id: manifest.id, version: manifest.version, manifest, findings };
 }
 
 /** One line for standard error: the id, the first disagreement and how many more there are. */
@@ -192,6 +197,42 @@ function makeReadOnly(modes: ReadonlyMap<string, EntryMode>): void {
   // Deeper paths first, so that a directory is changed after what it holds.
   const entries = [...modes].sort(([left], [right]) => right.length - left.length);
   for (const [path, { mode, directory }] of entries) chmodSync(path, (mode & 0o555) | (directory ? 0o500 : 0o400));
+}
+
+/** Refuse, before anything is written, a portable bundle that cannot be given the final path `finalPath`. */
+function checkPortable(manifest: BundleManifest, finalPath: string): void {
+  const replaced = manifest.files.find((entry) => entry.installedSha256 !== entry.sha256);
+  if (replaced !== undefined) {
+    throw new DiscoveryError(`bundle ${manifest.id}: ${BUNDLE_MANIFEST} has portable set, but its installedSha256 of ${replaced.path} differs from its sha256, as in a bundle built with a final path`);
+  }
+  if (UNUSABLE_IN_FINAL_PATH.test(finalPath)) {
+    throw new DiscoveryError(`bundle ${manifest.id}: the final path ${JSON.stringify(finalPath)} contains a quote, a backtick, a $, a backslash or a line break, which the agent definitions of the bundle cannot hold; set SDLC_HOME to a path without them`);
+  }
+}
+
+/** Replace the bytes of a staged file, whose mode may lack the write bit, and keep its mode. */
+function overwriteStaged(path: string, bytes: Buffer | string): void {
+  const mode = lstatSync(path).mode & 0o777;
+  chmodSync(path, mode | 0o200);
+  writeFileSync(path, bytes);
+  chmodSync(path, mode);
+}
+
+/**
+ * Give the staged copy of a portable bundle the final path `finalPath`, as the build does, and write its bundle.json last:
+ * the source manifest without `portable` and with the installedSha256 of the staged bytes, in the form the build writes, so
+ * that it is the bundle.json of a build for that final path.
+ */
+function relocate(staging: string, manifest: BundleManifest, finalPath: string): void {
+  const files = manifest.files.map((entry) => {
+    const path = join(staging, ...entry.path.split('/'));
+    const bytes = readFileSync(path);
+    const shipped = putFinalPath(entry.path, bytes, finalPath);
+    if (!shipped.equals(bytes)) overwriteStaged(path, shipped);
+    return { ...entry, installedSha256: sha256(shipped) };
+  });
+  const { portable: _portable, ...rest } = manifest;
+  overwriteStaged(join(staging, BUNDLE_MANIFEST), `${JSON.stringify({ ...rest, files }, null, 2)}\n`);
 }
 
 /** Make a tree writable again so that it can be removed; symbolic links are not followed. */
@@ -244,6 +285,10 @@ async function unchangedOrFail(target: string, id: string, version: string): Pro
  * `<home>/<id>`; the staging root stays writable until the rename succeeded, because a directory that cannot be written
  * cannot be renamed, and loses its write bit after it. When the rename finds the directory installed by a concurrent install,
  * the own staging directory is removed and the installed one is verified.
+ *
+ * A source in the portable form (`portable: true`, the content of an archive that `bundle pack` wrote) gets the final path
+ * `<home>/<id>` in the staged copy, before the verification of that copy and so before the rename: no `<home>/<id>` ever
+ * exists without it. A final path the build would refuse, and a manifest that disagrees with the form, create nothing.
  */
 export async function installBundle(sourceDirectory: string, options: InstallOptions = {}): Promise<BundleInstallResult> {
   const source = resolve(sourceDirectory);
@@ -256,12 +301,15 @@ export async function installBundle(sourceDirectory: string, options: InstallOpt
   if (!sourceStat.isDirectory()) throw new DiscoveryError(`The bundle path ${source} is not a directory.`);
 
   const verified = await verifyBundleDirectory(source);
-  if (verified.findings.length > 0 || verified.id === undefined || verified.version === undefined) {
+  if (verified.findings.length > 0 || verified.id === undefined || verified.version === undefined || verified.manifest === undefined) {
     throw new DiscoveryError(findingLine(verified.id ?? source, verified.findings));
   }
-  const { id, version } = verified;
+  const { id, version, manifest } = verified;
   const home = options.home ?? resolveBundleHome();
   const target = join(home, id);
+  // The absolute form of `<home>/<id>`, which a build with --final-home writes into the files.
+  const finalPath = resolve(target);
+  if (manifest.portable === true) checkPortable(manifest, finalPath);
 
   if (await exists(target)) return unchangedOrFail(target, id, version);
 
@@ -272,6 +320,7 @@ export async function installBundle(sourceDirectory: string, options: InstallOpt
     const modes = new Map<string, EntryMode>();
     await chmod(staging, 0o755);
     copyTree(source, staging, modes);
+    if (manifest.portable === true) relocate(staging, manifest, finalPath);
     const staged = await verifyBundleDirectory(staging);
     if (staged.findings.length > 0 || staged.id !== id) throw new DiscoveryError(findingLine(id, staged.findings.length > 0 ? staged.findings : [`the staged copy holds the bundle ${staged.id}`]));
     makeReadOnly(modes);

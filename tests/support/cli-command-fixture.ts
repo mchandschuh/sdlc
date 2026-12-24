@@ -397,9 +397,10 @@ export const INSTALLED_BUNDLE_ID = '0.1.0-a271d373b254';
  */
 export async function createInstalledRepository(fixture: CliFixture): Promise<CliFixture> {
   const copy = await copyCliRepository(fixture, 'sdlc-wi0287-installed-');
-  const bundle = await writeFixtureBundle(join(copy.parent, 'bundle-source'));
-  if (bundle.id !== INSTALLED_BUNDLE_ID) throw new Error(`the fixture bundle is ${bundle.id}, not ${INSTALLED_BUNDLE_ID}`);
   const sdlcHome = join(copy.home, '.sdlc');
+  // Built for this home, so that `bundle pack` can make the installed bundle portable (WI-0355).
+  const bundle = await writeFixtureBundle(join(copy.parent, 'bundle-source'), { home: sdlcHome });
+  if (bundle.id !== INSTALLED_BUNDLE_ID) throw new Error(`the fixture bundle is ${bundle.id}, not ${INSTALLED_BUNDLE_ID}`);
   const installed: CliFixture = { ...copy, path: [join(sdlcHome, 'bin'), process.env.PATH ?? ''].filter(Boolean).join(delimiter) };
   const install = await runCli(installed, ['bundle', 'install', '--bundle', bundle.directory]);
   if (install.code !== 0) throw new Error(`bundle install failed: ${install.stderr.join(' ')}`);
