@@ -3294,7 +3294,8 @@ layer file):
   command starts a runner when, after assignments, shell keywords and prefixes such as `env`, `time`, `timeout`,
   `nice` and `nohup`, the file name of its program is a listed runner, or `yarn` or `npx` runs one; it starts a
   gate when its words begin with the words of a gate command (a gate of more than one simple command counts for
-  none). Strings that `sh -c` or `eval` run and command substitutions are judged too; a search pattern, a commit
+  none). A redirection, also one written against a word, is not one of these words. Strings that `sh -c` or `eval`
+  run, command substitutions and heredoc bodies that are not data are judged too; a search pattern, a commit
   message and the body of a data heredoc are not. A run started from inside a script file is not detected.
 - `worktreePreparation` (WI-0318) is `[]` by default and an array of non-empty command lines in any layer that may
   set it (the committed file included; the sdlc repository's own value is the user's to set); any other value

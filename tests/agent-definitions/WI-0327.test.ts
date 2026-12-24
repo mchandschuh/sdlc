@@ -114,6 +114,9 @@ describe('the guard refuses direct test-runner and gate starts (WI-0327)', { tim
   // SDLC-TEST-CASE: WI-0327-10000000_TC-GUARD-SHELL-FORMS
   it('WI-0327-10000000_TC-GUARD-SHELL-FORMS refuses a runner started after a shell keyword, with launcher options, or in a nested shell string or substitution', async () => {
     const { worktree } = await repository(YARN);
+    const notes = join(worktree, '.claude', '.scratch', 'WI-0001', 'notes.md');
+    const data = `cat > ${notes} <<'EOF'\nhello\nEOF\n`;
+    const apostrophe = `cat > ${notes} <<'EOF'\ndon't\nEOF\n`;
     expect(await notRefused('implementer', [
       'if yarn test; then echo passed; fi',
       'for file in tests/a.test.ts; do yarn vitest run "$file"; done',
@@ -143,6 +146,27 @@ describe('the guard refuses direct test-runner and gate starts (WI-0327)', { tim
       'yarn vitest run tests/a.test.ts | tail -5',
       'cd tests\nyarn vitest run a.test.ts',
       'bash <<\'EOF\'\nyarn test\nEOF',
+      // A redirection written against the last word of the gate or runner, or before the program.
+      'yarn test>out.txt 2>&1',
+      'yarn build>log',
+      'node_modules/.bin/vitest>out.txt',
+      '2>&1 yarn test',
+      'echo "$(yarn test>out.txt)"',
+      'bash -c \'yarn test>out.txt\'',
+      // What the shell runs on a line that also holds a heredoc.
+      'sh <<EOF\nyarn test\nEOF',
+      'bash <<\'EOF\'\n# don\'t stop\nyarn test\nEOF',
+      'bash <<EOF\necho \'$(yarn test)\'\nEOF',
+      'cat <<EOF\nit\'s $(yarn test)\nEOF',
+      'cat <<\'EOF\' | bash\nyarn test\nEOF',
+      `${data}yarn test`,
+      `${data}echo "$(yarn test)"`,
+      `${data}echo $(yarn test)`,
+      `${apostrophe}echo "$(yarn test)"`,
+      `${apostrophe}echo done; (yarn test)`,
+      'echo "$(cat <<EOF\nfoo\nEOF)" && yarn test',
+      'echo \'<<EOF\'; yarn test',
+      'echo $((1<<2)); yarn test',
     ], worktree)).toEqual([]);
   });
 
@@ -183,6 +207,7 @@ describe('the guard refuses direct test-runner and gate starts (WI-0327)', { tim
   // SDLC-TEST-CASE: WI-0327-10000000_TC-TEXT-FORMS
   it('WI-0327-10000000_TC-TEXT-FORMS allows comments, escaped substitutions, lookups and other commands that only name a runner or a gate', async () => {
     const { worktree } = await repository(YARN);
+    const data = `cat > ${join(worktree, '.claude', '.scratch', 'WI-0001', 'notes.md')} <<'EOF'\nhello\nEOF\n`;
     expect(await refused('implementer', [
       'echo done # then (yarn test); yarn build',
       '# don\'t run the gate here (yarn test)\necho done',
@@ -194,6 +219,17 @@ describe('the guard refuses direct test-runner and gate starts (WI-0327)', { tim
       'yarn why vitest',
       'yarn install --frozen-lockfile',
       'yarn test:other',
+      // On a line that holds `<<`, single-quoted text and `${...}` are read as on any other line.
+      `${data}grep -n '\`yarn test\`' SKILL.md`,
+      `${data}grep -n '$(yarn test)' SKILL.md`,
+      `${data}git commit -m 'run \`yarn test\` through gate-run'`,
+      `${data}echo 'use \`yarn build\`'`,
+      `${data}echo \${n} yarn test`,
+      `${data}ls \${ROOT}/node_modules/.bin/vitest`,
+      'grep -rn \'<<\\|`yarn test`\' tests',
+      'echo $((1<<2)); grep -n \'`vitest`\' SKILL.md',
+      // A quoted redirection character belongs to its word.
+      'yarn \'test>log\'',
     ], worktree)).toEqual([]);
 
     const split = await repository({ gates: ['cd web && make check'], testRunners: [] });
