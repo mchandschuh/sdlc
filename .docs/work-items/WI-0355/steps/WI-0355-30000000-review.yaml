@@ -1,0 +1,120 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0355
+taskUid: WI-0355-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0355-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the portable bundle archive and its install
+objective: Independently review the WI-0355 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0355/work-item.json
+  - .docs/work-items/WI-0355/steps/WI-0355-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0355/steps/WI-0355-20000000-implementation.yaml
+  - scripts/build-bundle.mjs
+  - src/core/bundle-archive.ts
+  - src/core/bundle-install.ts
+  - schemas/sdlc-bundle/v1/sdlc-bundle.schema.json
+  informational:
+  - .docs/work-items/WI-0279/work-item.json
+  - .docs/work-items/WI-0280/work-item.json
+  - .docs/work-items/WI-0289/work-item.json
+  - .docs/work-items/WI-0331/work-item.json
+  - scripts/sdlc-shim.mjs
+dependsOn:
+- WI-0355-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0355/steps/WI-0355-30000000-review.yaml
+  commitSubject: 'WI-0355: review(bundle): inspect the portable archive and its install'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0355
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the portable form that pack writes and its refusals, the final path the install puts in place before the rename, the unchanged id, hash and verification, the committer time as builtAt, the schema property, compatibility with earlier bundles, archives and bindings, the changed and the new tests, the documents, the diff scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0355-20000000
+      result:
+        ref: WI-0355-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: 'The archive of `bundle pack` holds every listed file with the bytes of its `sha256` entry and a `bundle.json` with `portable: true` and `installedSha256` equal to `sha256`; no member holds a path of the machine that built or packed the bundle; a bundle that cannot be brought to that form, and one whose `node_modules` holds a native file at any depth, writes no archive and the line names the file; symbolic links are still left out and never followed, and the same bundle still gives the same archive.'
+      purpose: Verify the pack.
+      required: true
+      evidenceRefs: &id001
+      - WI-0355-20000000#result/implementation
+    - id: CRIT-002
+      statement: '`bundle install` puts `<home>/<id>` into a portable bundle exactly as the build puts a final path (the same directories, text files, placeholder and derivation), for `--archive` and `--bundle`, in the staged copy before the rename; the installed `bundle.json` is the one a build for that home writes; the verification of the install and of the shim is unchanged; a final path the build would refuse and a manifest that disagrees with the portable form create nothing in the home; the archive hash and the member checks of WI-0289 still run before anything is written.'
+      purpose: Verify the install and its safety.
+      required: true
+      evidenceRefs: *id001
+    - id: CRIT-003
+      statement: The id and the content hash are unchanged by the pack and the install; `builtAt` is the committer time of the source commit and nothing else of the build changed; two builds of one commit pack to identical bytes; sdlc-bundle/v1 stays closed, keeps every required property and gains only the optional `portable`.
+      purpose: Verify the identity, the reproducibility and the schema.
+      required: true
+      evidenceRefs: *id001
+    - id: CRIT-004
+      statement: A bundle directory and an archive without `portable` install byte for byte as before; a bundle installed earlier verifies, runs through the shim and packs; the bundle installed from an archive under a second home holds no symbolic link and runs the CLI, a hook, launch --dry-run and doctor without yarn or a checkout.
+      purpose: Verify compatibility and the run under a second home.
+      required: true
+      evidenceRefs: *id001
+    - id: CRIT-005
+      statement: Only the owned paths and WI-0355 records change, and no path a non-goal forbids; each existing test that changed keeps its own marker and title and changed only where a requirement of WI-0355 changes what it pins; each executable test case has exactly one marker, and the inspection and the operational case have a verification entry; the help, README.md and SKILL.md describe the change with no `/home/` path; tests read no .docs data, user HOME, real yarn or network; the gates pass.
+      purpose: Verify scope, traceability, documentation and gates.
+      required: true
+      evidenceRefs: *id001
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0355-20000000#result/implementation
+      purpose: Inspect the build script, the pack, the install, the schema, the documents and the tests.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not prove that a bundle built with the real yarn packs to the same bytes twice or installs on another platform, and does not approve deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0355/steps/WI-0355-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
