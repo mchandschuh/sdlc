@@ -1,0 +1,273 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0355",
+  "status": "planned",
+  "title": "Portable bundle archive: install a packed sdlc bundle on any machine",
+  "type": "feature",
+  "priority": "high",
+  "authoredBy": "Claude Code session (owner request)",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Make the archive that `sdlc bundle pack` writes portable, so that a release can carry a ready-made bundle that installs on any machine without a checkout, yarn or a build. Pack writes every listed file with the bytes it had before the build put the final path into it and marks the archived `bundle.json` with `portable: true`, so no member holds a path of the building machine; it refuses a bundle it cannot bring to that form and a bundle whose `node_modules` holds a native file. `sdlc bundle install`, for an archive and for a directory in that form, puts the final path `<home>/<id>` of the installing home in place in the staged copy, before the atomic rename, and writes a `bundle.json` that the unchanged verification of the install and of the shim accepts. The build records the committer time of the source commit as `builtAt`, so packing the same commit again gives the same archive bytes. The bundle id and the content hash stay the same under every home; bundles and archives without `portable`, installed bundles and bindings keep working; and tests pack under one home, install under another and run the CLI, a hook, `launch --dry-run` and `doctor` from the result.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0355-portable-bundle-archive",
+      "created": false,
+      "rationale": "Isolates the change to the bundle build, the pack, the install, the manifest schema, the documentation and the tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nA release should carry a ready-made bundle, so installing sdlc needs no checkout, no yarn and no build. Today's archive is tied\nto the machine that built it. README, \"Prune, uninstall, pack and archive install\": \"the archive keeps the final paths of its\nbuild\", and \"Symbolic links are not archived and never followed, so the links of `node_modules` are missing\".\n`scripts/build-bundle.mjs` writes the final absolute path into the bundle, so the agent definitions of an installed bundle\ncontain the building user's home path, and a published archive would publish it.\n\nPart of the release delivery design the owner approved on 2026-12-23. The owner requires this set for the ongoing Vector\nintake work.\n\n## Required behavior\n\n- `sdlc bundle pack` writes an archive with no absolute path of the building machine in any member, `node_modules` included.\n- `sdlc bundle install --archive` puts the final path of the installing home in place, atomically and before the bundle can be\n  used. The installed bundle passes the same verification as one built on that machine.\n- One release has one bundle id and content hash on every machine, whatever its home directory.\n- No feature of the installed bundle depends on a link the archive leaves out.\n- Packing the same commit again gives the same archive bytes.\n- The archive installs on every supported platform. When a dependency brings a native file, packing fails and names it.\n- Existing installed bundles and bindings keep working.\n- Tests pack under one home and install under another with a different path, without network, yarn or a checkout, then run the\n  CLI, a hook, `launch --dry-run` and `doctor`. One test searches every member for the building home's path.\n\nRelated: WI-0344.\n\n## Scope limits\n\nNo upload, no download, and no change to what a binding pins.\n",
+    "sha256": "366c335648b399bf03b1c063a56be7c1fd5e07c98913d2b0fef296dbdb7c1a70"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "pack-portable-form",
+      "description": "`packBundle` of src/core/bundle-archive.ts writes the listed files with the bytes of their `sha256` entries and a `bundle.json` with `portable: true` and `installedSha256` equal to `sha256`, and refuses a bundle it cannot bring to that form.",
+      "reason": "Request, Required behavior: \"`sdlc bundle pack` writes an archive with no absolute path of the building machine in any member, `node_modules` included.\""
+    },
+    {
+      "name": "install-final-path",
+      "description": "`installBundle` of src/core/bundle-install.ts, which `--bundle` and `--archive` share, puts the final path `<home>/<id>` into a portable bundle in the staged copy before the rename, writes the installed `bundle.json`, and refuses a final path the build would refuse.",
+      "reason": "Request, Required behavior: \"`sdlc bundle install --archive` puts the final path of the installing home in place, atomically and before the bundle can be used. The installed bundle passes the same verification as one built on that machine.\""
+    },
+    {
+      "name": "reproducible-build-time",
+      "description": "scripts/build-bundle.mjs records the committer time of the source commit as `builtAt`.",
+      "reason": "Request, Required behavior: \"Packing the same commit again gives the same archive bytes.\""
+    },
+    {
+      "name": "native-file-refusal",
+      "description": "`bundle pack` refuses an installed bundle whose `node_modules` holds a native file and names it.",
+      "reason": "Request, Required behavior: \"The archive installs on every supported platform. When a dependency brings a native file, packing fails and names it.\""
+    },
+    {
+      "name": "manifest-schema",
+      "description": "schemas/sdlc-bundle/v1/sdlc-bundle.schema.json gains the optional property `portable` and describes `builtAt` and `installedSha256` as implemented; no new schema version.",
+      "reason": "Needed by the portable form of WI-0355_REQ_001 and by the `builtAt` of WI-0355_REQ_005; the reasons of those requirements say why."
+    },
+    {
+      "name": "documentation",
+      "description": "The help of `bundle pack` and `bundle install` with their golden help files, the bundle sections of README.md, and the rows of both commands in the command table and the bundle paragraphs of section 7 of SKILL.md.",
+      "reason": "Request, Observed need, quotes the README sentences that describe the defect (\"the archive keeps the final paths of its build\"); the help of `bundle pack` and SKILL.md say the same, and the repository updates help, golden files and both documents in the commit that changes a command (SKILL.md section 2, \"Command help standard\")."
+    },
+    {
+      "name": "tests",
+      "description": "New test files tests/bundle-lifecycle/WI-0355.test.ts (pack and install on bundles built from the fixture source of tests/support/build-bundle.ts) and tests/install/WI-0355.test.ts (the run under a second home, with the worlds of tests/support/installer.ts); the tests of WI-0279 and WI-0289 that pin the changed behavior change with it.",
+      "reason": "Request, Required behavior: \"Tests pack under one home and install under another with a different path, without network, yarn or a checkout, then run the CLI, a hook, `launch --dry-run` and `doctor`. One test searches every member for the building home's path.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-upload-and-no-download",
+      "description": "Do not add code that uploads or downloads an archive or anything else, and do not publish, push or tag. Where an archive comes from and where it goes is the work of WI-0359 to WI-0366.",
+      "reason": "Request, Scope limits: \"No upload, no download, and no change to what a binding pins.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "binding-unchanged",
+      "description": "Do not change what a binding pins or how it is written, read or checked: sdlc-binding/v1, `bind`, the shim and its verification, and the init and bootstrap scripts stay as they are.",
+      "reason": "Request, Scope limits: \"No upload, no download, and no change to what a binding pins.\" Request, Required behavior: \"Existing installed bundles and bindings keep working.\"",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-binding/",
+        "src/core/repository-binding.ts",
+        "src/core/repository-bind.ts",
+        "scripts/sdlc-shim.mjs",
+        "scripts/init-template.mjs",
+        "scripts/bootstrap-template.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-installer-feature",
+      "description": "Do not add an installer feature: no `sdlc install`, no install.sh or single-file command, no `sdlc update`, no source record for a bundle installed from an archive, and no change to scripts/install.mjs or to the launch. Those are WI-0354, WI-0364 and WI-0365.",
+      "reason": "The request asks for the archive only; the request of WI-0364 names this work item as a dependency for it, and that of WI-0365 names WI-0364.",
+      "forbiddenFileWrites": [
+        "scripts/install.mjs",
+        "scripts/launch.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "links-and-dependencies-unchanged",
+      "description": "Do not archive or follow a symbolic link, do not change which files the build puts into a bundle, the content hash or the bundle id, and do not change package.json or yarn.lock.",
+      "reason": "Request, Required behavior: \"No feature of the installed bundle depends on a link the archive leaves out.\" Request, Required behavior: \"One release has one bundle id and content hash on every machine, whatever its home directory.\"",
+      "forbiddenFileWrites": [
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation",
+      "description": "Tests use temporary homes, repositories and fixture sources; they never read or write this repository's .docs data, the user's HOME, `~/.sdlc`, `~/.claude` or configuration, the real yarn or the network.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0355_REQ_001",
+        "name": "pack-writes-the-portable-form",
+        "description": "`sdlc bundle pack` must write the installed bundle in a portable form: every file that `bundle.json` lists is archived with the bytes of its `sha256` entry, which are the bytes the build produced before it put the final path into the file, and the archived `bundle.json` marks the form with the new optional property `portable: true` and lists an `installedSha256` equal to the `sha256` for every file. No member of the archive, `bundle.json` and the files of `node_modules` included, then holds the path of the sdlc home or of another directory of the machine that built and packed the bundle. A bundle whose listed files cannot be brought back to the bytes of their `sha256` entries is not packed. The help of the commands, README.md and SKILL.md describe the archive as implemented.",
+        "reason": "Request, Required behavior: \"`sdlc bundle pack` writes an archive with no absolute path of the building machine in any member, `node_modules` included.\" Request, Observed need: \"`scripts/build-bundle.mjs` writes the final absolute path into the bundle, so the agent definitions of an installed bundle contain the building user's home path, and a published archive would publish it.\" Request, Required behavior: \"Tests pack under one home and install under another with a different path, without network, yarn or a checkout, then run the CLI, a hook, `launch --dry-run` and `doctor`. One test searches every member for the building home's path.\" (the search of every member). The only bytes of a bundle that depend on its final path are those of the files in which the build replaces text, and `bundle.json` already records the digest of their bytes before the replacement (`sha256`), so pack can restore those bytes and prove them by the digest. The property `portable` is the plan's choice (see the planning commit's Decisions): an sdlc that predates this work item validates `bundle.json` against its own closed sdlc-bundle/v1 and so refuses the archive, where it would otherwise install agent definitions that still derive the sdlc root from `~/.claude/agents`. The documentation criterion is needed because the help of `bundle pack`, README.md and SKILL.md state today that the archive keeps the final paths of its build, which the request quotes as the defect.",
+        "amends": [
+          {
+            "ref": "WI-0289_REQ_003",
+            "kind": "amends",
+            "reason": "WI-0289_REQ_003 says that `bundle pack` \"writes the installed bundle `<home>/<id>`\" as an archive, and its test pins that each listed member and `bundle.json` have the bytes of the installed files. The members of the listed files now have the bytes of their `sha256` entries, the archived `bundle.json` has `portable: true` and an `installedSha256` equal to the `sha256` of every file, and an installed bundle whose listed files cannot be brought back to those bytes (one built for another final path than `<home>/<id>`), or whose `node_modules` holds a native file (WI-0355_REQ_006), writes no archive and exits 1. Everything else WI-0289_REQ_003 states stays: the verification before packing, directories and regular files with relative names, no symbolic link archived or followed, the report with the archive path and its sha256, and the refusal of an id that is not installed or fails the verification."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0355_REQ_001_AC_001",
+            "description": "For an installed bundle that was built for its place (the final path of its build is `<home>/<id>`) from a source whose agent definitions hold the derivation `$(cd \"$HOME/.claude/agents\" && pwd -P)` and whose scripts and hooks hold the placeholder `{{SDLC_HOME}}`, `bundle pack` exits 0 and leaves the installed bundle unchanged. In the archive, every file that `bundle.json` lists has the bytes of its `sha256` entry; the member `bundle.json` is the installed manifest with the added property `portable: true` and with every `installedSha256` equal to the `sha256` of its entry, and it validates against sdlc-bundle/v1; and no member, `bundle.json` and every member below `node_modules` included, contains the path of the sdlc home, of the HOME the build and the pack ran with, of the output directory of the build or of the source checkout, as given or with its symbolic links resolved. The report gives the sha256 of the archive file."
+          },
+          {
+            "id": "WI-0355_REQ_001_AC_002",
+            "description": "For an installed bundle in which a listed file whose `installedSha256` differs from its `sha256` cannot be brought back to the bytes of its `sha256` entry by undoing the replacement of the build for the final path `<home>/<id>` (a bundle built for another final path), `bundle pack` exits 1 with one line on standard error that names the file, and writes no archive and leaves no temporary file beside the `--out` path."
+          },
+          {
+            "id": "WI-0355_REQ_001_AC_003",
+            "description": "The help of `bundle pack` and of `bundle install` (with their golden help files), the sections \"Bundle build\", \"Bundle install and list\" and \"Prune, uninstall, pack and archive install\" of README.md, and SKILL.md (the rows of `bundle install` and `bundle pack` in the command table of section 2 and the bundle paragraphs of section 7) describe the portable form, the `portable` property, the final path that the install puts in place, the `builtAt` of WI-0355_REQ_005 and the refusal of a native file as implemented. None of them still says that the archive keeps the final paths of its build, and where they say that `bundle install` does not rewrite the paths of a bundle they say that this holds for a bundle built with a final path. The added text has no `/home/` path."
+          }
+        ]
+      },
+      {
+        "id": "WI-0355_REQ_002",
+        "name": "install-puts-the-final-path-in-place",
+        "description": "`sdlc bundle install` must put the final path `<home>/<id>` of the installing home into a bundle in the portable form (a `bundle.json` with `portable: true`) exactly as the build puts a final path: it replaces the placeholder `{{SDLC_HOME}}` in the text files of `.claude/agents`, `.claude/hooks`, `.claude/scripts` and `scripts`, and the derivation `$(cd \"$HOME/.claude/agents\" && pwd -P)` in the agent definitions with `<home>/<id>/.claude/agents`. It does so in the staged copy, before the atomic rename to `<home>/<id>`, so that no directory `<home>/<id>` ever exists without the final path. The installed `bundle.json` has no `portable` property and lists the `installedSha256` of the installed bytes, so the installed bundle passes the verification of `bundle install` and of the shim as a bundle built on that machine does. This holds for `--archive` and for `--bundle <directory>`. A final path that the build would refuse, and a portable `bundle.json` that disagrees with its form, install nothing.",
+        "reason": "Request, Required behavior: \"`sdlc bundle install --archive` puts the final path of the installing home in place, atomically and before the bundle can be used. The installed bundle passes the same verification as one built on that machine.\" The same code installs a directory and an archive (`installArchive` extracts the members and calls `installBundle`), and the init and bootstrap scripts that bound repositories commit install a binding's archive by extracting it and running `bundle install --bundle <directory>` with the CLI of the extracted bundle (scripts/init-template.mjs, scripts/bootstrap-template.mjs), so the directory form must put the final path in place too, or a binding that lists a portable archive would install agent definitions that derive the sdlc root from `~/.claude/agents`. The build refuses a final path that contains a quote, a backtick, a `$`, a backslash or a line break, because the path stands inside the shell commands of the agent definitions (`checkedFinalPath` of scripts/build-bundle.mjs); an install that writes the path needs the same refusal.",
+        "amends": [
+          {
+            "ref": "WI-0289_REQ_004",
+            "kind": "amends",
+            "reason": "WI-0289_REQ_004_AC_001 says that after the install of an archive written by `bundle pack` \"the directory holds the bytes and execute bits of every file that `bundle.json` of the source lists\". For an archive in the portable form, the files in which the build replaces text hold the final path `<home>/<id>` of the installing home instead of the final path of the source, and the installed `bundle.json` lists their digests; every other listed file, and every execute bit, is as WI-0289_REQ_004_AC_001 states. The archive hash, the member checks, the refusals and `--print-id` stay as WI-0289_REQ_004 and WI-0289_REQ_005 state."
+          },
+          {
+            "ref": "WI-0331_REQ_013",
+            "kind": "amends",
+            "reason": "WI-0331_REQ_013 is the requirement in force for WI-0280_REQ_001 (`sdlc work-item amendments --work-item WI-0280`), whose criterion WI-0280_REQ_001_AC_001 says that after `bundle install --bundle <directory>` the installed directory \"holds exactly the files of the source bundle with the same bytes\". For a source directory in the portable form (a `bundle.json` with `portable: true`) the files in which the build replaces text hold the final path `<home>/<id>`, and the installed `bundle.json` has no `portable` and lists their digests. A source directory without `portable` is installed byte for byte as WI-0280_REQ_001 states, and the re-linking of the remembered skill directories that WI-0331_REQ_013 adds is unchanged."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0355_REQ_002_AC_001",
+            "description": "Installing an archive that `bundle pack` wrote under a home A, with `--archive` and its sha256 as `--expect-hash`, into a new home B at another path exits 0 and reports `created` with the path `<B>/<id>`. Every file that the installed `bundle.json` lists, and `bundle.json` itself, has the same bytes and the same execute bit as the file of that name in the output directory of a build of the same commit with `--final-home <B>`; no file of `<B>/<id>` contains the path of A; the installed `bundle.json` has no `portable` property. A second run reports `unchanged` and changes nothing in B, and `sdlc version` through the shim with `SDLC_HOME` B and the bundle chosen exits 0 and prints the id."
+          },
+          {
+            "id": "WI-0355_REQ_002_AC_002",
+            "description": "When the staged copy of a portable bundle is complete and before it is renamed, no directory `<home>/<id>` exists, and the staged directory already holds the files with the final path `<home>/<id>` and the `bundle.json` without `portable`. An install that ends at that point leaves no `<home>/<id>`, and a following install of the same archive reports `created`. After the install, the files and directories of `<home>/<id>` cannot be written, as after the install of a directory."
+          },
+          {
+            "id": "WI-0355_REQ_002_AC_003",
+            "description": "`bundle install --bundle <directory>`, where the directory holds the extracted members of an archive that `bundle pack` wrote under a home A, installs into a new home B a directory `<B>/<id>` whose listed files and `bundle.json` have the bytes that the install with `--archive` of WI-0355_REQ_002_AC_001 gives for the same B."
+          },
+          {
+            "id": "WI-0355_REQ_002_AC_004",
+            "description": "The install of a bundle in the portable form exits 1 with one line on standard error and creates nothing in the home (no `<id>` directory and nothing under `.staging`) when the final path `<home>/<id>` contains a quote, a backtick, a `$`, a backslash or a line break (the line names the path), and when its `bundle.json` has `portable: true` and lists for a file an `installedSha256` that differs from its `sha256`, as a bundle built with a final path does (the line names the file)."
+          }
+        ]
+      },
+      {
+        "id": "WI-0355_REQ_003",
+        "name": "one-id-and-hash-on-every-machine",
+        "description": "A bundle must have the same `id` and the same content `hash` wherever it is built, packed or installed: the archive, and every home it is installed into, carry the `id` and the `hash` of the bundle it was packed from, so a binding that pins them is satisfied under every home directory.",
+        "reason": "Request, Required behavior: \"One release has one bundle id and content hash on every machine, whatever its home directory.\" The content hash and the id already leave out the final path (they use the `sha256` entries, the digests before the replacement); this requirement keeps that true through the pack and the install, which now rewrite `bundle.json`.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0355_REQ_003_AC_001",
+            "description": "For a bundle packed under a home A and installed from the archive into homes B and C at two other paths: the `id` and the `hash` of `bundle.json` in the archive, in `<B>/<id>` and in `<C>/<id>` equal those of the bundle in A; `bundle install --archive <file> --print-id` prints that id; two builds of the same commit with different `--final-home` values have that same `id` and `hash`; and in a repository whose `.sdlc/binding.json` pins that `sdlc.id` and `sdlc.hash`, the shim run with the home B exits 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0355_REQ_004",
+        "name": "no-feature-needs-a-left-out-link",
+        "description": "No feature of a bundle installed from an archive may depend on a symbolic link, because the archive leaves every symbolic link out: an archive packed under one home and installed under a second home at another path, without the network, yarn, a build or an sdlc checkout, must give a bundle from which the CLI, a Git hook, `launch --dry-run` and `doctor` run.",
+        "reason": "Request, Required behavior: \"No feature of the installed bundle depends on a link the archive leaves out.\" Request, Required behavior: \"Tests pack under one home and install under another with a different path, without network, yarn or a checkout, then run the CLI, a hook, `launch --dry-run` and `doctor`. One test searches every member for the building home's path.\" The request names the four features that prove it. `bundle pack` keeps leaving every symbolic link out (WI-0289_REQ_003); in the installed bundles of this machine the only link is `node_modules/.bin/yaml`, and no sdlc source file refers to `node_modules/.bin`.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0355_REQ_004_AC_001",
+            "description": "With a bundle built from a fixture sdlc source, bound to a repository and packed under a home A, then installed from the archive into a home B at another path while the source checkout does not exist and a `yarn` that fails is first on PATH: the install exits 0, the `yarn` is never called, and `<B>/<id>` holds no symbolic link. With the repository set up from that installed bundle under B, `sdlc version` and `sdlc work-item list` through the shim exit 0 and name the bundle id and the work item; the pre-commit hook accepts a commit that stages a conforming work item and refuses one that stages a work item violating its schema; `sdlc launch --dry-run` exits 0; `sdlc doctor` exits 0; and the guard-hook command and the state-script command of an agent definition of `<B>/<id>` name files below `<B>/<id>` and do not contain the path of A."
+          }
+        ]
+      },
+      {
+        "id": "WI-0355_REQ_005",
+        "name": "same-commit-same-archive",
+        "description": "Packing the same commit again must give the same archive bytes. The build therefore records as `builtAt` of `bundle.json` the committer time of the source commit, in UTC, instead of the time of the build, and nothing of the archive depends on the time of the build, the output directory, the final path or the home.",
+        "reason": "Request, Required behavior: \"Packing the same commit again gives the same archive bytes.\" `bundle pack` already gives the same archive for the same installed bundle (WI-0289). Two builds of one commit differ today in `builtAt` (`new Date()` in scripts/build-bundle.mjs) and, in the files that hold the final path, in `installedSha256`; the portable form of WI-0355_REQ_001 removes the second, and the committer time removes the first. The criterion is scoped to builds on one machine: `platform` of `bundle.json`, and the `.yarn-integrity` file that yarn writes into `node_modules`, record the platform of the build (see the planning commit's Decisions).",
+        "amends": [
+          {
+            "ref": "WI-0279_REQ_004",
+            "kind": "amends",
+            "reason": "WI-0279_REQ_004 says that `bundle.json` records \"the build time\", and its test pins that `builtAt` lies within the time of the build and differs between two builds. `builtAt` is now the committer time of the source commit, an ISO 8601 UTC time as WI-0279_REQ_004_AC_001 requires, and is equal for two builds of one commit. sdlc-bundle/v1 also gains the optional property `portable` (WI-0355_REQ_001), which only the `bundle.json` of an archive holds; the schema stays closed and keeps every required property of WI-0279_REQ_004_AC_002."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0355_REQ_005_AC_001",
+            "description": "Two builds of one commit on one machine, the second started at least one second after the first, with different output directories and different `--final-home` values, each installed into its home and packed there, give archive files with identical bytes. The `builtAt` of both manifests is the committer time of the source commit in UTC and matches the `builtAt` pattern of sdlc-bundle/v1. A build of a later commit of the same source gives an archive with other bytes."
+          }
+        ]
+      },
+      {
+        "id": "WI-0355_REQ_006",
+        "name": "no-native-file-in-the-archive",
+        "description": "The archive must install on every supported platform, so it may hold nothing that is specific to the platform of the build: when `node_modules` of the installed bundle holds a native file, `bundle pack` fails and names it. A native file is a regular file whose name ends in `.node` (a Node.js add-on), or whose first bytes are the magic number of an ELF, a Mach-O or a PE binary.",
+        "reason": "Request, Required behavior: \"The archive installs on every supported platform. When a dependency brings a native file, packing fails and names it.\" The install of an archive uses Node.js built-in modules only and extracts regular files and directories, so what could tie an archive to one platform is a compiled file that a dependency brings. The definition of a native file is the plan's reading of \"a native file\" (see the planning commit's Decisions). The four runtime dependencies bring none today: the installed bundle 0.19.1-6a418d669f2e of this machine holds no such file.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0355_REQ_006_AC_001",
+            "description": "For an installed bundle whose `node_modules` holds a file named `<name>.node`, and for one whose `node_modules` holds a file without that suffix that starts with the ELF magic number, `bundle pack` exits 1 with one line on standard error that names the file by its path in the bundle, and writes no archive. The same bundle without such a file is packed with exit status 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0355_REQ_007",
+        "name": "existing-bundles-and-bindings-keep-working",
+        "description": "Existing installed bundles and bindings must keep working, and nothing else changes: a bundle directory and an archive without `portable` are installed byte for byte as before; a bundle installed before this work item still verifies, runs through the shim and can be packed; what a binding pins, the shim, the init and bootstrap scripts and `bind` are unchanged; nothing is uploaded or downloaded; and the quality gates pass.",
+        "reason": "Request, Required behavior: \"Existing installed bundles and bindings keep working.\" Request, Scope limits: \"No upload, no download, and no change to what a binding pins.\" This requirement also holds the one criterion that existing behavior is otherwise unchanged. The archive of a binding is, in the tests of the bootstrap and init scripts, a tar of a bundle built with the final path `<home>/<id>` (WI-0288_REQ_004_AC_002): such an archive has no `portable` and must install as it does today.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0355_REQ_007_AC_001",
+            "description": "A bundle directory built with a final path, whose `bundle.json` has no `portable`, is installed by `bundle install --bundle` with every listed file and `bundle.json` byte for byte as in the source, whatever the home. An archive whose `bundle.json` has no `portable` and whose listed files hold the final path of their build is installed by `bundle install --archive` byte for byte as it holds them. A bundle that is installed and was built for `<home>/<id>` with a `builtAt` that is not the committer time of its commit and with a symbolic link below `node_modules/.bin` is reported `unchanged` by `bundle install`, runs through the shim, and is packed with exit status 0."
+          },
+          {
+            "id": "WI-0355_REQ_007_AC_002",
+            "description": "The branch changes only the ownedPaths of the implementation task and .docs/work-items/WI-0355/, and no path under a non-goal's forbiddenFileWrites: schemas/sdlc-binding/, src/core/repository-binding.ts, src/core/repository-bind.ts, scripts/sdlc-shim.mjs, scripts/init-template.mjs, scripts/bootstrap-template.mjs, scripts/install.mjs and scripts/launch.mjs are unchanged. Of the existing tests, only those the implementation task names change, each only where a requirement of this work item changes what it pins, and every other test passes unchanged. Every command that `STATE gates --work-item WI-0355` prints, the schema gate of SKILL.md section 8, `sdlc work-item validate --work-item WI-0355 --json` and `sdlc hook precommit testCase` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0355/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "The archive that `bundle pack` writes gets a new form that `bundle install` relocates, the manifest schema gains an optional property and `builtAt` changes its meaning; bundles, archives and bindings that exist keep working.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
