@@ -165,6 +165,7 @@ describe('the guard refuses direct test-runner and gate starts (WI-0327)', { tim
       `${apostrophe}echo "$(yarn test)"`,
       `${apostrophe}echo done; (yarn test)`,
       'echo "$(cat <<EOF\nfoo\nEOF)" && yarn test',
+      'echo "$(cat <<EOF\nfoo\nEOF)" && yarn test\ncat <<EOF\nx\nEOF',
       'echo \'<<EOF\'; yarn test',
       'echo $((1<<2)); yarn test',
     ], worktree)).toEqual([]);

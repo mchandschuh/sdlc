@@ -1787,7 +1787,8 @@ function substitutedCommands(command, every = false) {
  * `bodies`, each with where it begins (`start`), its `text` and whether its delimiter is `quoted`. Quotes, comments,
  * `${...}` expansions, substitutions and arithmetic are followed as the shell reads them, so a `<<` that is quoted,
  * commented out or a shift opens no heredoc. Undefined when a heredoc cannot be followed: its delimiter is not a plain
- * name, its terminator line is missing, or a line of an unquoted body ends in a backslash.
+ * name, its terminator line is missing, a body line starts with the delimiter without being it, or a line of an
+ * unquoted body ends in a backslash.
  */
 function heredocParts(command) {
   const bodies = [];
@@ -1861,7 +1862,8 @@ function heredocParts(command) {
             position = next + 1;
             break;
           }
-          if (!quoted && line.endsWith('\\')) return undefined;
+          // Where bash may end the body on another line (as in `EOF)` inside a substitution), as `scanHeredocs` reads it.
+          if ((!quoted && line.endsWith('\\')) || line.trim().startsWith(delimiter)) return undefined;
           position = next + 1;
         }
       }
