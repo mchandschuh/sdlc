@@ -25,8 +25,8 @@ a dedicated module repository `vector-module-sdlc-metrics`.
 
 ## Dependency outside this repository
 
-It needs the module's `ingest` command. The module repository does not exist yet, so this request cannot name its work item. The planner
-adds that cross-repository dependency before planning, or stops and asks when it still does not exist.
+WI-0003 of the repository `vector-module-sdlc-metrics` (the `ingest` command) must be complete first. The planner adds it to `dependsOn` as a
+cross-repository dependency.
 
 ## Scope limits
 
