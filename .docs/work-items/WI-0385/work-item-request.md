@@ -3,6 +3,8 @@ title: Remove the machine-wide scripts/init.mjs (<home>/bin/init.mjs) and let th
 priority: low
 authoredBy: Claude Code session (owner request)
 fromRepository: sdlc
+dependsOn:
+  - WI-0364
 ---
 
 ## Observed need
@@ -36,6 +38,12 @@ is a third way to do the same thing. It cannot be deleted as it stands, because 
 - README.md, SKILL.md, the help of `migrate`, the golden help files under `tests/fixtures/cli-help/` and the tests of WI-0287, WI-0290,
   WI-0299 and WI-0331 describe or pin the file and the `eval` line.
 
+The owner's direction, on 2026-12-25: better than a per-terminal script is an installation procedure for the machine that is not
+tied to a repository. WI-0364 already requests it: `install.sh` (POSIX sh) installs sdlc on a machine without a checkout and adds
+`<home>/bin` to PATH with the marked startup-file block of WI-0331, so that `sdlc` works in any repository. This request therefore
+depends on WI-0364: once the machine installation puts `sdlc` on PATH for every terminal, nothing needs a script that registers one
+terminal.
+
 The repository has no guidelines file (`sdlc guidelines show`: ".docs/repository-guidelines.md does not exist in the committed tree of
 branch master"), so no scope clause is named. The request should still be accepted because it removes a duplicate entry point and the
 documentation and tests that keep it alive.
@@ -51,11 +59,13 @@ documentation and tests that keep it alive.
 3. `scripts/install.mjs` (the default run and `--from-bundle`) no longer writes `<home>/bin/init.mjs`, and its help, steps and report no
    longer name it.
 4. `sdlc migrate` no longer needs `<home>/bin/init.mjs` and no longer prints the `eval` line that runs it; it prints the PATH fix that
-   `sdlc doctor` names (`. scripts/init.sh`, and `node scripts/init.mjs --persist --yes`).
+   `sdlc doctor` names. After WI-0364 that fix, wherever sdlc prints one, names the machine installation first.
 5. Every message, help text and document that names `<home>/bin/init.mjs` or its `eval` line is changed to the remaining ways, and the
    row for `scripts/init.mjs` in `.docs/transition-scripts-to-sdlc-commands/recommendations.md` (and the inventory entry) records the
    removal.
-6. The plan decides and states two open points:
+6. The plan decides and states three open points:
+   - whether the repository init script still has to put `sdlc` on the PATH of one terminal at all once WI-0364 is in place, or only
+     installs the pinned bundle and sets the clone up (requirement 2 holds unless the plan drops the per-terminal registration);
    - what replaces `init.mjs --remove` (taking `<home>/bin` off the PATH of one terminal), or that it is dropped;
    - what happens to a `<home>/bin/init.mjs` that an earlier install left on a machine (left in place, removed by the installer, or
      removed by `sdlc uninstall`).
