@@ -72,7 +72,7 @@ const ZERO_SHA = '0'.repeat(40);
 // WI-0263: the repository guidelines file, which pre-commit validates when it is staged (src/core/repository-guidelines.ts).
 const GUIDELINES_PATH = '.docs/repository-guidelines.md';
 const GUIDELINES_CLOSING = 'Repository guidelines validation failed. Commit blocked.';
-// WI-0285: the binding file whose change post-merge and post-checkout report (schema sdlc-binding/v1; only `sdlc.id` is read).
+// WI-0285: the binding file whose change post-merge and post-checkout report (schema sdlc-binding/v1; only `sdlc.id`, or the checkout form, is read).
 const BINDING_FILE = '.sdlc/binding.json';
 
 function git(repositoryRoot, args) {
@@ -131,13 +131,15 @@ export const HOOK_NOTICES = Object.freeze([
   }),
 ]);
 
-/** A bound bundle id (or null for no binding) as the notice words it. */
+/** What a commit's binding names as the notice words it: a bundle id, a checkout (WI-0367) `{ checkout }`, or null for no binding. */
 function boundBundle(id) {
-  return id === null ? 'no bundle' : `bundle ${id}`;
+  if (id === null) return 'no bundle';
+  if (typeof id === 'string') return `bundle ${id}`;
+  return id.checkout === null ? 'its own checkout' : `the checkout ${id.checkout}`;
 }
 
 function bindingChangeText(before, after) {
-  return `${BINDING_FILE} changed: this repository was bound to ${boundBundle(before)} and is now bound to ${boundBundle(after)}; its Git hooks now run the bundle the binding pins.`;
+  return `${BINDING_FILE} changed: this repository was bound to ${boundBundle(before)} and is now bound to ${boundBundle(after)}; its Git hooks now run ${after !== null && typeof after !== 'string' ? 'the checkout the binding names' : 'the bundle the binding pins'}.`;
 }
 
 /** Print the notice of HOOK_NOTICES with this id, the only way a handler prints on a success path. */
@@ -236,14 +238,15 @@ function commitOf(root, revision) {
   return result.status === 0 ? result.stdout.trim() : null;
 }
 
-/** The `.sdlc/binding.json` of a commit: its text (null when the commit has none) and its bundle id, `(unreadable)` when it names none. */
+/** The `.sdlc/binding.json` of a commit: its text (null when the commit has none) and its bundle id or checkout, `(unreadable)` when it names neither. */
 function bindingAt(root, commit) {
   const result = spawnSync('git', ['-C', root, 'cat-file', 'blob', `${commit}:${BINDING_FILE}`], { encoding: 'utf8' });
   if (result.status !== 0) return { text: null, id: null };
   let id = '(unreadable)';
   try {
-    const bundleId = JSON.parse(result.stdout)?.sdlc?.id;
-    if (typeof bundleId === 'string' && bundleId !== '') id = bundleId;
+    const sdlc = JSON.parse(result.stdout)?.sdlc;
+    if (sdlc?.kind === 'checkout') id = { checkout: typeof sdlc.directory === 'string' ? sdlc.directory : null };
+    else if (typeof sdlc?.id === 'string' && sdlc.id !== '') id = sdlc.id;
   } catch {
     // The binding is not JSON: the notice names it as unreadable.
   }

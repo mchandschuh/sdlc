@@ -3,10 +3,11 @@ import { constants as osConstants } from 'node:os';
 import { access, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { BUNDLE_MANIFEST, resolveBundleHome } from './bundle-install.js';
-import { BINDING_PATH, bundleDirectory, readBinding } from './repository-binding.js';
+import { checkoutRefusal, namedCheckout } from './checkout-binding.js';
+import { BINDING_PATH, bundleDirectory, isCheckoutSdlc, readBinding, type RepositoryBinding } from './repository-binding.js';
 import { repositoryStartingDirectory } from './repository-selection.js';
 
-/** `sdlc launch` (WI-0331): run the `scripts/launch.mjs` of the bundle the repository is bound to. See README.md, section "Launch". */
+/** `sdlc launch` (WI-0331): run the `scripts/launch.mjs` of the bundle or checkout (WI-0367) the repository is bound to. See README.md, section "Launch". */
 
 /** The signals `sdlc launch` forwards to the launcher process. */
 export const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'] as const;
@@ -65,17 +66,18 @@ export interface LaunchRefusal {
 
 export interface LaunchPlan {
   readonly script: string;
-  readonly id: string;
+  /** The bound bundle; absent for a checkout binding. */
+  readonly id?: string;
   readonly home: string;
   /** The working directory of the launcher: the repository a leading `--repository <name>` selected, otherwise the caller's directory. */
   readonly cwd: string;
 }
 
-/** The binding of the nearest `.sdlc/binding.json` at or above `directory`: its bundle id, or undefined when there is none. */
-async function boundBundleId(directory: string): Promise<string | undefined> {
+/** The nearest `.sdlc/binding.json` at or above `directory`: its root and `sdlc` member, or undefined when there is none. */
+async function nearestBinding(directory: string): Promise<{ readonly root: string; readonly sdlc: RepositoryBinding['sdlc'] } | undefined> {
   for (let current = directory; ; current = dirname(current)) {
     const reading = await readBinding(current);
-    if (reading.status === 'bound') return reading.binding.sdlc.id;
+    if (reading.status === 'bound') return { root: current, sdlc: reading.binding.sdlc };
     if (dirname(current) === current) return undefined;
   }
 }
@@ -92,13 +94,29 @@ export async function planLaunch(tokens: readonly string[], start: string = repo
   const directory = option.value === undefined ? start : resolve(process.cwd(), option.value);
   const status = await stat(directory).catch(() => undefined);
   if (status === undefined || !status.isDirectory()) return { code: 1, line: `sdlc: ${directory} is not a directory; fix: sdlc launch --repository <path of a bound repository>` };
-  let id: string | undefined;
+  const oneLine = (error: unknown): string => (error instanceof Error ? error.message : String(error)).replace(/\s+/gu, ' ').trim();
+  let binding: Awaited<ReturnType<typeof nearestBinding>>;
   try {
-    id = await boundBundleId(directory);
+    binding = await nearestBinding(directory);
   } catch (error) {
-    return { code: 1, line: `sdlc: ${(error instanceof Error ? error.message : String(error)).replace(/\s+/gu, ' ').trim()}; fix: restore ${BINDING_PATH} with git, or bind the repository: sdlc bind <id>` };
+    return { code: 1, line: `sdlc: ${oneLine(error)}; fix: restore ${BINDING_PATH} with git, or bind the repository: sdlc bind <id>` };
   }
-  if (id === undefined) return { code: 3, line: `sdlc: no sdlc binding for ${directory}; fix: sdlc bind` };
+  if (binding === undefined) return { code: 3, line: `sdlc: no sdlc binding for ${directory}; fix: sdlc bind` };
+  // With a `--repository <path>` the launcher gets the caller's directory, so that it resolves the path as this command did.
+  const cwd = option.value === undefined ? start : process.cwd();
+  if (isCheckoutSdlc(binding.sdlc)) {
+    // WI-0367: the launcher of the checkout, only when the checkout can run and is approved for this repository; the shim refuses with the same line.
+    const named = namedCheckout(binding.root, binding.sdlc.directory);
+    let refusal: string | undefined;
+    try {
+      refusal = await checkoutRefusal(named, home);
+    } catch (error) {
+      refusal = oneLine(error);
+    }
+    if (refusal !== undefined) return { code: 1, line: `sdlc: ${refusal}` };
+    return { script: join(named.directory, 'scripts', 'launch.mjs'), home, cwd };
+  }
+  const { id } = binding.sdlc;
   const bundle = bundleDirectory(home, id);
   const script = join(bundle, 'scripts', 'launch.mjs');
   const installed = await access(join(bundle, BUNDLE_MANIFEST)).then(() => access(script)).then(() => true, () => false);
@@ -106,8 +124,7 @@ export async function planLaunch(tokens: readonly string[], start: string = repo
     const init = await access(join(directory, 'scripts', 'init.mjs')).then(() => true, () => false);
     return { code: 1, line: `sdlc: bundle ${id} is not installed in ${home}; fix: ${init ? 'eval "$(node scripts/init.mjs)"' : 'sdlc bundle install --bundle <directory>'}` };
   }
-  // With a `--repository <path>` the launcher gets the caller's directory, so that it resolves the path as this command did.
-  return { script, id, home, cwd: option.value === undefined ? start : process.cwd() };
+  return { script, id, home, cwd };
 }
 
 /**

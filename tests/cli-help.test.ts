@@ -242,8 +242,10 @@ describe('WI-0060 help origin', () => {
  * (`launch`, WI-0331: it runs the launcher of an installed bundle, proven by tests/install/WI-0331-launch.test.ts).
  * `completion` is listed for another reason (WI-0302): its success row would capture the whole script as a literal, so its
  * listing row is a refusal and its exit status 0 is proven by tests/cli-help/WI-0302.test.ts.
+ * `version` is listed (WI-0367) because its success row would capture the commit and state of this checkout as a literal; its exit
+ * status 0 is proven by tests/install/WI-0367-shim.test.ts.
  */
-const INSTALLED_BUNDLE_ONLY = new Set(['migrate', 'completion', 'launch']);
+const INSTALLED_BUNDLE_ONLY = new Set(['migrate', 'completion', 'launch', 'version']);
 
 describe('WI-0060 help accuracy', () => {
   // SDLC-TEST-CASE: WI-0060-10000000_TC-OPTIONS-MATCH-PARSER
@@ -345,7 +347,7 @@ describe('WI-0060 help accuracy', () => {
   it('WI-0060-10000000_TC-COMMAND-LISTINGS lists exactly the dispatchable command paths in root and group help', async () => {
     const problems: string[] = [];
     const topLevel = [...new Set([...groups, ...paths].map((path) => path.split(' ')[0]!))].sort();
-    expect(topLevel).toEqual(['bind', 'bootstrap', 'bundle', 'completion', 'config', 'doctor', 'guidelines', 'hook', 'launch', 'migrate', 'question', 'ref', 'repository', 'skill', 'stat', 'task', 'unbind', 'uninstall', 'use', 'work-item']);
+    expect(topLevel).toEqual(['bind', 'bootstrap', 'bundle', 'completion', 'config', 'doctor', 'guidelines', 'hook', 'launch', 'migrate', 'question', 'ref', 'repository', 'skill', 'stat', 'task', 'unbind', 'uninstall', 'use', 'version', 'work-item']);
     const root = await helpText('root');
     for (const finding of listingFindings('root', listedPaths(root), topLevel)) problems.push(`${finding.rule} ${finding.detail}`);
     // runCli swaps the working directory, environment, and console, so help texts are read one at a time.

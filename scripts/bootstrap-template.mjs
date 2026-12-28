@@ -219,6 +219,7 @@ function readBinding(root) {
   if (typeof value.repositoryId !== 'string' || !/^[0-9a-f]{32}$/u.test(value.repositoryId)) problem('repositoryId is not 32 lowercase hex characters');
   const sdlc = value.sdlc;
   if (!isObject(sdlc)) problem('sdlc is not an object');
+  if (sdlc.kind === 'checkout') fail(EXIT.BINDING, `${BINDING_FILE}: the binding names a checkout, not a bundle, so this script has no bundle to set up. With a built sdlc checkout and the sdlc shim on this machine, run sdlc bind --checkout${typeof sdlc.directory === 'string' ? ` ${sdlc.directory}` : ''} in the repository.`);
   if (typeof sdlc.hash !== 'string' || !/^[0-9a-f]{64}$/u.test(sdlc.hash)) problem('sdlc.hash is not 64 lowercase hex characters');
   if (typeof sdlc.version !== 'string' || !/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u.test(sdlc.version)) problem('sdlc.version is not a semantic version');
   if (sdlc.id !== `${sdlc.version}-${sdlc.hash.slice(0, 12)}`) problem('sdlc.id is not <sdlc.version>-<first 12 characters of sdlc.hash>');

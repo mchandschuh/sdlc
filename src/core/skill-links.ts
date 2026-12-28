@@ -1,10 +1,11 @@
 import { lstat, mkdir, readFile, readlink, rename, rm, symlink, writeFile, copyFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveBundleHome } from './bundle-install.js';
 import { DiscoveryError } from './discovery.js';
-import { bundleDirectory, isBundleId, readBinding } from './repository-binding.js';
+import { namedCheckout } from './checkout-binding.js';
+import { bundleDirectory, isBundleId, isCheckoutSdlc, readBinding } from './repository-binding.js';
 import { repositoryStartingDirectory } from './repository-selection.js';
 
 /** `sdlc skill install`, `sdlc skill status` and the re-linking of `use`, `bind` and `bundle install` (WI-0331). See README.md, section "Skill links". */
@@ -115,7 +116,11 @@ export function bundleSkillPath(home: string, id: string): string {
 export async function expectedSkillTarget(home: string, directory: string = repositoryStartingDirectory()): Promise<string> {
   for (let current = resolve(directory); ; current = dirname(current)) {
     const reading = await readBinding(current).catch(() => ({ status: 'unbound' as const }));
-    if (reading.status === 'bound') return bundleSkillPath(home, reading.binding.sdlc.id);
+    if (reading.status === 'bound') {
+      const { sdlc } = reading.binding;
+      // WI-0367: a checkout binding links the checkout's own SKILL.md.
+      return isCheckoutSdlc(sdlc) ? join(namedCheckout(current, sdlc.directory).directory, SKILL_FILE) : bundleSkillPath(home, sdlc.id);
+    }
     if (dirname(current) === current) break;
   }
   try {
@@ -168,12 +173,15 @@ export async function skillState(directory: string, expected: string): Promise<{
   return { state: 'copy' };
 }
 
-/** The `skill:<dir>` check of one remembered directory, with the exact messages and fixes of `skill status`. */
-export async function skillCheck(directory: string, expected: string): Promise<SkillCheck> {
+/**
+ * The `skill:<dir>` check of one remembered directory, with the exact messages and fixes of `skill status`. `bound` names what
+ * the repository is bound to, a bundle or a checkout.
+ */
+export async function skillCheck(directory: string, expected: string, bound: 'bundle' | 'checkout' = 'bundle'): Promise<SkillCheck> {
   const name = `skill:${directory}`;
   const { state, target } = await skillState(directory, expected);
   if (state === 'current') return { name, status: 'ok', message: `${directory}/SKILL.md is current`, fix: null };
-  if (state === 'stale') return { name, status: 'warn', message: `${directory}/SKILL.md links into ${target}, not the bound bundle`, fix: `sdlc skill install --dir ${directory}` };
+  if (state === 'stale') return { name, status: 'warn', message: `${directory}/SKILL.md links into ${target}, not the bound ${bound}`, fix: `sdlc skill install --dir ${directory}` };
   if (state === 'copy') return { name, status: 'warn', message: `${directory}/SKILL.md is a regular file, not a link`, fix: `sdlc skill install --dir ${directory} --force` };
   return { name, status: 'warn', message: `skill directory ${directory} is missing`, fix: `sdlc skill install --dir ${directory}` };
 }
@@ -183,8 +191,10 @@ export async function skillChecks(home: string, directory: string = repositorySt
   const directories = await readSkillDirectories(home);
   if (directories.length === 0) return [];
   const expected = await expectedSkillTarget(home, directory);
+  // A target outside the sdlc home is a checkout's.
+  const bound = expected.startsWith(`${resolve(home)}${sep}`) ? 'bundle' : 'checkout';
   const checks: SkillCheck[] = [];
-  for (const entry of directories) checks.push(await skillCheck(entry, expected));
+  for (const entry of directories) checks.push(await skillCheck(entry, expected, bound));
   return checks;
 }
 
@@ -195,10 +205,13 @@ export async function skillChecks(home: string, directory: string = repositorySt
  * or the output of the command that called it (`skill status` then reports the directory).
  */
 export async function relinkRememberedSkills(id: string, home: string = resolveBundleHome()): Promise<void> {
+  if (isBundleId(id)) await relinkRememberedSkillsTo(bundleSkillPath(home, id), home);
+}
+
+/** As {@link relinkRememberedSkills}, to the SKILL.md at `target` (a checkout's, WI-0367). */
+export async function relinkRememberedSkillsTo(target: string, home: string = resolveBundleHome()): Promise<void> {
   try {
     const directories = await readSkillDirectories(home);
-    if (directories.length === 0) return;
-    const target = bundleSkillPath(home, id);
     for (const directory of directories) {
       try {
         if ((await pathKind(directory)) !== 'directory') continue;

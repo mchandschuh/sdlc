@@ -4,7 +4,8 @@ import type { CommandHelp, SdlcCommandContext, SdlcCommandModule } from '../../c
 import { DiscoveryError } from '../../../core/discovery.js';
 import { registerDocumentedOptions } from '../../help.js';
 import { BUNDLE_MANIFEST, resolveBundleHome } from '../../../core/bundle-install.js';
-import { readBinding } from '../../../core/repository-binding.js';
+import { isCheckoutSdlc, readBinding, type RepositoryBinding } from '../../../core/repository-binding.js';
+import { namedCheckout } from '../../../core/checkout-binding.js';
 import { repositoryStartingDirectory } from '../../../core/repository-selection.js';
 import { SKILL_FILE, bundleSkillPath, linkSkill, rememberSkillDirectories, skillState, toolDirectory, type SkillTool } from '../../../core/skill-links.js';
 
@@ -16,6 +17,7 @@ export const HELP: CommandHelp = {
   description: [
     'Makes <dir>/SKILL.md a symbolic link to <home>/<id>/SKILL.md, where <id> is the bundle id of the .sdlc/binding.json nearest at or above the working directory (or the root of the repository that a leading `sdlc --repository <name>` selects), for each directory given, creating the directory when it is missing. --tool <tool> means ~/.<tool>/skills/sdlc, so --tool claude is ~/.claude/skills/sdlc and --tool cline is the same directory under the cline home; --dir accepts any directory, and for a directory inside the repository\'s working tree the command prints a note on standard error that the link is machine-specific and must not be committed. <home> is $SDLC_HOME when that is set and not empty, otherwise ~/.sdlc.',
     'It reports one line per directory on standard output: created, unchanged (the link is current) or replaced. A symbolic link that points elsewhere, for example into a source checkout of sdlc, is replaced. A regular SKILL.md is refused with exit status 1 and nothing changes; with --force it is copied to <dir>/SKILL.md.sdlc.bak and replaced. Every directory given is remembered, as an absolute path and once, in <home>/skills.json, and `sdlc use`, `sdlc bind` and `sdlc bundle install` link the remembered directories again to the bundle they select, so the links follow the bundle. `sdlc skill status` shows them. <home>/config.json is not written, and nothing is read from standard input.',
+    'In a repository bound to an sdlc checkout (`sdlc bind --checkout`), <dir>/SKILL.md links to <checkout>/SKILL.md instead, and `sdlc bind --checkout` links the remembered directories again to it.',
     'Without a binding the command exits 3 with the line `sdlc: no sdlc binding for <path>; fix: sdlc bind`; with neither --dir nor --tool it is a usage error (exit status 2). See the section "Skill links" of README.md.',
   ],
   options: [
@@ -43,11 +45,11 @@ function usage(line: string): number {
   return 2;
 }
 
-/** The root and bundle id of the nearest binding at or above `directory`; undefined when there is none. */
-async function nearestBinding(directory: string): Promise<{ readonly root: string; readonly id: string } | undefined> {
+/** The root and `sdlc` member of the nearest binding at or above `directory`; undefined when there is none. */
+async function nearestBinding(directory: string): Promise<{ readonly root: string; readonly sdlc: RepositoryBinding['sdlc'] } | undefined> {
   for (let current = directory; ; current = dirname(current)) {
     const reading = await readBinding(current);
-    if (reading.status === 'bound') return { root: current, id: reading.binding.sdlc.id };
+    if (reading.status === 'bound') return { root: current, sdlc: reading.binding.sdlc };
     if (dirname(current) === current) return undefined;
   }
 }
@@ -77,12 +79,22 @@ export default function createSkillInstallCommand(_context: SdlcCommandContext):
         return 3;
       }
       const home = resolveBundleHome();
-      const installed = await access(join(home, binding.id, BUNDLE_MANIFEST)).then(() => true, () => false);
-      if (!installed) {
-        console.error(`sdlc: bundle ${binding.id} is not installed in ${home}; fix: sdlc bundle install --bundle <directory>`);
-        return 1;
+      const { sdlc } = binding;
+      let target: string;
+      if (isCheckoutSdlc(sdlc)) {
+        const checkout = namedCheckout(binding.root, sdlc.directory).directory;
+        target = join(checkout, SKILL_FILE);
+        if (!(await access(target).then(() => true, () => false))) {
+          console.error(`sdlc: the checkout ${checkout} has no ${SKILL_FILE}; fix: sdlc bind --checkout <directory of an sdlc checkout>`);
+          return 1;
+        }
+      } else {
+        if (!(await access(join(home, sdlc.id, BUNDLE_MANIFEST)).then(() => true, () => false))) {
+          console.error(`sdlc: bundle ${sdlc.id} is not installed in ${home}; fix: sdlc bundle install --bundle <directory>`);
+          return 1;
+        }
+        target = bundleSkillPath(home, sdlc.id);
       }
-      const target = bundleSkillPath(home, binding.id);
 
       // Refuse before anything changes: a regular SKILL.md without --force makes the whole command change nothing.
       if (!force) {

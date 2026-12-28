@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { BUNDLE_ID_PATTERN, BUNDLE_MANIFEST, STAGING_DIRECTORY, makeWritable, resolveBundleHome } from './bundle-install.js';
 import { DiscoveryError } from './discovery.js';
-import { BINDING_PATH, isBundleId, parseBinding } from './repository-binding.js';
+import { BINDING_PATH, isBundleId, isCheckoutSdlc, parseBinding } from './repository-binding.js';
 import { registrySource } from './repository-registry.js';
 
 /** `sdlc bundle prune` (WI-0289): list, and with `yes` remove, the installed bundles that nothing needs. See README.md, section "Bundle install and list". */
@@ -123,14 +123,15 @@ async function referencingCommits(root: string): Promise<Map<string, string>> {
   return commits;
 }
 
-/** The id that the binding committed at `commit` of the repository at `root` names; undefined when the commit has no binding, an error when it has an invalid one. */
+/** The id that the binding committed at `commit` of the repository at `root` names; undefined when the commit has no binding or one that names a checkout (WI-0367), an error when it has an invalid one. */
 async function committedBindingId(root: string, commit: string, where: string): Promise<string | undefined> {
   const entry = await git(root, ['ls-tree', commit, '--', BINDING_PATH]);
   if (entry === undefined || entry.trim() === '') return undefined;
   const content = await git(root, ['cat-file', 'blob', `${commit}:${BINDING_PATH}`]);
   if (content === undefined) throw new DiscoveryError(`Cannot read ${BINDING_PATH} committed at ${where} of ${root}; nothing was removed.`);
   try {
-    return parseBinding(content, `${BINDING_PATH} committed at ${where} of ${root}`).sdlc.id;
+    const { sdlc } = parseBinding(content, `${BINDING_PATH} committed at ${where} of ${root}`);
+    return isCheckoutSdlc(sdlc) ? undefined : sdlc.id;
   } catch (error) {
     throw new DiscoveryError(`${(error as Error).message} Nothing was removed; fix or remove that binding.`);
   }

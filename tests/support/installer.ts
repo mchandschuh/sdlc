@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, rmSync } from 'node:fs';
-import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { createFakeYarn, createFixtureSource, packageRoot, type FakeYarn } from './build-bundle.js';
@@ -568,3 +568,92 @@ if (process.env.STUB_MODE === 'signal') {
   });
 }
 `;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// WI-0367: a fixture checkout that runs from a build of its own, the shim alone in the sdlc home of a world, and clones,
+// worktrees and hand-written bindings. Opt-in functions: no existing caller changes.
+
+let runnableTemplate: Promise<string> | undefined;
+
+/** A committed fixture checkout of version 1.0.0 with a copied build and copied runtime packages, untracked (not {@link makeRunnable}'s links). */
+async function buildRunnableTemplate(): Promise<string> {
+  const world = await createWorld();
+  const checkout = await createCheckout(world, '1.0.0');
+  for (const args of [['install'], ['build']]) {
+    const result = await run(join(world.yarn.directory, 'yarn'), args, checkout.source, environment(world));
+    if (result.code !== 0) throw new Error(`fake yarn ${args.join(' ')} failed: ${result.stderr}`);
+  }
+  await writeFile(join(checkout.source, '.git', 'info', 'exclude'), 'node_modules/\ndist/\n');
+  return checkout.source;
+}
+
+/**
+ * A runnable fixture sdlc checkout at `<world>/<name>`: an sdlc repository of its own with `dist/` and `node_modules/` beside its
+ * committed files. With a `version` other than 1.0.0 that version of package.json is committed. The CLI, the scripts and the
+ * hook handler of the checkout run its own files.
+ */
+export async function createRunnableCheckout(world: World, name = 'sdlc', version = '1.0.0'): Promise<Checkout> {
+  runnableTemplate ??= buildRunnableTemplate();
+  const source = join(world.parent, name);
+  copyTree(await runnableTemplate, source);
+  if (version !== '1.0.0') await setPackageVersion(world, source, version, true);
+  return { source, version };
+}
+
+/** Write `version` into the package.json of `root`, committed when `commit` is true. */
+export async function setPackageVersion(world: World, root: string, version: string, commit = false): Promise<void> {
+  const path = join(root, 'package.json');
+  const manifest = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
+  manifest.version = version;
+  await writeFile(path, `${JSON.stringify(manifest, null, 2)}\n`);
+  if (commit) await git(world, root, ['commit', '--quiet', '--no-verify', '-m', `version ${version}`, '--', 'package.json']);
+}
+
+/** Copy the build and the runtime packages of a runnable checkout into another working tree of it (a clone or a worktree). */
+export function copyBuild(from: string, to: string): void {
+  for (const directory of ['dist', 'node_modules']) copyTree(join(from, directory), join(to, directory));
+}
+
+/** Put the shim of this checkout into `<HOME>/.sdlc/bin` as `sdlc.mjs` and `sdlc`, without building a bundle; its path. */
+export async function installShim(world: World): Promise<string> {
+  const bin = join(world.home, '.sdlc', 'bin');
+  await mkdir(bin, { recursive: true });
+  const shim = join(bin, 'sdlc.mjs');
+  await copyFile(join(packageRoot, 'scripts', 'sdlc-shim.mjs'), shim);
+  await chmod(shim, 0o755);
+  if (!existsSync(join(bin, 'sdlc'))) await symlink('sdlc.mjs', join(bin, 'sdlc'));
+  return shim;
+}
+
+/** The environment of a terminal whose PATH starts with the shim of the world, and no SDLC_* variable unless `extra` sets one. */
+export function shimEnvironment(world: World, extra: Readonly<Record<string, string | undefined>> = {}): NodeJS.ProcessEnv {
+  return environment(world, { PATH: [join(world.home, '.sdlc', 'bin'), world.path].join(delimiter), ...extra });
+}
+
+/** Run `sdlc <args>` through the installed shim of the world, in `cwd`. */
+export function shimRun(world: World, cwd: string, args: readonly string[], extra: Readonly<Record<string, string | undefined>> = {}): Promise<RunResult> {
+  return run(process.execPath, [join(world.home, '.sdlc', 'bin', 'sdlc.mjs'), ...args], cwd, shimEnvironment(world, extra));
+}
+
+/** `git clone` of the repository `from` into `<world>/<name>`. */
+export async function cloneRepository(world: World, from: string, name: string): Promise<string> {
+  const clone = join(world.parent, name);
+  await git(world, world.parent, ['clone', '--quiet', from, clone]);
+  return clone;
+}
+
+/** A linked worktree of `root` on the new branch `branch` at `<world>/<path>`. */
+export async function addWorktree(world: World, root: string, path: string, branch: string): Promise<string> {
+  const worktree = join(world.parent, path);
+  await mkdir(dirname(worktree), { recursive: true });
+  await git(world, root, ['worktree', 'add', '--quiet', '-b', branch, worktree]);
+  return worktree;
+}
+
+/** Commit `.sdlc/binding.json` of `root` with the given `sdlc` member, with Git and no hook, as a binding that arrived another way. */
+export async function commitBindingDocument(world: World, root: string, sdlc: unknown, repositoryId = 'b'.repeat(32)): Promise<void> {
+  await mkdir(join(root, '.sdlc'), { recursive: true });
+  await writeFile(join(root, '.sdlc', 'binding.json'), `${JSON.stringify({ schema: 'https://schemas.handschuh.dev/sdlc/binding/v1', repositoryId, sdlc }, null, 2)}\n`);
+  await git(world, root, ['add', '--', '.sdlc/binding.json']);
+  await git(world, root, ['commit', '--quiet', '--no-verify', '-m', 'a binding', '--', '.sdlc/binding.json']);
+}

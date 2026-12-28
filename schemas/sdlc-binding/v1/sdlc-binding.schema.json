@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.handschuh.dev/sdlc/binding/v1",
   "title": "SDLC Repository Binding v1",
-  "description": "Closed document `.sdlc/binding.json`, the only file a repository commits to be bound to an sdlc version: the random repository id and the bundle the repository uses, with where that bundle comes from. It holds no machine path, token or sdlc code: URLs carry no user name, token, password or query string (an ssh URL only the user `git`).",
+  "description": "Closed document `.sdlc/binding.json`, the only file a repository commits to be bound to sdlc: the random repository id and what the repository uses, either a bundle (with where that bundle comes from) or a local sdlc checkout. It holds no token or sdlc code: URLs carry no user name, token, password or query string (an ssh URL only the user `git`). A machine path can only be the directory of the checkout form.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -28,170 +28,229 @@
     },
     "sdlc": {
       "type": "object",
-      "additionalProperties": false,
-      "description": "The sdlc bundle the repository is bound to.",
-      "required": [
-        "version",
-        "hash",
-        "id",
-        "source",
-        "archives",
-        "lockfileSha256",
-        "node"
-      ],
-      "properties": {
-        "version": {
-          "type": "string",
-          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$",
-          "description": "The semantic version of the bundle (the package.json version it was built from).",
-          "examples": [
-            "0.16.0",
-            "1.2.3-rc.1"
-          ]
-        },
-        "hash": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$",
-          "description": "The content hash of the bundle (sdlc-bundle/v1 `hash`).",
-          "examples": [
-            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-          ]
-        },
-        "id": {
-          "type": "string",
-          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?-[0-9a-f]{12}$",
-          "description": "The bundle id `<semVer>-<first 12 hex characters of the hash>`; the directory name of the bundle below the sdlc home. It never contains `/` or `..`.",
-          "examples": [
-            "0.16.0-0123456789ab"
-          ]
-        },
-        "source": {
+      "description": "What the repository is bound to: a bundle (the bundle form) or a local sdlc checkout (the checkout form).",
+      "oneOf": [
+        {
           "type": "object",
           "additionalProperties": false,
-          "description": "Where the bundle was built from.",
+          "description": "The bundle form: the sdlc bundle the repository is bound to.",
           "required": [
-            "name",
-            "commit",
-            "tree",
-            "tag"
+            "version",
+            "hash",
+            "id",
+            "source",
+            "archives",
+            "lockfileSha256",
+            "node"
           ],
           "properties": {
-            "name": {
+            "version": {
+              "type": "string",
+              "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$",
+              "description": "The semantic version of the bundle (the package.json version it was built from).",
+              "examples": [
+                "0.16.0",
+                "1.2.3-rc.1"
+              ]
+            },
+            "hash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "The content hash of the bundle (sdlc-bundle/v1 `hash`).",
+              "examples": [
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?-[0-9a-f]{12}$",
+              "description": "The bundle id `<semVer>-<first 12 hex characters of the hash>`; the directory name of the bundle below the sdlc home. It never contains `/` or `..`.",
+              "examples": [
+                "0.16.0-0123456789ab"
+              ]
+            },
+            "source": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Where the bundle was built from.",
+              "required": [
+                "name",
+                "commit",
+                "tree",
+                "tag"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\r\\n]+$",
+                  "description": "The name of the source repository, a single line.",
+                  "examples": [
+                    "sdlc"
+                  ]
+                },
+                "url": {
+                  "type": "string",
+                  "pattern": "(?:^https://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]+)?/[^\\s?#]+$)|(?:^ssh://git@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]+)?/[^\\s?#]+$)|(?:^git@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?:[^\\s?#]+$)",
+                  "description": "Optional clone URL of the source repository: `https://<host>/<path>`, `ssh://git@<host>/<path>` or `git@<host>:<path>`, with no user part other than `git`, no query string and no file-system path.",
+                  "examples": [
+                    "https://example.invalid/owner/sdlc.git",
+                    "ssh://git@example.invalid/owner/sdlc.git",
+                    "git@example.invalid:owner/sdlc.git"
+                  ]
+                },
+                "commit": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{40}$",
+                  "description": "The Git commit the bundle was built from.",
+                  "examples": [
+                    "0123456789abcdef0123456789abcdef01234567"
+                  ]
+                },
+                "tree": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{40}$",
+                  "description": "The Git tree of that commit.",
+                  "examples": [
+                    "0123456789abcdef0123456789abcdef01234567"
+                  ]
+                },
+                "tag": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1,
+                  "description": "The release tag of the commit, or null when it has none.",
+                  "examples": [
+                    "v0.16.0",
+                    null
+                  ]
+                }
+              },
+              "examples": [
+                {
+                  "name": "sdlc",
+                  "url": "https://example.invalid/owner/sdlc.git",
+                  "commit": "0123456789abcdef0123456789abcdef01234567",
+                  "tree": "0123456789abcdef0123456789abcdef01234567",
+                  "tag": "v0.16.0"
+                }
+              ]
+            },
+            "archives": {
+              "type": "array",
+              "description": "Where a copy of the bundle can be downloaded from; may be empty.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "url",
+                  "sha256"
+                ],
+                "description": "One downloadable archive of the bundle.",
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "pattern": "^https://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]+)?/[^\\s?#]+$",
+                    "description": "An `https://<host>/<path>` URL with no user part and no query string.",
+                    "examples": [
+                      "https://example.invalid/releases/sdlc-0.16.0.tgz"
+                    ]
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "description": "The sha256 of the archive.",
+                    "examples": [
+                      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                    ]
+                  }
+                }
+              },
+              "examples": [
+                [],
+                [
+                  {
+                    "url": "https://example.invalid/releases/sdlc-0.16.0.tgz",
+                    "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                  }
+                ]
+              ]
+            },
+            "lockfileSha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "The sha256 of the yarn.lock the bundle was built with (sdlc-bundle/v1 `lockfileSha256`).",
+              "examples": [
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+              ]
+            },
+            "node": {
               "type": "string",
               "minLength": 1,
               "pattern": "^[^\\r\\n]+$",
-              "description": "The name of the source repository, a single line.",
+              "description": "The Node.js version the bundle was built with, a single line.",
               "examples": [
-                "sdlc"
-              ]
-            },
-            "url": {
-              "type": "string",
-              "pattern": "(?:^https://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]+)?/[^\\s?#]+$)|(?:^ssh://git@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]+)?/[^\\s?#]+$)|(?:^git@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?:[^\\s?#]+$)",
-              "description": "Optional clone URL of the source repository: `https://<host>/<path>`, `ssh://git@<host>/<path>` or `git@<host>:<path>`, with no user part other than `git`, no query string and no file-system path.",
-              "examples": [
-                "https://example.invalid/owner/sdlc.git",
-                "ssh://git@example.invalid/owner/sdlc.git",
-                "git@example.invalid:owner/sdlc.git"
-              ]
-            },
-            "commit": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{40}$",
-              "description": "The Git commit the bundle was built from.",
-              "examples": [
-                "0123456789abcdef0123456789abcdef01234567"
-              ]
-            },
-            "tree": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{40}$",
-              "description": "The Git tree of that commit.",
-              "examples": [
-                "0123456789abcdef0123456789abcdef01234567"
-              ]
-            },
-            "tag": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "minLength": 1,
-              "description": "The release tag of the commit, or null when it has none.",
-              "examples": [
-                "v0.16.0",
-                null
+                "v22.11.0"
               ]
             }
           },
           "examples": [
             {
-              "name": "sdlc",
-              "url": "https://example.invalid/owner/sdlc.git",
-              "commit": "0123456789abcdef0123456789abcdef01234567",
-              "tree": "0123456789abcdef0123456789abcdef01234567",
-              "tag": "v0.16.0"
+              "version": "0.16.0",
+              "hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "id": "0.16.0-0123456789ab",
+              "source": {
+                "name": "sdlc",
+                "url": "https://example.invalid/owner/sdlc.git",
+                "commit": "0123456789abcdef0123456789abcdef01234567",
+                "tree": "0123456789abcdef0123456789abcdef01234567",
+                "tag": "v0.16.0"
+              },
+              "archives": [],
+              "lockfileSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "node": "v22.11.0"
             }
           ]
         },
-        "archives": {
-          "type": "array",
-          "description": "Where a copy of the bundle can be downloaded from; may be empty.",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "url",
-              "sha256"
-            ],
-            "description": "One downloadable archive of the bundle.",
-            "properties": {
-              "url": {
-                "type": "string",
-                "pattern": "^https://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]+)?/[^\\s?#]+$",
-                "description": "An `https://<host>/<path>` URL with no user part and no query string.",
-                "examples": [
-                  "https://example.invalid/releases/sdlc-0.16.0.tgz"
-                ]
-              },
-              "sha256": {
-                "type": "string",
-                "pattern": "^[0-9a-f]{64}$",
-                "description": "The sha256 of the archive.",
-                "examples": [
-                  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-                ]
-              }
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The checkout form: a local sdlc checkout that runs in place of a bundle. It has no `commit`, `tag` or `version` member: `sdlc install <version>` binds a fixed version.",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "const": "checkout",
+              "description": "Marks the checkout form.",
+              "examples": [
+                "checkout"
+              ]
+            },
+            "directory": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The checkout directory: relative to the main checkout of the repository (also when read from a linked worktree), starting with `~/` for the user's home directory, or absolute. Absent in the sdlc repository's binding to itself, which means its own main checkout.",
+              "examples": [
+                "../sdlc",
+                "~/src/sdlc",
+                "/home/example/src/sdlc"
+              ]
             }
           },
           "examples": [
-            [],
-            [
-              {
-                "url": "https://example.invalid/releases/sdlc-0.16.0.tgz",
-                "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-              }
-            ]
-          ]
-        },
-        "lockfileSha256": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$",
-          "description": "The sha256 of the yarn.lock the bundle was built with (sdlc-bundle/v1 `lockfileSha256`).",
-          "examples": [
-            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-          ]
-        },
-        "node": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "^[^\\r\\n]+$",
-          "description": "The Node.js version the bundle was built with, a single line.",
-          "examples": [
-            "v22.11.0"
+            {
+              "kind": "checkout"
+            },
+            {
+              "kind": "checkout",
+              "directory": "../sdlc"
+            }
           ]
         }
-      },
+      ],
       "examples": [
         {
           "version": "0.16.0",
@@ -207,6 +266,10 @@
           "archives": [],
           "lockfileSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
           "node": "v22.11.0"
+        },
+        {
+          "kind": "checkout",
+          "directory": "../sdlc"
         }
       ]
     }
@@ -229,6 +292,14 @@
         "archives": [],
         "lockfileSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         "node": "v22.11.0"
+      }
+    },
+    {
+      "schema": "https://schemas.handschuh.dev/sdlc/binding/v1",
+      "repositoryId": "0123456789abcdef0123456789abcdef",
+      "sdlc": {
+        "kind": "checkout",
+        "directory": "../sdlc"
       }
     }
   ]

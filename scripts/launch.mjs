@@ -30,7 +30,8 @@
 // error. In both cases the session's PATH starts, once, with a directory in the repository's Git common directory
 // (`sdlc-orchestrator/bin`) whose `sdlc` runs the checkout's bin/cli.js, and one warning line says when the build (`dist/`) is
 // older than the sources: a tracked file under `src/`, or `tsconfig.json`, modified after the newest file under `dist/`. Nothing
-// is written into the checkout's working tree, and a dry run writes nothing. A launch of any other repository is unchanged.
+// is written into the checkout's working tree, and a dry run writes nothing. A repository whose `.sdlc/binding.json` names this
+// checkout (WI-0367) is launched in the same way, as the checkout's own. A launch of any other repository is unchanged.
 //
 // Trust (WI-0300): Claude Code skips the guard hooks of an agent whose definition comes from a folder it does not trust, and a
 // folder added with --add-dir is not trusted by default. A launch from a bundle therefore checks, before it starts claude, that
@@ -236,7 +237,8 @@ function readBundle() {
 }
 
 let BUNDLE;
-// WI-0295: true for the launch of this source checkout's own repository (no bundle, same Git common directory).
+// WI-0295: true for the launch of this source checkout's own repository (no bundle, same Git common directory), and (WI-0367)
+// of a repository whose binding names this checkout.
 let OWN_REPOSITORY = false;
 // WI-0295: true when that launch writes suffixed copies of the checkout's definitions (`~/.claude/agents` is not a link).
 let DEVELOPMENT_COPIES = false;
@@ -266,6 +268,23 @@ function sharesCommonDirectory(directory) {
   const mine = commonDirectory(SDLC_ROOT);
   const theirs = commonDirectory(directory);
   return mine !== undefined && theirs !== undefined && (realpath(mine) ?? mine) === (realpath(theirs) ?? theirs);
+}
+
+/** WI-0367: whether the binding of the repository whose working tree root is `directory` names this source checkout. */
+function bindingNamesThisCheckout(directory) {
+  let sdlc;
+  try {
+    sdlc = JSON.parse(readFileSync(join(directory, '.sdlc', 'binding.json'), 'utf8')).sdlc;
+  } catch {
+    return false;
+  }
+  if (sdlc?.kind !== 'checkout' || typeof sdlc.directory !== 'string' || sdlc.directory === '') return false;
+  // A relative directory is read from the main checkout, the first entry of the worktree list.
+  const listed = spawnSync('git', ['-C', directory, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' });
+  const main = listed.status === 0 ? listed.stdout.split('\n').find((line) => line.startsWith('worktree '))?.slice('worktree '.length) : undefined;
+  const named = sdlc.directory.startsWith('~/') ? join(homedir(), sdlc.directory.slice(2)) : resolve(main ?? directory, sdlc.directory);
+  const mine = realpath(SDLC_ROOT);
+  return mine !== undefined && realpath(named) === mine;
 }
 
 /**
@@ -731,7 +750,7 @@ if (options['print-config']) {
 
 BUNDLE = readBundle();
 // WI-0295: the launch of the checkout's own repository from a source checkout writes suffixed copies unless ~/.claude/agents is a link.
-OWN_REPOSITORY = BUNDLE === undefined && sharesCommonDirectory(root);
+OWN_REPOSITORY = BUNDLE === undefined && (sharesCommonDirectory(root) || bindingNamesThisCheckout(root));
 // A directory that resolves to the checkout's own agents (`~/.claude` itself is a link) is the link case too: copies would land in the working tree.
 DEVELOPMENT_COPIES = OWN_REPOSITORY && !isLink(agentDirectory()) && realpath(agentDirectory()) !== realpath(join(SDLC_ROOT, '.claude', 'agents'));
 // WI-0300: a bundle's entry agent keeps its plain name (--add-dir); only the development launch starts a suffixed one.

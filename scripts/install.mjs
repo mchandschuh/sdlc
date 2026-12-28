@@ -840,7 +840,10 @@ function compareVersions(left, right) {
   return 0;
 }
 
-/** The binding committed at HEAD of `root`: undefined without one, a thrown line when it is not a usable binding. */
+/**
+ * The binding committed at HEAD of `root`: undefined without one, a thrown line when it is not a usable binding. A binding that names
+ * a checkout (WI-0367) is `{ repositoryId, checkout: true }`: it has no bundle id and no version.
+ */
 function committedBinding(root) {
   const bytes = committedBytes(root, BINDING_FILE);
   if (bytes === null) return undefined;
@@ -851,6 +854,10 @@ function committedBinding(root) {
     value = undefined;
   }
   const sdlc = jsonObject(value) ? value.sdlc : undefined;
+  if (jsonObject(value) && REPOSITORY_ID.test(value.repositoryId ?? '') && jsonObject(sdlc) && sdlc.kind === 'checkout'
+    && Object.keys(sdlc).every((name) => name === 'kind' || (name === 'directory' && typeof sdlc.directory === 'string' && sdlc.directory !== ''))) {
+    return { repositoryId: value.repositoryId, checkout: true };
+  }
   if (!jsonObject(value) || !REPOSITORY_ID.test(value.repositoryId ?? '') || !jsonObject(sdlc) || typeof sdlc.id !== 'string' || !BUNDLE_ID.test(sdlc.id)
     || typeof sdlc.version !== 'string' || !SEMANTIC_VERSION.test(sdlc.version) || typeof sdlc.hash !== 'string') {
     throw new Error(`${BINDING_FILE} at HEAD of ${root} is not a valid sdlc binding; repair it with git, or remove it and run install.mjs --bind. Nothing was changed.`);
@@ -1092,7 +1099,7 @@ async function runBundleInstall(options) {
   const checkout = checkoutSource();
   const existing = committedBinding(root);
   if (options.bind) {
-    if (existing && !options.allowDowngrade && compareVersions(checkout.version, existing.version) < 0) {
+    if (existing && !existing.checkout && !options.allowDowngrade && compareVersions(checkout.version, existing.version) < 0) {
       throw new Error(`--bind would downgrade this repository from sdlc ${existing.version} (bundle ${existing.id}) to ${checkout.version}; add --allow-downgrade to bind it anyway. Nothing was changed.`);
     }
   }
@@ -1103,7 +1110,7 @@ async function runBundleInstall(options) {
     const out = join(temporary, 'bundle');
     const manifest = buildBundle(out, home);
     const { id } = manifest;
-    if (existing && existing.id !== id && !options.bind) {
+    if (existing && !existing.checkout && existing.id !== id && !options.bind) {
       throw new Error(`This repository is bound to sdlc ${existing.version} (bundle ${existing.id}), but this checkout builds ${manifest.version} (bundle ${id}); nothing was changed. Run install.mjs --bind from this checkout to rebind the repository to it, or run the installer from a checkout of ${existing.version}.`);
     }
     steps.push(`build the bundle ${id} of HEAD ${checkout.source.commit} with the final path ${join(home, id)} in a temporary directory${dryRun ? ' and remove it' : ''}`);
@@ -1186,6 +1193,8 @@ async function runBundleInstall(options) {
     };
     if (dryRun) report.steps = steps;
     else if (options.bind) {
+      // WI-0367: the CLI that bound said so on a stream this run does not show.
+      if (existing?.checkout) console.error(`sdlc: warning: records that the checkout wrote may not validate with the bound version ${manifest.version}.`);
       // The binding is committed (or was current): say so when its commit exists in no remote-tracking branch of origin.
       const warning = unpublishedCommitWarning(checkout.source.commit, id);
       if (warning !== null) console.error(warning);

@@ -14,6 +14,8 @@ export const packageRoot = process.cwd();
 export const SHIM_SOURCE = join(packageRoot, 'scripts', 'sdlc-shim.mjs');
 export const CURRENT_SCHEMA_PATH = 'sdlc-current/v1/sdlc-current.schema.json';
 export const VERSION_SCHEMA_PATH = 'sdlc-cli-version/v1/sdlc-cli-version.schema.json';
+/** WI-0367: the schema of the answer of `sdlc version --json`. */
+export const VERSION_V2_SCHEMA_PATH = 'sdlc-cli-version/v2/sdlc-cli-version.schema.json';
 export const BUNDLE_SCHEMA_PATH = 'sdlc-bundle/v1/sdlc-bundle.schema.json';
 export const BINDING_SCHEMA_PATH = 'sdlc-binding/v1/sdlc-binding.schema.json';
 export const REGISTRY_SCHEMA_PATH = 'sdlc-registry/v1/sdlc-registry.schema.json';
