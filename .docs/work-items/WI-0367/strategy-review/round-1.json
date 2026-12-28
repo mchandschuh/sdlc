@@ -1,0 +1,73 @@
+{
+  "workItemId": "WI-0367",
+  "round": 1,
+  "commit": "df6a505c42b254215c97a66dc79aa72e37da883c",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0367_REQ_006_AC_001",
+      "problem": "`sdlc launch --repository <path>` can run a checkout that was never approved while every criterion and case passes. The approval check is planned only in the shim, which chooses the binding from a leading `--repository` or the working directory (scripts/sdlc-shim.mjs, parseLeading and applicableBinding). The `--repository` of `launch` is the launcher's own option: planLaunch of src/core/bundle-launch.ts reads the binding of that path itself and spawns its scripts/launch.mjs, and the plan makes it spawn `<checkout>/scripts/launch.mjs` (REQ_008_AC_002 and the implementation step) with no approval or usability check. From an unbound directory, `sdlc launch --repository <clone>` would run the code the clone's binding names, which may be a directory inside the clone. The request says `A checkout runs only when it was approved on this machine` and that a binding that arrived in a clone is refused. REQ_006_AC_001 covers only commands the shim refuses, and no case runs `launch --repository`.",
+      "fix": "State in a criterion (extend WI-0367_REQ_006_AC_001 or WI-0367_REQ_008_AC_002) and in the implementation step for src/core/bundle-launch.ts that `sdlc launch`, with `--repository <path>` too, applies the three checks of WI-0367_REQ_007 and the approval check (for the main checkout of the repository whose binding it read) before it starts anything from a checkout, and refuses with the same one line. Add one run to TC-UNAPPROVED-CLONE: from a directory with no binding, `sdlc launch --repository <unapproved clone> --dry-run` through the shim exits 1 with that line and the checkout's launch.mjs does not run."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0367_REQ_003_AC_003",
+      "problem": "REQ_003_AC_003 contradicts REQ_006_AC_002, and the command that the refusal line names can itself be refused. AC_002 of REQ_006 says that `bind --checkout` run where the committed binding already names the checkout records the approval and makes no commit. AC_003 of REQ_003 says that on a branch other than the primary branch or on a detached HEAD `sdlc bind --checkout <directory>` without `--no-commit` exits 1 and approves nothing, with no exception (checkRepository of src/core/repository-bind.ts refuses every branch but main and master). So in a clone on a feature branch, or in a consumer's linked worktree, the approving command fails, against the request's `refused with one line that names the command to approve it` and REQ_006's `that command works from the refused state`. TC-UNAPPROVED-CLONE runs only on the primary branch, so the case passes while this is broken.",
+      "fix": "Change REQ_003_AC_003 so that its branch, detached-HEAD and uncommitted-change refusals apply only to a run that would write the binding, and say in REQ_006_AC_002 that when the working tree's binding already names that checkout (compare the resolved directories, since a shell expands `~/`) the command records the approval on any branch or a detached HEAD and changes nothing else. Add to TC-UNAPPROVED-CLONE that the named command is run in a clone on a non-primary branch and succeeds without a commit."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "FIX-CHECKOUT",
+      "problem": "FIX-CHECKOUT names `createCheckout` and `makeRunnable`, and makeRunnable of tests/support/installer.ts symlinks `dist` to the checkout under test. Node resolves the link, so a CLI started from the fixture takes its root (src/cli/main.ts packagePath, src/core/git-hook-run.ts) from the real checkout. The fixture's directory and version asserted by TC-VERSION-JSON-V2 (direct run), TC-SELF-BINDING (worktree CLI) and TC-LAUNCH-FOLLOWS-CHECKOUT (session's sdlc), and the handler difference of TC-HOOKS-FOLLOW-CHECKOUT, would not appear, and the tests would read the repository under test.",
+      "fix": "Let FIX-CHECKOUT and FIX-SDLC-REPOSITORY hold a copied build, as buildTemplate of tests/sdlc-development/WI-0295.test.ts does, instead of the link."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0367-20000000",
+      "problem": "The re-pin step changes `the schema path of tests/support/sdlc-shim.ts` and also keeps the case of tests/sdlc-shim.test.ts that checks the cli-version/v1 schema file. Both use the one constant VERSION_SCHEMA_PATH: WI-0282 TC-SCHEMAS validates a v1 document against it, so moving it to v2 fails the case that must stay.",
+      "fix": "Say that tests/support/sdlc-shim.ts gets a second constant for the v2 schema, used by the version-answer case, and that VERSION_SCHEMA_PATH stays at v1."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "FIX-STUB-CLAUDE",
+      "problem": "The fixture says that the stub of createStubClaude (tests/support/launch-bundle.ts) `can run a command in the session's environment`, and TC-LAUNCH-FOLLOWS-CHECKOUT has it run `sdlc version --json`. The stub only records arguments and environment and, with STUB_RESOLVE, runs the entry agent's guard hook; tests/support/launch-bundle.ts is not an owned path.",
+      "fix": "Say that the test runs `sdlc version --json` with the PATH and environment the stub recorded, as sessionVersion of tests/sdlc-development/WI-0295.test.ts does."
+    },
+    {
+      "id": "SR-6",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0367_REQ_007_AC_001",
+      "problem": "The criterion says that the three usability checks come before the approval check, but TC-CHECKOUT-UNUSABLE uses only approved checkouts; the order is proven only for the foreign case (TC-SELF-BINDING-ONLY-SDLC).",
+      "fix": "Run one of the three states of TC-CHECKOUT-UNUSABLE with the approval removed and assert the usability line, not the unapproved line."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-2", "SR-6"],
+    "2": ["SR-1"],
+    "3": "pass",
+    "4": ["SR-3", "SR-4", "SR-5"],
+    "5": ["SR-3"],
+    "6": "pass",
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "No test, build or `sdlc launch` run was made: SR-1 and SR-2 follow from reading the planned criteria against the current code.",
+    "Whether an existing test outside the owned paths sees the new branch-behind line on standard error was not checked."
+  ]
+}
