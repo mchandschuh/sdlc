@@ -1,0 +1,163 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0364
+taskUid: WI-0364-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0364-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the release installer files
+objective: Independently review the WI-0364 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0364/work-item.json
+  - .docs/work-items/WI-0364/steps/WI-0364-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0355/work-item.json
+  - .docs/work-items/WI-0354/work-item.json
+  - .docs/work-items/WI-0331/work-item.json
+  - .docs/work-items/WI-0289/work-item.json
+  - .docs/work-items/WI-0364/steps/WI-0364-20000000-implementation.yaml
+  - scripts/sdlc-shim.mjs
+  - scripts/init-template.mjs
+  - src/core/uninstall.ts
+  - schemas/sdlc-cli-uninstall/v1/sdlc-cli-uninstall.schema.json
+  informational:
+  - scripts/install.mjs
+  - scripts/build-bundle.mjs
+  - README.md
+  - SKILL.md
+  - .docs/release-methodology.md
+  - tests/support/installer.ts
+dependsOn:
+- WI-0364-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0364/steps/WI-0364-30000000-review.yaml
+  commitSubject: 'WI-0364: review(installer): inspect the release installer files'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0364
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the build script and its four files, the single-file command and the unchanged shim, the installer with its checks, its verification and its install, the PATH block, the rerun, the upgrade and the older release, the uninstall with its
+      schema and help, the documents, the scope limits, the new tests, the diff scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0364-20000000
+      result:
+        ref: WI-0364-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: The build script writes exactly `sdlc.mjs`, `install.sh`, the portable archive `sdlc-<bundle id>.tar.gz` and `SHA256SUMS` from the HEAD commit, without writing into the checkout, with the existing bundle build and pack code; `SHA256SUMS`
+        checks with `sha256sum -c`; `sdlc.mjs` has the shebang, the execute bit and only `node:` imports; `install.sh` is POSIX sh; a run without `--out` or `--base-url` writes nothing.
+      purpose: Verify the build.
+      required: true
+      evidenceRefs:
+      - WI-0364-20000000#result/implementation
+    - id: CRIT-002
+      statement: '`sdlc.mjs` gives the output and status of the shim in the six states of WI-0364_REQ_002_AC_001 and writes nothing there; only where no bundle is chosen, or where a binding names the bundle of its release and it is not installed, it names
+        its release, asks on the terminal, verifies the sha256 before extracting, installs the bundle with its source record, writes `current.json` when there is none and never changes an existing one, and runs the command; a copy named `sdlc` loads with
+        ES module syntax detection off, because the built file has no static `import` or `export`, no top-level `await` and no `import.meta`; a no, a missing terminal, an interrupted download and a wrong hash exit 1 and leave nothing; the entry that `install.sh`
+        uses is the only other addition; scripts/sdlc-shim.mjs as the installed shim behaves as before and its existing tests pass unchanged.'
+      purpose: Verify the single-file command and the unchanged shim.
+      required: true
+      evidenceRefs:
+      - WI-0364-20000000#result/implementation
+    - id: CRIT-003
+      statement: '`install.sh` checks Node.js before it creates, changes or contacts anything and names the range; it uses the files beside it or downloads them from the recorded address; it verifies `sdlc.mjs` and the archive before it runs or installs
+        anything; it installs the bundle (not in the portable form), the source record, the shim of the bundle as `<home>/bin/sdlc.mjs` with the link `<home>/bin/sdlc`, and `current.json`; its last line names `sdlc install`, which then binds a fresh repository;
+        unknown and contradicting options change nothing; `sudo` is never called.'
+      purpose: Verify the installer.
+      required: true
+      evidenceRefs:
+      - WI-0364-20000000#result/implementation
+    - id: CRIT-004
+      statement: The PATH block is byte-compatible with the block of `scripts/init.mjs --persist` (which removes it, and beside whose block no second one is written), goes into the startup file of the shell, through a symbolic link that stays a link and
+        never into a file with an unpaired marker, and is written only after a yes on the terminal or with `--yes`; `--no-path` does not ask; without a terminal and an option the run exits 0 and prints a line that puts `<home>/bin` on PATH; a new bash
+        and a new zsh find `sdlc`.
+      purpose: Verify the PATH block.
+      required: true
+      evidenceRefs:
+      - WI-0364-20000000#result/implementation
+    - id: CRIT-005
+      statement: A rerun changes no byte of the home or the startup file; a newer release installs beside the old one and moves `current.json` and the shim; an older release installs beside the newer one, leaves `current.json` and the shim, and says so
+        in a line with both versions and `sdlc use <bundle id>`; a bound repository keeps its binding and runs its bundle; no bundle is removed and no repository is changed.
+      purpose: Verify the rerun, the upgrade and the older release.
+      required: true
+      evidenceRefs:
+      - WI-0364-20000000#result/implementation
+    - id: CRIT-006
+      statement: '`sdlc uninstall` removes the block from the three startup files and `<home>/bin/sdlc` and `<home>/bin/sdlc.mjs`, keeps the bundles, their source records and `current.json` without `--purge`, and with `--purge` leaves no file below the
+        home after an install by `install.sh`; a startup file without a complete block and a `sdlc` file outside the home are untouched; the block is removed from each of `~/.bashrc`, `~/.zshrc` and `~/.profile` and a file with an unpaired marker is untouched;
+        the report validates against the closed schema with the required `startupFiles` and `homeFiles`, and a `<home>/bin/sdlc` removed as a PATH link is in `pathLinks` only; the help says what is removed, and the human output names each removal in one
+        line and does not say `nothing to remove` when it removed a block or a file of the home; WI-0289_REQ_002 is amended as declared and its tests pass unchanged.'
+      purpose: Verify the uninstall.
+      required: true
+      evidenceRefs:
+      - WI-0364-20000000#result/implementation
+    - id: CRIT-007
+      statement: README.md names the install steps before the list "Which section do I need?" and keeps `## Quick start` as its first level-two heading with the tests of WI-0331 passing unchanged; README.md, SKILL.md and .docs/release-methodology.md describe
+        the build script, the files, `install.sh`, `sdlc.mjs` and `sdlc uninstall` as implemented (inspected for the case of the documents, with the passages named), with no download address and no `/home/` path.
+      purpose: Verify the documents.
+      required: true
+      evidenceRefs:
+      - WI-0364-20000000#result/implementation
+    - id: CRIT-008
+      statement: Only the owned paths and WI-0364 records change, and none of package.json, yarn.lock, scripts/install.mjs, scripts/bootstrap-template.mjs, scripts/init-template.mjs, scripts/init-sh-template.sh and scripts/build-bundle.mjs; nothing is
+        uploaded, published, pushed or tagged; of the existing tests only the re-pinned literals the plan names change; each executable test case has exactly one marked test that would fail without the change; the tests contact only the loopback interface;
+        the gates pass on the final tip.
+      purpose: Verify the scope limits, the unchanged behavior and traceability.
+      required: true
+      evidenceRefs:
+      - WI-0364-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0364-20000000#result/implementation
+      purpose: Inspect the build script, the sources of the release files, the shim, the uninstall code and schema, the documents and the tests.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not prove a download from GitHub or another hosted server, and does not approve a publication, a deployment or a release.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0364/steps/WI-0364-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
