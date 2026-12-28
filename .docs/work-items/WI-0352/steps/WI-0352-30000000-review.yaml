@@ -55,7 +55,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: reviewed
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -119,4 +119,188 @@ task:
         ref: .docs/work-items/WI-0352/steps/WI-0352-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: changes_requested
+    summary: >-
+      Round 1, branch tip dee9351d16289e60706c5e3b3bdfba567510e145. One high finding, and it is not a defect of the
+      change: the configured gate yarn test exits 1 on this tip (164 files, 2015 passed, 1 failed, 1 skipped), because
+      WI-0327 landed on master after the branch was cut and added the key testRunners to master's committed
+      .sdlc/config.json, which the branch's configuration code does not know and which
+      WI-0149-10000000_TC-WITHOUT-REPOSITORY-FILE reads from the live primary branch. The branch has to be rebased onto
+      master. No source change is requested: the recognition, the run without a turn, the events, the pass-through, the
+      definitions and the eight new tests meet WI-0352_REQ_001 to WI-0352_REQ_005. No escalation: master has no
+      .docs/repository-guidelines.md.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: >-
+          WI-0352_REQ_001_AC_001, WI-0352_REQ_001_AC_002 and WI-0352_REQ_001_AC_003 are met. runCounted skips
+          takeGateTurn when takesTurn is false, so the run creates no turn file; every other waiter (gate-run, load-run,
+          primary-gates) decides from the turn files alone, so it can neither count nor wait for such a run.
+        evidenceRefs:
+          - WI-0352-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: >-
+          WI-0352_REQ_002_AC_001 and WI-0352_REQ_002_AC_002 are met. The plain-word set leaves the shell no quote,
+          expansion, operator, redirection, glob or line break; the program is sdlc, node or a bin/cli.js path; a word
+          after node that begins with a hyphen is refused; the path is resolved as node resolves it and must be the file
+          of a package directory with the installation's package name; a gate of the call's work item is compared word by
+          word; a read or parse error gives a turn; no option is added. TC-OTHER-COMMANDS-WAIT passes without the change,
+          so its power was judged by reasoning (no mutation run): each rejection has a row that only it refuses (plain
+          words: the rows with a further command, a substitution or a redirection; no slash: cli.js started in bin; equals
+          sign: A=b/bin/cli.js; dot-dot segment: d/../bin/cli.js; leading hyphen: both --title rows; package name: the
+          directories without package.json or with another name; file name: bin/other.js; command words: the rows of kind
+          (f); gate comparison: TC-CONFIGURED-GATE-WAITS).
+        evidenceRefs:
+          - WI-0352-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0352-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: >-
+          WI-0352_REQ_003_AC_001 and WI-0352_REQ_004_AC_001 are met. Both events of a record validation carry turn false
+          beside the fields they had; a call that takes a turn builds the same event object as before. The command runs
+          through the unchanged spawn with inherited streams and the same exit status mapping. TC-PASS-THROUGH passes
+          without the change; by reasoning it would fail if the run without a turn captured or altered the bytes, the
+          directory, the number of starts or the exit status.
+        evidenceRefs:
+          - WI-0352-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: >-
+          WI-0352_REQ_005_AC_001 is met: each of the three list items ends with the pinned sentence and no earlier
+          sentence changed. Turn files, turn order, gateConcurrency, the gate list, load-run, primary-gates and the agent
+          guard are unchanged. WI-0327, landed on master at 24e356ebf, adds sentences to the same three definitions;
+          git merge-tree with master merges without a conflict (tree 73ace229), the pinned sentence still ends each of the
+          three items in the merged files, and WI-0327_REQ_005 (runs of named test files take a turn) is not touched,
+          because no test runner is a record validation.
+        evidenceRefs:
+          - WI-0352-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0352-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-005"
+        status: unsatisfied
+        summary: >-
+          WI-0352_REQ_006_AC_001 is not met on this tip: yarn test exits 1 with one failing existing test. The rest holds:
+          git diff master...HEAD changes only ownedPaths and the work item's records, no existing test file and no
+          forbiddenFileWrites path (paths-check reports no finding); each of the eight executable cases has one
+          testImplementations entry and one marker directly above its test, all eight ran and passed, and the operational
+          case has a verification entry (trace: 17 rows, 0 gaps); the tests use temporary repositories with a temporary
+          HOME and stand-in programs; typecheck, build, STATE validate and hook precommit testCase exit 0.
+        evidenceRefs:
+          - WI-0352-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0352-30000000_FIND-001"
+          - "#finding/WI-0352-30000000_FIND-002"
+    findings:
+      - id: WI-0352-30000000_FIND-001
+        severity: required
+        status: open
+        message: >-
+          High. The configured gate yarn test fails on tip dee9351d1: WI-0149-10000000_TC-WITHOUT-REPOSITORY-FILE
+          (tests/claude-entry-dispatch.test.ts) ends with "launch: invalid configuration: master:.sdlc/config.json:
+          unknown key testRunners". The branch is behind master: WI-0327 (merge 24e356ebf) added that key and the code
+          that knows it. The branch changes neither the test nor the configuration code. Required fix: rebase the context
+          branch onto master (git merge-tree reports no conflict), run every configured gate, STATE validate and sdlc hook
+          precommit testCase on the rebased tip, and record the rebased tip and results in the implementation result,
+          replacing the limitation that says the branch is not rebased. No source change is asked for.
+        criterionRefs:
+          - "#criterion/CRIT-005"
+        affectedRefs:
+          - WI-0352-20000000#result/implementation
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0352-30000000_FIND-002
+        severity: informational
+        status: not-applicable
+        message: >-
+          Lesser, predates this work item. TC-WITHOUT-REPOSITORY-FILE of WI-0149 reads the configuration committed on the
+          real repository's primary branch, so every branch cut before a new policy key fails its gates. A draft already
+          exists (WI-0160-reviewer-config-test-reads-live-master, waiting for the user), so none was written.
+        criterionRefs:
+          - "#criterion/CRIT-005"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0352-30000000_FIND-003
+        severity: informational
+        status: not-applicable
+        message: >-
+          Lesser, not pursued. A validation started through the installed shim by its path (bin/sdlc.mjs of the sdlc
+          home), through yarn or npx, or with a redirection still takes a turn. WI-0352_REQ_001 fixes the recognised forms
+          and the request leaves that choice to the plan. Of 156 validation command lines in the orchestrator event log,
+          151 consist of plain words only, and none started the shim by its path, so the value of more forms is low and
+          each one widens what starts without a turn.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-state.mjs
+        evidenceRefs: []
+      - id: WI-0352-30000000_FIND-004
+        severity: informational
+        status: not-applicable
+        message: >-
+          Lesser, not pursued. .claude/agents/sdlc-rebaser.md also names STATE validate after STATE gate-run and does not
+          get the sentence. The request names the reviewer, implementer and integrator definitions only, and a rebaser
+          that does not know the rule loses nothing: the script applies it.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .claude/agents/sdlc-rebaser.md
+        evidenceRefs: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0352-20000000#result/implementation
+        claim: >-
+          git diff master...HEAD (tip dee9351d1, merge base f36e6ff12) of the state script, the three definitions and the
+          two new test files was read in full; every changed path is inside ownedPaths or the work item records.
+        tier: static
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: .claude/.scratch/WI-0352/reviewer-suite.json
+        claim: >-
+          Through STATE gate-run, yarn typecheck and yarn build exit 0 (reviewer-gate-typecheck.log,
+          reviewer-gate-build.log) and yarn test exits 1 (reviewer-gate-test.log): 2017 tests, 2015 passed, 1 failed
+          (FIND-001), 1 skipped. The eight WI-0352 cases passed, with a host load average above 10 during the run.
+        tier: integration
+        source: agent
+      - id: EVID-003
+        kind: validation
+        ref: .claude/.scratch/WI-0352/reviewer-validate.log
+        claim: >-
+          STATE validate --work-item WI-0352 through STATE gate-run exits 0 with a valid report; sdlc hook precommit
+          testCase exits 0; work-item trace reports 17 rows, 0 gaps (reviewer-trace.log); paths-check reports no finding
+          (reviewer-paths.log); evidence-check reported none before this review was recorded. work-item merge-check is not
+          registered in this build, so it was not run.
+        tier: cli-audit
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .claude/.scratch/WI-0352/reviewer-proof-check.json
+        claim: >-
+          work-item proof-check through STATE gate-run at tip dee9351d1 against merge base f36e6ff12: 6 fail without the change, 2 pass without it (TC-OTHER-COMMANDS-WAIT, TC-PASS-THROUGH; the implementer's reason, that the unchanged script gives every call a turn and already passes output and exit status through, holds), 0 not run, no removed test and no lower count.
+        tier: cli-audit
+        source: agent
+    limitations:
+      - No source mutation was run; the two cases that pass without the change were judged by reading.
+      - The suite was not run on a tip that contains master; that the failing test passes there is expected from its error message and not proven.
+      - 'The implementer cites tip 3b0025ba9 for its gates and proof-check; 3b0025ba9 and dee9351d1 differ only in the two step records.'
+      - plan-currency reports the WI-0345 and WI-0327 landings (state script and the three definitions); both merge without a conflict.
+      - Waits of live agents were not measured, and the state script of the main checkout applies the change only after the merge.
+    nonClaims:
+      - This decision does not mutate the implementation task lifecycle.
+      - This decision does not authorize deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0352-30000000_EXEC-REVIEW-001
+      status: succeeded
