@@ -1,6 +1,6 @@
 ---
 title: sdlc upgrade command
-priority: medium
+priority: high
 authoredBy: michael
 fromRepository: sdlc
 ---
