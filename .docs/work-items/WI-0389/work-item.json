@@ -1,0 +1,167 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0389",
+  "status": "planned",
+  "title": "BUG: the state script ignores the repository's configuration layers until a session has been launched",
+  "priority": "low",
+  "type": "bug",
+  "authoredBy": "claude-code",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "routine",
+    "testing": "routine"
+  },
+  "objective": "Make the configuration reads of the state script (`gates`, `config`, `config --key <name>` of .claude/scripts/sdlc-orchestrator-state.mjs) resolve, when there is neither a claim configuration nor a stored session configuration, the same layers with the same precedence as `launch.mjs --print-config` for the repository they run in, instead of printing the shipped defaults. An invalid layer fails the read with the file and the problems `launch.mjs` reports, the read writes nothing, and the configuration a launched session or a claim records does not change.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0389-state-config-layers",
+      "created": false,
+      "rationale": "Isolates the change to the state script's configuration reads, its SKILL.md sentence and its tests from master until the gates and review pass."
+    }
+  },
+  "dependsOn": [
+    "WI-0283"
+  ],
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nReplaces WI-0258, whose plan was written for the configuration files that WI-0283 (configuration layering v2)\nreplaced. The defect it describes is still present on `master` at bc49b76b2 (sdlc 0.20.0).\n\nReproduced on 2026-12-28 in a temporary Git repository on `master`, with an empty HOME, no launched session, and a\ncommitted `.sdlc/config.json` holding `{\"gates\":[\"echo consumer-gate\"]}`:\n\n| Command | Output |\n| --- | --- |\n| `node scripts/launch.mjs --print-config` | `gates` is `[\"echo consumer-gate\"]`, from the layer `repository` |\n| `node .claude/scripts/sdlc-orchestrator-state.mjs gates` | nothing, exit 0 |\n| `node .claude/scripts/sdlc-orchestrator-state.mjs config --key gates` | `[]`, exit 0 |\n\n`loadConfig` in `.claude/scripts/sdlc-orchestrator-lib.mjs` merges the stored\n`<git-common-dir>/sdlc-orchestrator/config.json` over the built-in defaults. When no session has stored that file, it\nreturns the defaults alone and reads no configuration layer. An agent or a person who asks for the gates outside a\nlaunched session is told, without an error, that the repository has none.\n\n## Required behavior\n\n- Without a claim configuration and without a stored session configuration, the state script's configuration reads\n  (`gates`, `config`, `config --key ...`) resolve the same layers, with the same precedence, as\n  `launch.mjs --print-config` does for the repository they run in.\n- An invalid layer fails the read with the file and the problems that `launch.mjs` reports; it is never replaced by the\n  defaults silently.\n- The read writes nothing: no session record, stored configuration or event.\n- Tests run the state script and `launch.mjs --print-config` against a temporary repository with no session and compare\n  their results, for a valid and for an invalid committed `.sdlc/config.json`.\n\n## Scope limits\n\n- No change to the configuration a launched session records, to its precedence over later file edits, or to the\n  configuration a claim records.\n- No change to the layers, their order or their schema (WI-0283).\n- The former `.claude/sdlc-orchestrator.json` is not read again.\n",
+    "sha256": "e82ca2dd2186afb381960e17f4457e9d9c673e1f2df133a22201c89834eb6738"
+  },
+  "scope": [
+    {
+      "name": "state-script-configuration-reads",
+      "description": "The `config` and `gates` commands of .claude/scripts/sdlc-orchestrator-state.mjs, when there is no claim configuration and no stored session configuration, print the configuration the repository's layers resolve to, and fail with the resolver's problems when a layer is invalid. A helper for this may live in .claude/scripts/sdlc-orchestrator-lib.mjs.",
+      "reason": "Request, \"Required behavior\", bullets 1 to 3."
+    },
+    {
+      "name": "documentation-and-tests",
+      "description": "The usage comment of the state script and one sentence in the \"Orchestrator configuration\" section of SKILL.md describe the reads, and tests/claude-entry-dispatch/WI-0389.test.ts compares them with `launch.mjs --print-config` in temporary repositories.",
+      "reason": "Request, \"Required behavior\", bullet 4; the repository updates SKILL.md when a process changes."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "recorded-configurations",
+      "description": "Do not change the configuration a launched session records, its precedence over later file edits, or the configuration a claim records, also a claim made when no session has been launched.",
+      "reason": "Request, \"Scope limits\", first item.",
+      "forbiddenFileWrites": [
+        "scripts/launch.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "layers-and-schema",
+      "description": "Do not change the configuration layers, their order, their merge, their validation or their schema, and do not read the former .claude/sdlc-orchestrator.json.",
+      "reason": "Request, \"Scope limits\", second and third items.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-configuration.mjs",
+        "config/",
+        "schemas/",
+        ".sdlc/config.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-readers",
+      "description": "Do not change which configuration the other commands of the state script (claim, gate-run, primary-gates, prepare-worktree, land-plan and the rest), the dispatch classification, the merge train, the branch refresher and the request filer read.",
+      "reason": "Request, \"Required behavior\", first item, names the reads `gates`, `config` and `config --key` only, and \"Scope limits\" keeps what a claim records, which `claim` reads through the same library function.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-dispatch-preview.mjs",
+        ".claude/scripts/sdlc-merge-train.mjs",
+        ".claude/scripts/sdlc-branch-refresher.mjs",
+        ".claude/scripts/sdlc-request-filer.mjs",
+        "src/",
+        ".claude/agents/",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0389_REQ_001",
+        "name": "sessionless-reads-resolve-layers",
+        "description": "Without a claim configuration and without a stored session configuration, the state script's `gates`, `config` and `config --key <name>` must resolve the same layers, with the same precedence, as `launch.mjs --print-config` does for the repository they run in.",
+        "reason": "Request, \"Required behavior\", first item: \"Without a claim configuration and without a stored session configuration, the state script's configuration reads (`gates`, `config`, `config --key ...`) resolve the same layers, with the same precedence, as `launch.mjs --print-config` does for the repository they run in.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0389_REQ_001_AC_001",
+            "description": "In a temporary Git repository with no stored session configuration and no claim, whose user file, per-user repository file, committed .sdlc/config.json and SDLC_CONFIG layer each set values, some of them over a lower layer's, `STATE config` prints exactly the `config` object that `launch.mjs --print-config` prints for the same repository and environment; `STATE gates` prints that object's gates, one per line; `STATE config --key <name>` prints its value of <name>; `gates` and `config` with `--work-item <ID>` of a work item that has no claim print the same; and a .claude/sdlc-orchestrator.json with other values changes none of these."
+          }
+        ]
+      },
+      {
+        "id": "WI-0389_REQ_002",
+        "name": "invalid-layer-fails-the-read",
+        "description": "Without a claim configuration and a stored session configuration, an invalid layer must make each of these reads fail with the file and the problems that `launch.mjs` reports; the defaults must never replace it silently.",
+        "reason": "Request, \"Required behavior\", second item: \"An invalid layer fails the read with the file and the problems that `launch.mjs` reports; it is never replaced by the defaults silently.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0389_REQ_002_AC_001",
+            "description": "With no stored session configuration and no claim, for a committed .sdlc/config.json that sets two machine-scope keys, for one that is not valid JSON, and for an invalid layer outside the repository (a rejected value in <sdlc home>/config.json), `STATE gates`, `STATE config` and `STATE config --key gates` each exit 1, print nothing on standard output, and write to standard error every problem line that `launch.mjs --print-config` writes for the same repository and environment, each naming the file."
+          }
+        ]
+      },
+      {
+        "id": "WI-0389_REQ_003",
+        "name": "read-writes-nothing",
+        "description": "These reads must write nothing: no session record, stored configuration or event.",
+        "reason": "Request, \"Required behavior\", third item: \"The read writes nothing: no session record, stored configuration or event.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0389_REQ_003_AC_001",
+            "description": "After the reads of WI-0389_REQ_001_AC_001 and WI-0389_REQ_002_AC_001, the successful and the failing ones, in a repository where no session was launched, the `sdlc-orchestrator/` directory of its Git common directory holds no config.json, session.json or events.jsonl."
+          }
+        ]
+      },
+      {
+        "id": "WI-0389_REQ_004",
+        "name": "recorded-configurations-unchanged",
+        "description": "The configuration a launched session records, its precedence over later file edits, and the configuration a claim records must not change; existing behavior is otherwise unchanged.",
+        "reason": "Request, \"Scope limits\", first item: \"No change to the configuration a launched session records, to its precedence over later file edits, or to the configuration a claim records.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0389_REQ_004_AC_001",
+            "description": "In a repository with a stored session configuration, with and without session.json, `STATE gates` and `STATE config` still print the stored configuration and exit 0 after a layer file is changed to other values and after it is made invalid."
+          },
+          {
+            "id": "WI-0389_REQ_004_AC_002",
+            "description": "For a work item whose claim recorded a configuration, `STATE gates` and `STATE config` with `--work-item <ID>` print the claim's configuration and exit 0 when there is no stored session configuration and a layer is invalid. A `STATE claim` made when there is no stored session configuration records what it records today, the shipped defaults of config/defaults.json, also when the layers set other values."
+          },
+          {
+            "id": "WI-0389_REQ_004_AC_003",
+            "description": "The existing tests pass with their assertions unchanged, the branch changes only the implementation task's ownedPaths and paths under .docs/work-items/WI-0389/, and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0389 --json` exit 0."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0389/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Fixes what two read commands of the orchestrator state script print when no session was launched; no command, option, schema or file format changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
