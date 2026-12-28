@@ -1,17 +1,13 @@
+import { parseStoredDependency } from './dependency-reference.js';
 import { ForeignWorkItemReader, type RepositoryRegistry } from './foreign-work-items.js';
 import { repositoryIdentifier } from './global-reference.js';
 import { resolveReference, type ReferenceResolutionReport } from './reference-resolution.js';
 import type { ReferenceFinding } from './work-item-validation.js';
 
-const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
-/**
- * The global work-item form of `sdlc/reference/v1` that `dependsOn` accepts: the path names a work item and the
- * selector names the work-item.json definition of the same work item. The repository segment is one
- * percent-encoded path segment, as in reference/v1.
- */
 /** The only work-item schema whose `dependsOn` accepts the global work-item form; v2 and v3 accept bare IDs only. */
 const GLOBAL_DEPENDENCY_SCHEMA = 'https://schemas.handschuh.dev/sdlc/work-item/v4';
-const GLOBAL_WORK_ITEM = /^sdlc:\/\/repo\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)\/([A-Z]{1,10}-[0-9]+)#work-item\.json%23work-item\/([A-Z]{1,10}-[0-9]+)$/u;
+/** The global work-item form with any repository segment: what the work-item/v4 schema accepts, decodable or not. */
+const GLOBAL_WORK_ITEM = /^sdlc:\/\/repo\/(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+\/([A-Z]{1,10}-[0-9]+)#work-item\.json%23work-item\/([A-Z]{1,10}-[0-9]+)$/u;
 
 export interface WorkItemDependencyValidation {
   /** One reference per valid `dependsOn` entry, at `$.dependsOn[<index>]`: a target, or pending for a repository that is not available. */
@@ -41,34 +37,37 @@ export function invalidDependencyReason(dependency: DeclaredDependency & { reado
 }
 
 /**
+ * The id a repository ID is compared under, so that every spelling of one repository is one (WI-0384): see
+ * `DependencyRepositories.comparisonId`. Without one an ID names only the repository it spells.
+ */
+export type RepositoryIdComparison = (repositoryId: string) => string;
+
+/**
  * Classify one `dependsOn` entry of a record held by the repository `currentRepositoryId`. A bare ID names a work
  * item of that repository; a global work-item reference names the repository its percent-decoded repository
- * segment names, compared with `currentRepositoryId` after decoding. Anything else, including a global reference
- * whose selector names a different work item or whose encoding cannot be decoded, is invalid.
+ * segment names, passed through `comparisonId` and compared with `currentRepositoryId`. Anything else, including a
+ * global reference whose selector names a different work item or whose encoding cannot be decoded, is invalid.
  */
-export function classifyDependency(entry: unknown, index: number, currentRepositoryId: string): DeclaredDependency {
+export function classifyDependency(entry: unknown, index: number, currentRepositoryId: string, comparisonId: RepositoryIdComparison = (id) => id): DeclaredDependency {
   if (typeof entry !== 'string') return { index, entry, kind: 'invalid', problem: 'form' };
-  if (WORK_ITEM_ID.test(entry)) return { index, entry, kind: 'current', repositoryId: currentRepositoryId, workItemId: entry };
-  const match = GLOBAL_WORK_ITEM.exec(entry);
-  if (!match || match[2] !== match[3]) return { index, entry, kind: 'invalid', problem: 'form' };
-  let repositoryId: string;
-  try {
-    repositoryId = decodeURIComponent(match[1]!);
-  } catch {
-    return { index, entry, kind: 'invalid', problem: 'encoding' };
+  const stored = parseStoredDependency(entry);
+  if (stored === null) {
+    const match = GLOBAL_WORK_ITEM.exec(entry);
+    return { index, entry, kind: 'invalid', problem: match !== null && match[1] === match[2] ? 'encoding' : 'form' };
   }
-  return { index, entry, kind: repositoryId === currentRepositoryId ? 'current' : 'foreign', repositoryId, workItemId: match[2]! };
+  const repositoryId = stored.repositoryId === null ? currentRepositoryId : comparisonId(stored.repositoryId);
+  return { index, entry, kind: repositoryId === currentRepositoryId ? 'current' : 'foreign', repositoryId, workItemId: stored.workItemId };
 }
 
 /**
  * Every entry of a record's `dependsOn`, in declaration order, classified by {@link classifyDependency}; no entry is
  * dropped. A record without a `dependsOn` array declares none: a non-array value is left to schema validation.
  */
-export function declaredDependencies(record: unknown, currentRepositoryId: string): DeclaredDependency[] {
+export function declaredDependencies(record: unknown, currentRepositoryId: string, comparisonId?: RepositoryIdComparison): DeclaredDependency[] {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return [];
   const dependsOn = (record as Record<string, unknown>).dependsOn;
   if (!Array.isArray(dependsOn)) return [];
-  return dependsOn.map((entry, index) => classifyDependency(entry, index, currentRepositoryId));
+  return dependsOn.map((entry, index) => classifyDependency(entry, index, currentRepositoryId, comparisonId));
 }
 
 /** A rendering of an entry for findings: strings as JSON strings, any other value as JSON. */
@@ -153,9 +152,10 @@ export async function validateWorkItemDependencies(
 
   const currentRepositoryId = await repositoryIdentifier(repositoryRoot);
   const schemaAcceptsGlobalEntries = (workItemObject as Record<string, unknown>).schema === GLOBAL_DEPENDENCY_SCHEMA;
-  const rootDeclared = declaredDependencies(workItemObject, currentRepositoryId);
+  const reader = new ForeignWorkItemReader(registry, repositoryRoot);
+  const comparisonId: RepositoryIdComparison = (repositoryId) => reader.repositories.comparisonId(repositoryId);
+  const rootDeclared = declaredDependencies(workItemObject, currentRepositoryId, comparisonId);
   const recordPath = (id: string): string => `.docs/work-items/${id}/work-item.json`;
-  const reader = new ForeignWorkItemReader(registry);
   const nodeOf = (repositoryId: string, id: string): DependencyNode => ({ key: identityKey(repositoryId, id), repositoryId, workItemId: id });
   const qualified = (node: DependencyNode): string => `${node.repositoryId}/${node.workItemId}`;
   const shown = (node: DependencyNode): string => node.repositoryId === currentRepositoryId ? node.workItemId : qualified(node);
@@ -306,7 +306,7 @@ export async function validateWorkItemDependencies(
       return undefined;
     }
     // Entries are classified with the repository that holds the record as the current one: a bare ID names it.
-    const declared = declaredDependencies(record.data, node.repositoryId);
+    const declared = declaredDependencies(record.data, node.repositoryId, comparisonId);
     // Each record is visited once, so each invalid entry of a dependency record is reported once.
     for (const dependency of declared) {
       if (dependency.kind !== 'invalid') continue;

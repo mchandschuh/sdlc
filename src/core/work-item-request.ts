@@ -1,14 +1,16 @@
 import YAML from 'yaml';
+import { parseStoredDependency } from './dependency-reference.js';
 
 /**
  * The work-item-request.md document format (WI-0072), documented by
- * schemas/work-item-request/v2/work-item-request.schema.json (v1 without `workItemOverrides`). A request document
+ * schemas/work-item-request/v3/work-item-request.schema.json (v2 with global references in `dependsOn`). A request document
  * is either:
  *
  * - a front-matter document: a first line `---`, a YAML mapping with the required keys `title` (a non-empty,
  *   single-line string) and `priority` (one of REQUEST_PRIORITIES), the optional origin keys `authoredBy` and
  *   `fromRepository` (each a non-empty, single-line string; WI-0150), optionally (WI-0156) `dependsOn` (a
- *   sequence of distinct bare work-item identifiers, the work items the request depends on), optionally (WI-0174) `workItemOverrides` (a mapping that
+ *   sequence of distinct entries, the work items the request depends on: bare work-item identifiers and, WI-0384, the
+ *   global work-item references of another repository that work-item.json accepts), optionally (WI-0174) `workItemOverrides` (a mapping that
  *   mirrors work-item.json, the values planning must write), optionally `status`,
  *   whose only allowed value is `withdrawn` (WI-0143), optionally (WI-0265) `acceptance`, the decision record of
  *   the request (see RequestAcceptance), and no other key, a closing `---` line, and a Markdown body that is the
@@ -97,8 +99,6 @@ const REQUEST_HEADING = /^#\s+(.+?)\s*$/u;
  */
 const FRONT_MATTER_TITLE = /^[^\r\n]*\S[^\r\n]*$/u;
 const LINE_BREAK = /\r?\n/gu;
-/** A bare work-item identifier, the only form a request's `dependsOn` declares. */
-export const REQUEST_DEPENDENCY_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 /** The front-matter keys a request document may hold. */
 const REQUIRED_KEYS = ['priority', 'title'] as const;
 const OPTIONAL_KEYS = [...REQUEST_ORIGIN_KEYS, 'dependsOn', 'workItemOverrides', 'status', 'acceptance'] as const;
@@ -132,15 +132,15 @@ function* sourceLines(source: string): Generator<SourceLine> {
   yield { start, text: source.slice(start), next: source.length };
 }
 
-/** A `dependsOn` value that follows the rule: a sequence of distinct bare work-item identifiers; otherwise undefined. */
+/** A `dependsOn` value that follows the rule: a sequence of distinct stored entries (see parseStoredDependency); otherwise undefined. */
 function declaredDependencies(value: unknown): readonly string[] | undefined {
   if (!Array.isArray(value)) return undefined;
-  const identifiers: string[] = [];
+  const entries: string[] = [];
   for (const entry of value) {
-    if (typeof entry !== 'string' || !REQUEST_DEPENDENCY_ID.test(entry) || identifiers.includes(entry)) return undefined;
-    identifiers.push(entry);
+    if (parseStoredDependency(entry) === null || entries.includes(entry as string)) return undefined;
+    entries.push(entry as string);
   }
-  return identifiers;
+  return entries;
 }
 
 /**
@@ -230,7 +230,7 @@ function isMapping(value: unknown): boolean {
  * Read a request document. Returns undefined when the document breaks the rule: a front-matter document that
  * is unclosed, is not valid YAML, does not hold a valid `title` and `priority`, holds an origin key whose value is
  * not a non-empty single-line string, holds a `dependsOn` that is not a sequence of distinct bare work-item
- * identifiers, holds a `workItemOverrides` that is not a mapping, holds a `status` other than `withdrawn`, holds an `acceptance` that is not a valid decision record
+ * identifiers and global work-item references, holds a `workItemOverrides` that is not a mapping, holds a `status` other than `withdrawn`, holds an `acceptance` that is not a valid decision record
  * (see declaredAcceptance), or holds any other key; or a document that starts with
  * neither `---` nor a level-one heading.
  */

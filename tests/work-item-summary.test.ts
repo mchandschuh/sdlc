@@ -984,11 +984,9 @@ describe('work-item list, summary and next with a request dependency declaration
 
   // SDLC-TEST-CASE: WI-0156-10000000_TC-DECLARATION-MALFORMED
   it('WI-0156-10000000_TC-DECLARATION-MALFORMED reports a malformed dependsOn as an invalid request document in list, summary and next', async () => {
-    const globalReference = 'sdlc://repo/example.invalid%2Fother/WI-0002#work-item.json%23work-item/WI-0002';
     const declarations: ReadonlyArray<readonly [string, string]> = [
       ['a string', 'dependsOn: WI-0002'],
       ['a lowercase identifier', 'dependsOn:\n  - wi-0002'],
-      ['a global reference', `dependsOn:\n  - "${globalReference}"`],
       ['a repeated entry', 'dependsOn:\n  - WI-0002\n  - WI-0002'],
     ];
     await withEmptyHome(async () => {

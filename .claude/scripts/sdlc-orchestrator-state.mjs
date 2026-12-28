@@ -206,8 +206,11 @@
 //            the classification holds it `blocked` ("waits for planning of <IDs>") while one of them has no
 //            work-item.json on the primary branch, and returns it to `plan` once each has one, with nothing
 //            written. A later call adds its work items to those already recorded, each once, in the order
-//            recorded, and replaces `by` and `reason`. Every option is checked before anything is written: a
-//            missing option, a value that is not a work-item identifier, or an --on naming <ID> itself exits 1.
+//            recorded, and replaces `by` and `reason`. An --on value of another repository is its global work-item
+//            reference sdlc://repo/<repository-id>/<WI>#work-item.json%23work-item/<WI> (WI-0384), held until that
+//            work item has a work-item.json on its repository's primary branch; one to this repository is recorded
+//            as the bare identifier. Every option is checked before anything is written: a missing option, a value
+//            that is neither form, or an --on naming <ID> itself exits 1.
 //   pause    --stage <stage|all> [--reason <text>]
 //   resume   --stage <stage|all>
 //            Pause or resume dispatching of one stage, or of all stages, on the user's instruction (WI-0231); only
@@ -461,7 +464,9 @@ import { constants as osConstants, tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { amendmentRequestCheck, classifyRepository, fallbackPrimaryBranch, pausableStages, planningOverlap, reviewLimitState, scopeRequestCheck } from './sdlc-dispatch-preview.mjs';
+import {
+  amendmentRequestCheck, classifyRepository, fallbackPrimaryBranch, pausableStages, planningOverlap, planningWaitEntry, planningWaitUnion, reviewLimitState, scopeRequestCheck,
+} from './sdlc-dispatch-preview.mjs';
 import { defaultTranscriptsDirectory, isDirectory, mainWorkingTree, planningTiers, runRecords, usageReport } from './sdlc-run-usage.mjs';
 import {
   acquireLock, claimPath, COMMITTED_STEWARD_STATE_PATH, entryOwner, git, isAlive, isStale, itemStatePath, listClaims, loadConfig, LOCK_NAMES,
@@ -1976,15 +1981,18 @@ const commands = {
     const id = workItem(options);
     const on = options.on ?? [];
     if (on.length === 0) throw new UsageError('missing --on; name every work item whose plan this work item waits for, each with its own --on');
-    for (const value of on) {
-      if (!WORK_ITEM_ID.test(value)) throw new UsageError(`--on "${value}" is not a work-item identifier`);
-      if (value === id) throw new UsageError(`--on ${value} names the waiting work item itself`);
-    }
+    // A work item of another repository is named by its global work-item reference (WI-0384).
+    const entries = on.map((value) => {
+      const entry = planningWaitEntry(root, value);
+      if (entry === null) throw new UsageError(`--on ${JSON.stringify(value)} is not a work-item identifier or a global work-item reference`);
+      if (entry === id) throw new UsageError(`--on ${value} names the waiting work item itself`);
+      return entry;
+    });
     const by = required(options, 'by');
     const reason = required(options, 'reason');
     const state = updateItemState(root, id, (current) => {
       const recorded = Array.isArray(current.planningWait?.on) ? current.planningWait.on : [];
-      const waitsOn = [...new Set([...recorded, ...on])];
+      const waitsOn = planningWaitUnion(root, recorded, entries);
       return { ...current, planningWait: { on: waitsOn, by, reason, at: new Date().toISOString() } };
     });
     logEvent(root, { type: 'wait-planning', workItemId: id, ...state.planningWait });

@@ -2,14 +2,15 @@ import type { CommandHelp, SdlcCommandContext, SdlcCommandModule } from '../../c
 import { registerDocumentedOptions, renderUsage } from '../../help.js';
 import { DiscoveryError } from '../../../core/discovery.js';
 import { resolveCommandContext } from '../../../core/operative-root.js';
-import { formatWorkItemSummary, summarizeWorkItem } from '../../../core/work-item-summary.js';
+import { registeredRepositories } from '../../../core/repository-registry.js';
+import { formatWorkItemSummary, otherRepositoryDependencies, summarizeWorkItem, workItemDependsOn } from '../../../core/work-item-summary.js';
 
 export const HELP: CommandHelp = {
   kind: 'command',
   path: 'work-item summary',
   summary: 'Print a work item title, status, objective, task table, and request.',
   description: [
-    'Reads work-item.json when it exists and otherwise the request-only work-item-request.md, and writes nothing. It prints "<work-item>: <title>", "Status: <status>" (withdrawn for a request-only work item whose front matter has status: withdrawn, written for any other request-only work item), and "Objective: <objective>" from work-item.json, then a blank line and a table of the task records under the work item\'s stepsPath with each task\'s type, status, and title in task list order, or "Tasks: none", then a blank line and the request, wrapped to 120 characters per line; an empty request prints no request.',
+    'Reads work-item.json when it exists and otherwise the request-only work-item-request.md, and writes nothing. It prints "<work-item>: <title>", "Status: <status>" (withdrawn for a request-only work item whose front matter has status: withdrawn, written for any other request-only work item), and "Objective: <objective>" from work-item.json, then a blank line and a table of the task records under the work item\'s stepsPath with each task\'s type, status, and title in task list order, or "Tasks: none", then a blank line and the request, wrapped to 120 characters per line; an empty request prints no request. For a work item that declares a work item of another repository, a header line "Depends on:" lists all its dependencies in declaration order, one of another repository as <repository>/<WI>, and the JSON response holds the declared entries in dependsOn.',
   ],
   options: [
     { name: 'work-item', type: 'string', placeholder: 'work-item', description: 'Work-item ID.', required: true },
@@ -39,9 +40,16 @@ export default function createWorkItemSummaryCommand(_context: SdlcCommandContex
       if (typeof argv.workItem !== 'string' || argv.workItem.length === 0) throw new DiscoveryError(renderUsage(HELP));
       const workItemId = argv.workItem;
       if (!/^[A-Z]{1,10}-[0-9]+$/u.test(workItemId)) throw new DiscoveryError(`Invalid work-item ID: ${workItemId}`);
-      const report = await summarizeWorkItem((await resolveCommandContext()).repositoryRoot, workItemId);
+      const context = await resolveCommandContext();
+      const summary = await summarizeWorkItem(context.repositoryRoot, workItemId);
+      const dependencies = await otherRepositoryDependencies(
+        context.repositoryRoot,
+        await workItemDependsOn(context.repositoryRoot, summary.path),
+        () => registeredRepositories(context.config?.repositories),
+      );
+      const report = dependencies === undefined ? summary : { ...summary, dependsOn: dependencies.entries };
       if (argv.json === true) console.log(JSON.stringify(report, null, 2));
-      else console.log(formatWorkItemSummary(report).join('\n'));
+      else console.log(formatWorkItemSummary(report, dependencies?.line).join('\n'));
       return 0;
     },
   };

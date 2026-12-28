@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { DependencyRepositories } from './dependency-reference.js';
 import { DiscoveryError } from './discovery.js';
 import { repositoryIdentifier } from './global-reference.js';
 import { declaredDependencies } from './work-item-dependencies.js';
@@ -33,7 +34,7 @@ function byWorkItemId(left: string, right: string): number {
 /**
  * Build the reverse dependency map of `repositoryRoot` from the `dependsOn` of every
  * `.docs/work-items/<ID>/work-item.json`. Every entry that names a work item of this repository, a bare ID or a
- * global reference to this repository as classifyDependency classifies them, lists the record's work item (its
+ * global reference to this repository (by its repository identifier or its binding id) as classifyDependency classifies them, lists the record's work item (its
  * directory name) under the work item it names; entries for another repository and invalid entries are not
  * recorded. A directory without a work-item.json, or whose name is not a work-item ID, contributes nothing. Every
  * record is read before anything is returned, and one that cannot be read or parsed as JSON throws a
@@ -48,6 +49,8 @@ export async function buildWorkItemDependents(repositoryRoot: string): Promise<W
       .sort(byWorkItemId)
     : [];
   const currentRepositoryId = await repositoryIdentifier(repositoryRoot);
+  // A reference with the binding id of this repository names it as well (WI-0384); no registry is needed for that.
+  const repositories = new DependencyRepositories(repositoryRoot);
   const dependents = new Map<string, Set<string>>();
   for (const workItemId of names) {
     const recordPath = join(directory, workItemId, 'work-item.json');
@@ -59,7 +62,7 @@ export async function buildWorkItemDependents(repositoryRoot: string): Promise<W
       const reason = error instanceof SyntaxError ? 'it is not valid JSON' : 'it cannot be read';
       throw new DiscoveryError(`Cannot read the work-item record .docs/work-items/${workItemId}/work-item.json: ${reason}; ${WORK_ITEM_DEPENDENTS_PATH} was not changed.`);
     }
-    for (const dependency of declaredDependencies(record, currentRepositoryId)) {
+    for (const dependency of declaredDependencies(record, currentRepositoryId, (id) => repositories.comparisonId(id))) {
       if (dependency.kind !== 'current') continue;
       const list = dependents.get(dependency.workItemId) ?? new Set<string>();
       list.add(workItemId);

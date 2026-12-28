@@ -3,11 +3,22 @@ import { readFile, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import YAML from 'yaml';
-import { ForeignWorkItemReader, type ForeignWorkItem, type RepositoryRegistry } from './foreign-work-items.js';
-import { repositoryIdentifier } from './global-reference.js';
+import type { DependencyRepositories } from './dependency-reference.js';
+import {
+  ForeignWorkItemReader,
+  RequestWaits,
+  endedWaitReason,
+  foreignWaitText,
+  releasedWaitNote,
+  requestCycleReason,
+  type ForeignWait,
+  type ForeignWorkItem,
+  type OwnRequestDependencies,
+  type RepositoryRegistry,
+} from './foreign-work-items.js';
 import { classifyDependency } from './work-item-dependencies.js';
 import { parseRepositoryGuidelines } from './repository-guidelines.js';
-import { parseRequestDocument, WITHDRAWN_STATUS } from './work-item-request.js';
+import { parseRequestDocument, WITHDRAWN_STATUS, type RequestDocument } from './work-item-request.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -291,6 +302,7 @@ type DependencyCause = 'incomplete' | 'missing' | 'repository unavailable' | 'in
  * and the records of other repositories' work items. It is built only when some entry is not a bare ID.
  */
 interface DependencyContext {
+  readonly repositories: DependencyRepositories;
   readonly currentRepositoryId: string;
   /** Foreign work items by the JSON key of [repository ID, work-item ID]. */
   readonly foreign: ReadonlyMap<string, ForeignWorkItem>;
@@ -308,24 +320,24 @@ function evaluatedEntries(record: unknown): readonly unknown[] {
  * not read and no repository ID is computed. Otherwise every entry naming another repository is read from the primary
  * branch of the checkout `registry` names for that repository, the records of one repository together.
  */
-async function dependencyContext(root: string, records: readonly unknown[], registry: RepositoryRegistry | undefined): Promise<DependencyContext | undefined> {
+async function dependencyContext(records: readonly unknown[], reader: ForeignWorkItemReader): Promise<DependencyContext | undefined> {
   const entries = records.flatMap((record) => [...evaluatedEntries(record)]);
   if (entries.every((entry) => typeof entry === 'string' && WORK_ITEM_ID.test(entry))) return undefined;
-  const currentRepositoryId = await repositoryIdentifier(root);
+  const { repositories } = reader;
+  const currentRepositoryId = repositories.currentId;
   const wanted = new Map<string, Set<string>>();
   entries.forEach((entry, index) => {
-    const dependency = classifyDependency(entry, index, currentRepositoryId);
+    const dependency = classifyDependency(entry, index, currentRepositoryId, (repositoryId) => repositories.comparisonId(repositoryId));
     if (dependency.kind !== 'foreign') return;
     const ids = wanted.get(dependency.repositoryId) ?? new Set<string>();
     ids.add(dependency.workItemId);
     wanted.set(dependency.repositoryId, ids);
   });
-  const reader = new ForeignWorkItemReader(registry ?? {});
   const foreign = new Map<string, ForeignWorkItem>();
   for (const [repositoryId, ids] of wanted) {
     for (const [workItemId, read] of await reader.readMany(repositoryId, [...ids])) foreign.set(JSON.stringify([repositoryId, workItemId]), read);
   }
-  return { currentRepositoryId, foreign };
+  return { repositories, currentRepositoryId, foreign };
 }
 
 /** Why a foreign work item blocks, or undefined when it is complete on its repository's primary branch. */
@@ -347,7 +359,8 @@ function foreignCause(foreign: ForeignWorkItem | undefined): DependencyCause | u
 /**
  * The dependsOn entries of `record` that are not complete, as declared, each with the reason text it adds. A bare ID
  * is read from `primary` as before and adds only itself; every other entry is classified first, never used as a path,
- * and adds `<entry> (<cause>)`: a global reference to the current repository is read from `primary` as its bare ID,
+ * and adds `<repository>/<WI> (<cause>)` (WI-0384), a work item of the current repository as its bare ID and an invalid
+ * entry as declared: a global reference to the current repository is read from `primary` as its bare ID,
  * one to another repository from the dependency context, and anything else is invalid.
  */
 async function incompleteDependencies(root: string, primary: string, record: unknown, context: DependencyContext | undefined): Promise<Array<{ entry: string; text: string }>> {
@@ -360,7 +373,7 @@ async function incompleteDependencies(root: string, primary: string, record: unk
     }
     const declared = typeof entry === 'string' ? entry : JSON.stringify(entry) ?? String(entry);
     // The context exists whenever an entry is not a bare ID; without it the entry cannot be evaluated.
-    const dependency = context === undefined ? undefined : classifyDependency(entry, index, context.currentRepositoryId);
+    const dependency = context === undefined ? undefined : classifyDependency(entry, index, context.currentRepositoryId, (repositoryId) => context.repositories.comparisonId(repositoryId));
     let cause: DependencyCause | undefined;
     if (dependency === undefined || dependency.kind === 'invalid') {
       cause = 'invalid';
@@ -377,28 +390,63 @@ async function incompleteDependencies(root: string, primary: string, record: unk
         cause = 'incomplete';
       }
     }
-    if (cause !== undefined) incomplete.push({ entry: declared, text: `${declared} (${cause})` });
+    if (cause !== undefined) incomplete.push({ entry: declared, text: context === undefined ? `${declared} (${cause})` : context.repositories.causeText(entry, cause) });
   }
   return incomplete;
 }
 
+/** A request-only work item's committed request on the primary branch: its parsed document, undefined when it breaks the rule. */
+interface CommittedRequest {
+  readonly document: RequestDocument | undefined;
+}
+
+/** What the request branch of the classification needs: every request-only work item's request, and the waits on other repositories. */
+interface RequestContext {
+  readonly requests: ReadonlyMap<string, CommittedRequest>;
+  readonly repositories: DependencyRepositories;
+  readonly waits: RequestWaits;
+}
+
+/** The entries a request-only work item waits on: none when its request is withdrawn or rejected; undefined for any other item. */
+function ownRequestDependencies(requests: ReadonlyMap<string, CommittedRequest>): OwnRequestDependencies {
+  return (workItemId) => {
+    const request = requests.get(workItemId);
+    if (request === undefined) return undefined;
+    const { document } = request;
+    if (document?.status === WITHDRAWN_STATUS || document?.acceptance?.decision === 'rejected') return undefined;
+    return document?.dependsOn ?? [];
+  };
+}
+
 /**
- * The work items a committed request declares in its front-matter `dependsOn` (WI-0156) that have no committed
- * work-item.json at `ref`, in declaration order. A request that breaks the request document rule declares nothing.
- * `text` is each one as the blocking reason names it: its identifier, followed by ` (rejected)` when its own
- * request at `ref` records the decision `rejected` (WI-0265).
+ * The entries of a request's front-matter `dependsOn` (WI-0156) it still waits on, in declaration order: a work item of
+ * the current repository without a committed work-item.json at `ref`, and one of another repository without one on that
+ * repository's primary branch (WI-0384). `id` is the entry as declared, and `text` what the blocking reason names:
+ * `<repository>/<WI> (<cause>)`, or the current repository's identifier, followed by ` (rejected)` when its own request
+ * at `ref` records the decision `rejected` (WI-0265). `foreign` are the waits on other repositories.
  */
-async function unplannedRequestDependencies(root: string, ref: string, requestPath: string): Promise<Array<{ readonly id: string; readonly text: string }>> {
-  const source = await git(root, ['show', `${ref}:${requestPath}`]);
-  const declared = source === undefined ? [] : parseRequestDocument(source)?.dependsOn ?? [];
+async function unplannedRequestDependencies(
+  root: string,
+  ref: string,
+  declared: readonly string[],
+  context: RequestContext,
+): Promise<{ readonly unplanned: ReadonlyArray<{ readonly id: string; readonly text: string }>; readonly foreign: readonly ForeignWait[] }> {
   const unplanned: Array<{ readonly id: string; readonly text: string }> = [];
-  for (const dependency of declared) {
+  const foreign: ForeignWait[] = [];
+  for (const entry of declared) {
+    const wait = context.waits.of(entry);
+    if (wait !== undefined) {
+      foreign.push(wait);
+      if (wait.cause !== null) unplanned.push({ id: entry, text: foreignWaitText(wait) });
+      continue;
+    }
+    const dependency = context.repositories.normalize(entry);
     if (await readJson(root, ref, `${WORK_ITEMS}/${dependency}/work-item.json`) !== undefined) continue;
     const request = await git(root, ['show', `${ref}:${WORK_ITEMS}/${dependency}/work-item-request.md`]);
     const rejected = request !== undefined && parseRequestDocument(request)?.acceptance?.decision === 'rejected';
-    unplanned.push({ id: dependency, text: rejected ? `${dependency} (rejected)` : dependency });
+    unplanned.push({ id: entry, text: rejected ? `${dependency} (rejected)` : dependency });
   }
-  return unplanned;
+  return { unplanned, foreign };
 }
 
 /** The acceptance setting of this classification and the guidelines check, which runs at most once and only when a request needs it. */
@@ -450,18 +498,26 @@ export async function recordedAcceptance(root: string): Promise<'on' | 'off'> {
 }
 
 /** Classify one work-item directory of the primary branch, given its record there; undefined when it is complete or holds no record. */
-async function classifyWorkItem(root: string, fallbackPrimary: string, workItemId: string, record: unknown, context: DependencyContext | undefined, acceptance: AcceptanceContext): Promise<DispatchItem | undefined> {
+async function classifyWorkItem(
+  root: string,
+  fallbackPrimary: string,
+  workItemId: string,
+  record: unknown,
+  context: DependencyContext | undefined,
+  requestContext: RequestContext,
+  acceptance: AcceptanceContext,
+): Promise<DispatchItem | undefined> {
   const base = `${WORK_ITEMS}/${workItemId}`;
   const fallbackRef = branchRef(fallbackPrimary);
   if (record === undefined) {
-    if ((await listNames(root, fallbackRef, base)).includes('work-item-request.md')) {
+    const committed = requestContext.requests.get(workItemId);
+    if (committed !== undefined) {
       // A request whose front matter says `status: withdrawn` will not be done: no planner is started for it, and it
       // waits for nothing.
-      const request = await git(root, ['show', `${fallbackRef}:${base}/work-item-request.md`]);
-      if (request !== undefined && parseRequestDocument(request)?.status === WITHDRAWN_STATUS) {
+      const parsed = committed.document;
+      if (parsed?.status === WITHDRAWN_STATUS) {
         return dispatchItem({ workItemId, stage: 'other', reason: 'work item is withdrawn (request only)' });
       }
-      const parsed = request === undefined ? undefined : parseRequestDocument(request);
       // A rejected request is never planned (stage.md, "Rejected"), whatever the setting says.
       if (parsed?.acceptance?.decision === 'rejected') {
         return dispatchItem({ workItemId, stage: 'other', reason: 'work item is rejected (request only)' });
@@ -478,12 +534,21 @@ async function classifyWorkItem(root: string, fallbackPrimary: string, workItemI
         }
         return dispatchItem({ workItemId, stage: 'accept', reason: 'request awaits an acceptance decision (request only)' });
       }
-      // A request waits until every work item it declares has a work-item.json on the primary branch, whatever its status.
-      const unplanned = await unplannedRequestDependencies(root, fallbackRef, `${base}/work-item-request.md`);
+      // A request waits until every work item it declares has a work-item.json on the primary branch of its
+      // repository, whatever its status.
+      const { unplanned, foreign } = await unplannedRequestDependencies(root, fallbackRef, parsed?.dependsOn ?? [], requestContext);
       if (unplanned.length > 0) {
-        return dispatchItem({ workItemId, stage: 'blocked', dependsOn: unplanned.map(({ id }) => id), reason: `request waits on dependencies without a work-item.json: ${unplanned.map(({ text }) => text).join(', ')}` });
+        const dependsOn = unplanned.map(({ id }) => id);
+        // A wait that cannot end by itself is reported: a declared work item of another repository that will not be
+        // planned, and a cycle of requests across repositories (WI-0384).
+        const ended = foreign.filter((wait) => wait.ended !== undefined);
+        if (ended.length > 0) return dispatchItem({ workItemId, stage: 'needs-user', dependsOn, reason: endedWaitReason(workItemId, ended) });
+        const cycle = requestContext.waits.cycle(workItemId, ownRequestDependencies(requestContext.requests));
+        if (cycle !== undefined) return dispatchItem({ workItemId, stage: 'needs-user', dependsOn, reason: requestCycleReason(cycle) });
+        return dispatchItem({ workItemId, stage: 'blocked', dependsOn, reason: `request waits on dependencies without a work-item.json: ${unplanned.map(({ text }) => text).join(', ')}` });
       }
-      return dispatchItem({ workItemId, stage: 'plan', reason: 'work item is written (request only)' });
+      const note = releasedWaitNote(foreign);
+      return dispatchItem({ workItemId, stage: 'plan', reason: `work item is written (request only)${note === '' ? '' : `; ${note}`}` });
     }
     return undefined;
   }
@@ -585,10 +650,22 @@ export async function classifyWorkItems(root: string, options: ClassifyWorkItems
   const primaryBranch = await refExists(root, branchRef('master')) ? 'master' : 'main';
   const workItemIds = (await listNames(root, branchRef(primaryBranch), WORK_ITEMS)).filter((name) => WORK_ITEM_ID.test(name)).sort();
   const records = await mapWithLimit(workItemIds, CONCURRENCY, (workItemId) => readJson(root, branchRef(primaryBranch), `${WORK_ITEMS}/${workItemId}/work-item.json`));
-  const context = await dependencyContext(root, records, options.repositories);
+  const reader = new ForeignWorkItemReader(options.repositories ?? {}, root);
+  const context = await dependencyContext(records, reader);
+  const requestOnly = await mapWithLimit(workItemIds.filter((_id, index) => records[index] === undefined), CONCURRENCY,
+    async (workItemId): Promise<readonly [string, CommittedRequest] | undefined> => {
+      const base = `${WORK_ITEMS}/${workItemId}`;
+      if (!(await listNames(root, branchRef(primaryBranch), base)).includes('work-item-request.md')) return undefined;
+      const source = await git(root, ['show', `${branchRef(primaryBranch)}:${base}/work-item-request.md`]);
+      return [workItemId, { document: source === undefined ? undefined : parseRequestDocument(source) }];
+    });
+  const requests = new Map(requestOnly.filter((entry) => entry !== undefined));
+  const waits = new RequestWaits(reader.repositories);
+  waits.prefetch([...requests.values()].flatMap((request) => request.document?.dependsOn ?? []));
+  const requestContext: RequestContext = { requests, repositories: reader.repositories, waits };
   const acceptance = acceptanceContext(root, primaryBranch, options.acceptance ?? 'off');
   const classified = await mapWithLimit(workItemIds.map((workItemId, index) => [workItemId, records[index]] as const), CONCURRENCY,
-    ([workItemId, record]) => classifyWorkItem(root, primaryBranch, workItemId, record, context, acceptance));
+    ([workItemId, record]) => classifyWorkItem(root, primaryBranch, workItemId, record, context, requestContext, acceptance));
   const common = (await git(root, ['rev-parse', '--git-common-dir']))?.trim();
   const commonDirectory = common ? resolve(root, common) : undefined;
   return {
