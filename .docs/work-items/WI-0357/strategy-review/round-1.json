@@ -1,0 +1,109 @@
+{
+  "workItemId": "WI-0357",
+  "round": 1,
+  "commit": "21fac88899a71932575b8c304162f3388549a89c",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0357_REQ_001_AC_001 / WI-0357-10000000_TC-ORDER-AND-LAYERS",
+      "problem": "Replacing the whole action of a stage is not proven. WI-0356_REQ_002 (committed work-item.json) lets a repository replace the action of one step or the whole action of a stage, and AC_001_001 depends on it ('the steps of a stage whose action is not replaced', 'only the most specific action runs'). No step or pass criterion gives a stage an `action` and asserts that no step runs: the pass criteria compare step-level replacement only, and the environment `action` of the deploy leg is expected beside 'each step in the order the contract names the steps'. A runner that ignores a stage-level `action` and runs the steps, or runs both, passes every case.",
+      "fix": "Add one leg to TC-ORDER-AND-LAYERS, no new case: a run whose configuration gives the stage itself an `action` of two invocations. Pass criteria: the stage `pre`, the two invocations in array order and the stage `post` run, and no step invocation (built-in layer included) runs."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0357_REQ_001_AC_002 / WI-0357_REQ_005 / WI-0357-10000000_TC-RESUME-AT-EACH-POINT",
+      "problem": "Nothing keeps returned JSON across a resume. AC_001_002 says JSON an invocation returns arrives in the events of the invocations that run after it, and a resume does not repeat completed steps (AC_005_002), so the values they returned must be stored durably. AC_005_001 lists the record's contents without them, the schema is closed, and no case returns JSON before a kill or a failure. A runner that holds returned JSON only in memory passes TC-EVENT-AND-RETURNED-JSON and every resume case, and after a resume the later invocations get none of it.",
+      "fix": "State in WI-0357_REQ_005 (AC_001 or AC_002) that the JSON completed invocations returned is kept in the run record or the run directory and reaches the events of the invocations that run after a resume (with a member for it in the run record schema if it is kept in the record). In TC-RESUME-AT-EACH-POINT let the stage `pre` or the first step return JSON and assert that, at a kill point after it, the event of the interrupted invocation's second run holds that JSON."
+    },
+    {
+      "id": "SR-3",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0357_REQ_004_AC_002 / WI-0357-10000000_TC-SECRETS-MASKED",
+      "problem": "AC_004_002 hides the value of a variable that any invocation of the run marks secret. TC-SECRETS-MASKED has one invocation, which both marks the variable and writes it. The variables are in the runner's environment, so another invocation can write the value without naming it; a runner that masks only the variables of the current invocation passes the case and leaks the secret into that log.",
+      "fix": "Add to TC-SECRETS-MASKED a second invocation that does not list the secret variable and writes its value, placed before the one that marks it. Pass criteria: the value is in no file of the run directory and in nothing printed, and that invocation's log holds the mask."
+    },
+    {
+      "id": "SR-4",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0357_REQ_008_AC_001 / WI-0357_REQ_008_AC_002 / WI-0357-10000000_TC-RESTART-FINISHED-RUNS",
+      "problem": "What `--skip` and `--config-from` do on a resumed run is undefined, contradictory and untested. AC_008_002 says `--config-from` reads that commit instead, while the implementation step 'Runner' says a start that finds a record 'reads the configuration from the commit the record names'. Every `--skip` and `--config-from` case is a first start. A runner that silently ignores both options on a resumed run passes all cases while violating AC_008_001 and AC_008_002, which covers the plain use of rerunning a failed run without the failing invocation or with a corrected configuration.",
+      "fix": "State in REQ_008 that both options apply to a resumed run as to a first start and are recorded with their reason (the skipped invocation does not run, `--config-from` wins over the recorded commit, completed steps stay completed), and correct the implementation step to match. Add one leg to TC-RESTART-FINISHED-RUNS: resume the failed run with `--skip <failing id> --reason <text>` and assert it is not started, the run succeeds and the record holds the skip; do the same with `--config-from`. Refusing the options on a resumed run with one line is the alternative, stated and tested the same way."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0357_REQ_005_AC_003",
+      "problem": "A run is identified by release, stage and destination or environment, and a succeeded record starts nothing from then on. The committed WI-0363 request has `release rollback` deploy an already deployed version again, and WI-0357 is the module the later stages call, so it could not do that without a change to the runner.",
+      "fix": "Say in Decisions that the work item that needs a second run of a succeeded release and target adds it, and name the run record so that more than one run of one target can be kept (for example by a run id, which a stage receipt needs anyway). Add no command option for it here."
+    },
+    {
+      "id": "SR-6",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0357_REQ_001",
+      "problem": "WI-0356_REQ_003 (committed) defines `run` as a shell line or an argument list and gives an invocation a working directory. No WI-0357 criterion or case exercises an argument list or a working directory, so a runner that handles only shell lines in the repository root passes every case.",
+      "fix": "In TC-EVENT-AND-RETURNED-JSON (or TC-ORDER-AND-LAYERS) give one invocation an argument-list `run` and a working directory, and assert that it received the arguments unsplit and ran in that directory."
+    },
+    {
+      "id": "SR-7",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0357_REQ_008_AC_001 / WI-0357-10000000_TC-SKIP",
+      "problem": "An `id` that two invocations share is refused and there is no other way to name one of them, so `--skip` cannot leave out such an invocation. The uncommitted draft of the WI-0356 contract (not evidence of what will land) makes ids unique only within one phase of one stage or step, gives plain strings ids such as `repository-1` that repeat across steps, and names an override `invocation <step>.<phase>.<id>`.",
+      "fix": "Let REQ_008_AC_001 and the implementation step say that where the landed contract lets ids repeat, `--skip` also accepts the contract's qualified name of an invocation, and that the refusal of a shared id lists the qualified names."
+    },
+    {
+      "id": "SR-8",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0357-20000000 step 'Runner' / WI-0357_REQ_006",
+      "problem": "The run directory and lock are identified by 'the members by which the contract identifies a release'. WI-0356_REQ_006_AC_004 (committed) says some members of the release description exist only from a point of the `release` stage on, so a run of the `release` stage starts without its version, commit and tag, and its directory and lock cannot be keyed by them.",
+      "fix": "Say that a `release` stage run is identified by members present at every point of a release (repository and source commit, or what the landed contract names), and keeps that identity when it resumes."
+    },
+    {
+      "id": "SR-9",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0357_REQ_007_AC_001 / WI-0357-10000000_TC-DRY-RUN",
+      "problem": "The request says a dry run prints every invocation; the criterion says every invocation 'the run would execute'. Which `post` invocations with a condition a run would execute is not known before it runs, so a listing that leaves out the `failure` posts could pass.",
+      "fix": "Word it as every configured invocation of the run, a `post` of any condition included, and give one `post` in TC-DRY-RUN the condition `failure` and another `success`."
+    }
+  ],
+  "checklist": {
+    "1": [
+      "SR-1",
+      "SR-2",
+      "SR-3",
+      "SR-4",
+      "SR-5",
+      "SR-6",
+      "SR-7",
+      "SR-9"
+    ],
+    "2": "pass",
+    "3": "pass",
+    "4": [
+      "SR-8"
+    ],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "The WI-0356 contract document and schemas are not committed. They exist only as untracked files in the WI-0356 worktree; they were read for information and no required finding rests on them. The draft also differs in places from plan wording the implementation step already routes to `amend-request` (for example the commit a `release` run reads).",
+    "No test or gate was run, and `sdlc work-item proof-check` was not tried on tests that start the built CLI.",
+    "The guard rule and the runner do not exist yet, so their behavior could not be checked; the guard's call parsing and `checkUniversal` were read."
+  ]
+}
