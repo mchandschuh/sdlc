@@ -7,7 +7,8 @@ It began as the strategy of WI-0159 and was revised on 2026-12-23 for the owner'
 of a version store, automatic release and push (WI-0343), and configurable packaging, publishing and deploying (WI-0356 to
 WI-0363).
 
-- "Today" describes `master` at f3aec3f93 (2026-12-23). Work-item statuses were read there.
+- "Today" describes `master` at f3aec3f93 (2026-12-23). Work-item statuses were read there. "Push strategy", and what
+  refers to it, also describes the release remote rule that WI-0172 added later.
 - "Planned" names the work item that will change it. Nothing planned is available before its work item is complete.
 - A work item that changes the release process updates this document in the same change.
 
@@ -20,7 +21,8 @@ WI-0363).
 - No sdlc command makes, checks, packages or publishes a release, and nothing is pushed automatically.
 - The agent guard refuses every push and every tag write by an agent.
 - `pre-push` checks a release that is pushed from `main` or `master`; SKILL.md section 7 describes the check and the setting
-  `sdlc.releasePolicy`. It allows one release for each push.
+  `sdlc.releasePolicy`. It allows one release for each push. It also refuses a push of the primary branch or a SemVer tag
+  to any remote but the release remote ("Push strategy").
 - `post-merge` prints a reminder of the manual steps.
 - `sdlc --version` prints the `version` of the `package.json` beside the running CLI. It cannot tell a release from a later
   commit with the same `package.json` version. `sdlc version`, answered by the shim, prints the version, the bundle id and what
@@ -96,6 +98,35 @@ and `sdlc release create` runs them again, then R5 and R6 (WI-0217); each stops 
 - `pre-push` checks a release again when it is pushed, so one made by hand meets the same version rule. WI-0218 lets one push carry
   several releases, each checked against its own previous release.
 
+## Push strategy
+
+This is the strategy for pushing a release today. Planned changes to who releases and pushes are under "Release model".
+
+| Rule | Enforced by |
+| --- | --- |
+| A release pushes the primary branch and its SemVer release tags to the release remote. | `pre-push`: it refuses a push that updates `main`, `master` or a SemVer tag on another remote. |
+| The release remote is `origin`, unless the clone's local Git configuration sets `sdlc.releaseRemote`. | `pre-push` |
+| Only the operator pushes, by hand. | Neither: a hook cannot tell who pushes. |
+| Agents never push. | The agent guard: it refuses every `git push` of an sdlc agent. `pre-push` does not. |
+| Nothing pushes automatically: no sdlc command, script or hook pushes. | Neither: this is a process rule. |
+| A push of the primary branch that releases work items carries its release tag. | `pre-push`, by its release checks (SKILL.md section 7), which also say what version and tag it requires. |
+| `pre-push` runs these checks, the release remote rule included, for pushes made from a checkout of `main` or `master`. A push from a checkout of another branch is not checked for its remote, also when it updates the primary branch. | `pre-push`. For a push from another branch nothing checks the remote; SKILL.md section 7 says what `pre-push` still refuses there. |
+| `git config --local sdlc.releasePolicy false` makes a clone skip these checks, the release remote rule included. | `pre-push` reads the setting. |
+
+Both settings live in the clone's local Git configuration, so each clone sets its own, and nothing is committed:
+
+```bash
+git config --local sdlc.releaseRemote <name>   # the release remote of this clone, instead of origin
+git config --local sdlc.releasePolicy false    # no primary-branch release checks in this clone
+```
+
+- The release remote is matched by remote name: the setting is compared with the name Git passes to the hook. For a push to
+  a URL instead of a named remote Git passes the URL, so a primary-branch or SemVer-tag push to a URL is refused, unless the
+  setting holds that URL.
+- The rule is part of the `pre-push` check of every repository that runs it, not only sdlc's.
+- A hook is a control of the clone. `git push --no-verify` skips `pre-push`, and a clone without the hook has none of these
+  checks.
+
 ## Versions and installation
 
 The bundles and bindings of WI-0278 to WI-0290 replaced the version store `~/.sdlc/versions/` and the pin `.sdlc/version.json` that
@@ -148,7 +179,7 @@ reference for the details.
 | Version, tag name, release commit | the version rule, applied by a person | the version rule, applied by `sdlc release create` |
 | When to release | a person | the release program, unless turned off (WI-0343) |
 | When to push | a person, under `pre-push` | the release program, unless turned off, under `pre-push` (WI-0343) |
-| Which remote | a person | the release remote rule (WI-0172) |
+| Which remote | the release remote: `origin`, or the one the clone names, under `pre-push` ("Push strategy") | - |
 | First publication to a destination | - | a person confirms it once (WI-0360) |
 | Deploy to production | - | a person confirms it, by default (WI-0362, WI-0363) |
 

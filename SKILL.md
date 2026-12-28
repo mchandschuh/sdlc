@@ -3021,6 +3021,16 @@ The important active handlers are:
   primary branch it checks completed work-item impact, package version, annotated
   tag type, tag target, and tag ref updates. It does not rewrite `package.json` or
   create a tag for the agent.
+  - The primary branch and SemVer release tags are pushed only to the release
+    remote. On `main` or `master`, a push that updates the primary branch
+    (`refs/heads/main` or `refs/heads/master` on the remote) or a SemVer tag on a
+    remote other than the release remote is refused with one line, before every
+    check below. The release remote is `origin` unless `git config --local
+    sdlc.releaseRemote <name>` names another; only the local value is read, and
+    an empty value counts as not set. It is compared with the remote name Git
+    passes to the hook; for a push to a URL Git passes the URL, so such a push is
+    refused unless the setting holds that URL. A push that updates neither is not
+    refused by this rule.
   - The release version check runs when the pushed range completes a work item
     or changes `package.json`. The required version is the baseline raised by
     the highest completed impact. The baseline is the highest annotated SemVer
@@ -3039,9 +3049,9 @@ The important active handlers are:
     setting lives in that clone's local Git configuration (`.git/config`), is
     not committed, and must be set in each clone; only the local value is read,
     and only `false` opts out. Every push from `main` or `master` then skips
-    every primary-branch release check, including the refusal to delete a
-    SemVer tag, and prints the release-policy notice. Other branches are
-    unchanged: SemVer release tags are still refused there.
+    every primary-branch release check, including the release-remote rule and
+    the refusal to delete a SemVer tag, and prints the release-policy notice.
+    Other branches are unchanged: SemVer release tags are still refused there.
 
 **Hook output.** Every handler of `scripts/git_hooks.mjs` follows one output
 contract, and writes all of its output to stderr:

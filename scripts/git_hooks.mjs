@@ -645,6 +645,16 @@ export function prePush(args = [], stdin = '') {
     printNotice('release-policy-disabled');
     return 0;
   }
+  // WI-0172: a release goes to one remote; Git passes the name of the remote it pushes to, or its URL, as args[0].
+  const release = releaseRemote(root);
+  const releaseRefs = updates.map((update) => update.remoteRef).filter(isReleaseRef);
+  if (remoteName !== release && releaseRefs.length > 0) {
+    printLines([finding(
+      `The primary branch and SemVer release tags are pushed only to the release remote ${release}; this push to ${remoteName} updates ${releaseRefs.join(', ')}.`,
+      `push to ${release}, or name another release remote for this clone with git config --local sdlc.releaseRemote <name>.`,
+    )]);
+    return 1;
+  }
 
   const branchUpdate = updates.find((update) => update.localRef === `refs/heads/${branch}`);
   const localSha = branchUpdate?.localSha || git(root, ['rev-parse', 'HEAD']);
@@ -686,6 +696,21 @@ export function prePush(args = [], stdin = '') {
 function releasePolicyDisabled(root) {
   const setting = spawnSync('git', ['-C', root, 'config', '--local', '--type=bool', '--get', 'sdlc.releasePolicy'], { encoding: 'utf8' });
   return setting.status === 0 && setting.stdout.trim() === 'false';
+}
+
+/**
+ * WI-0172: the one remote a release is pushed to, `sdlc.releaseRemote` of the clone's local Git configuration, or
+ * `origin` when that is not set or empty.
+ */
+function releaseRemote(root) {
+  const setting = spawnSync('git', ['-C', root, 'config', '--local', '--get', 'sdlc.releaseRemote'], { encoding: 'utf8' });
+  return (setting.status === 0 && setting.stdout.trim()) || 'origin';
+}
+
+/** WI-0172: whether a ref on the remote belongs to a release: the primary branch, `main` or `master`, or a SemVer tag. */
+function isReleaseRef(ref = '') {
+  if (ref === 'refs/heads/main' || ref === 'refs/heads/master') return true;
+  return ref.startsWith('refs/tags/') && SEMVER_TAG.test(ref.slice('refs/tags/'.length));
 }
 
 /**
