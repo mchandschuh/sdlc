@@ -143,9 +143,9 @@ The launcher runs compiled JavaScript from `dist/`; local TypeScript execution
 is available through `yarn dev`.
 
 `sdlc --help` lists the commands in titled sections: Work (`question`, `task`, `work-item`), Setup (`bind`, `bootstrap`,
-`bundle`, `config`, `doctor`, `migrate`, `unbind`, `uninstall`, `use`), Inspect (`guidelines`, `ref`, `repository`, `stat`),
-Internal (`hook`, which the Git hooks call) and Other, which holds every command that none of them names. The sections come from one
-table in `src/cli/help.ts`; the help of a command group and of a command is unchanged.
+`bundle`, `config`, `doctor`, `migrate`, `unbind`, `uninstall`, `use`), Inspect (`guidelines`, `ref`, `repository`, `stat`,
+`version`), Internal (`hook`, which the Git hooks call) and Other, which holds every command that none of them names. The
+sections come from one table in `src/cli/help.ts`; the help of a command group and of a command is unchanged.
 
 A mistyped command or subcommand gets a suggestion when exactly one known command at that level is within edit distance 2:
 typing `bnd` for `bind` prints `Did you mean "bind"?` on standard error, after the lines printed without it, with the same exit
@@ -443,9 +443,9 @@ Git common directory is not that of the checkout holding the installer) it insta
   `bundle install`, and when the shim file itself is missing with one line that names it. `post-merge` and
   `post-checkout` never fail, so a merge or checkout is never turned into an error.
 - **Binding-change notice.** When a merge or a checkout changes `.sdlc/binding.json`, `post-merge` and `post-checkout`
-  print one notice line that names the file and the bundle ids before and after; when the bundle the new binding pins is
-  not installed, the shim's missing-bundle line is printed instead, naming the fix. The notice is listed in `HOOK_NOTICES`
-  of `scripts/git_hooks.mjs`.
+  print one notice line that names the file and, for each side, the bundle id or the checkout; when the bundle the new
+  binding pins is not installed, the shim's missing-bundle line is printed instead, naming the fix. The notice is listed in
+  `HOOK_NOTICES` of `scripts/git_hooks.mjs`.
 - **`core.hooksPath`.** The hooks go into the directory `core.hooksPath` names. A directory that holds a file the
   repository tracks (a committed hooks directory) is left unchanged: the installer prints one warning line on standard
   error that names it and says its hooks must call `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook <name>`, reports no

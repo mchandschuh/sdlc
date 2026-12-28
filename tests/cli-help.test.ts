@@ -242,8 +242,6 @@ describe('WI-0060 help origin', () => {
  * (`launch`, WI-0331: it runs the launcher of an installed bundle, proven by tests/install/WI-0331-launch.test.ts).
  * `completion` is listed for another reason (WI-0302): its success row would capture the whole script as a literal, so its
  * listing row is a refusal and its exit status 0 is proven by tests/cli-help/WI-0302.test.ts.
- * `version` is listed (WI-0367) because its success row would capture the commit and state of this checkout as a literal; its exit
- * status 0 is proven by tests/install/WI-0367-shim.test.ts.
  */
 const INSTALLED_BUNDLE_ONLY = new Set(['migrate', 'completion', 'launch', 'version']);
 

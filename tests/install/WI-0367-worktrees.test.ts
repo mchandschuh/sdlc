@@ -130,15 +130,21 @@ describe('WI-0367 the worktrees of a bound repository', { timeout: TIME_LIMIT_MS
     const inPlanning = await validations(world, planning);
     await git(world, behind, ['rebase', '--quiet', 'main']);
     const rebased = await validations(world, behind);
+    // The planning branch takes the primary branch by a merge, after which it gets no line either.
+    await git(world, planning, ['merge', '--quiet', '--no-edit', 'main']);
+    const merged = await validations(world, planning);
 
     const normalized = (result: RunResult, root: string): { code: number | null; stdout: string } => ({
       code: result.code,
-      stdout: result.stdout.replaceAll(root, '<root>').replace(/sdlc-work-item-validation-[A-Za-z0-9]+/gu, 'sdlc-work-item-validation-x'),
+      // The working tree, the temporary directory of a run and the branch name of the planning worktree are the only differences.
+      stdout: result.stdout.replaceAll(root, '<root>').replace(/sdlc-work-item-validation-[A-Za-z0-9]+/gu, 'sdlc-work-item-validation-x')
+        .replaceAll(`${ITEM}-planning`, `${ITEM}-fixture`),
     });
     for (const [index, command] of VALIDATIONS.entries()) {
       const name = command.slice(0, 2).join(' ');
       expect(rebased[index]!.code, name).not.toBe(0);
       expect(behindLines(rebased[index]!), name).toEqual([]);
+      expect(behindLines(merged[index]!), name).toEqual([]);
       for (const [where, root, results, fix] of [['behind', behind, inBehind, 'git rebase main'], ['planning', planning, inPlanning, 'git merge main']] as const) {
         const result = results[index]!;
         expect(normalized(result, root), `${name} ${where}`).toEqual(normalized(rebased[index]!, behind));

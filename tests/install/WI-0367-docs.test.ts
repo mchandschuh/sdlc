@@ -143,8 +143,10 @@ describe('WI-0367 documentation', () => {
     const development = section(await readFile(README_PATH, 'utf8'), 'Developing sdlc itself');
     const start = development.indexOf('**Binding the repository to itself.**');
     expect(start).toBeGreaterThanOrEqual(0);
-    const steps = development.slice(start).split('\n').filter((line) => /^\d+\. /u.test(line));
-    const block = development.slice(start, development.indexOf('\n\n', development.indexOf(steps.at(-1)!)));
+    // The paragraph that introduces the steps, then the numbered list up to its blank line.
+    const [introduction, list] = development.slice(start).split('\n\n') as [string, string];
+    const steps = list.split('\n').filter((line) => /^\d+\. /u.test(line));
+    const block = `${introduction}\n${list}`;
     // The commands of the steps, in the order the steps name them.
     const commands = [...block.matchAll(/`((?:yarn|node|sdlc) [^`]+)`/gu)].map((match) => match[1]!);
     expect(steps.length).toBeGreaterThanOrEqual(3);

@@ -553,7 +553,7 @@ fixed layout of at most 120 columns. yargs only parses and dispatches.
 
 The root help (`sdlc --help`) lists the top-level commands in titled sections, in this order: Work (`question`,
 `task`, `work-item`), Setup (`bind`, `bootstrap`, `bundle`, `config`, `doctor`, `migrate`, `unbind`, `uninstall`, `use`),
-Inspect (`guidelines`, `ref`, `repository`, `stat`) and Internal (`hook`), alphabetical within a section, then a final
+Inspect (`guidelines`, `ref`, `repository`, `stat`, `version`) and Internal (`hook`), alphabetical within a section, then a final
 section Other that holds every command in none of them, so a new command is never hidden. The sections come from one table,
 `ROOT_HELP_SECTIONS` in `src/cli/help.ts`; a command module declares no category, and a new command needs no table entry
 to appear (it is listed under Other until one is added). Every command is listed once, with its own one-line summary; group
@@ -3133,7 +3133,7 @@ The important active handlers are:
 - **post-checkout** prints the binding-change notice when `.sdlc/binding.json`
   differs between the previous and the new commit that Git passes to it, and
   nothing otherwise; it never fails. The notice is one line that names
-  `.sdlc/binding.json` and the bundle ids before and after.
+  `.sdlc/binding.json` and, for each side, the bundle id or the checkout.
 - **pre-push** forbids SemVer release tags from non-primary branches. On the
   primary branch it checks completed work-item impact, package version, annotated
   tag type, tag target, and tag ref updates. It does not rewrite `package.json` or
