@@ -191,6 +191,19 @@ describe('STATE gate-wait waits for the gate runs of an agent from the records (
     expect(output.runs, 'only the later run').toHaveLength(1);
     expect(output.runs[0], 'the fields of its gate-end event').toMatchObject({ command: 'yarn test', exitCode: 0, waitMs: 33, runMs: 4444, state: 'ended' });
 
+    // Overlapping runs: the one started first ends last, and it is the latest ended run.
+    const overlapping = await repository();
+    const long: RunRecord = { runId: randomUUID(), command: 'started first, ends last' };
+    const short: RunRecord = { runId: randomUUID(), command: 'started second, ends first' };
+    await logStart(overlapping, long);
+    await logStart(overlapping, short);
+    await logEnd(overlapping, short, { exitCode: 0, waitMs: 1, runMs: 2 });
+    await logEnd(overlapping, long, { exitCode: 1, waitMs: 3, runMs: 4 });
+    const lastEnded = await gateWait(overlapping);
+    expect(lastEnded.run.status).toBe(0);
+    expect(printed(lastEnded.run).runs.map((entry) => [entry.command, entry.exitCode]), 'the run that ended last, not the run started last')
+      .toEqual([['started first, ends last', 1]]);
+
     await writeFile(context.events, '');
     const empty = await gateWait(context);
     expect(empty.run.status).toBe(0);
@@ -339,6 +352,14 @@ describe('STATE gate-wait waits for the gate runs of an agent from the records (
     expect(oldRun.run.status, 'a start event long ago without a turn file is gone').toBe(0);
     expect(oldRun.elapsedMs).toBeLessThan(30_000);
     expect(printed(oldRun.run).runs[0]).toMatchObject({ command: 'started a day ago', state: 'ended-without-result', exitCode: null, waitMs: null, runMs: null });
+
+    // A run without a result counts where it started, so an old dead run does not hide a result logged after it.
+    const later: RunRecord = { runId: randomUUID(), command: 'ran after the dead one' };
+    await logStart(longAgo, later);
+    await logEnd(longAgo, later, { exitCode: 0, waitMs: 1, runMs: 2 });
+    const afterDead = await gateWait(longAgo);
+    expect(afterDead.run.status).toBe(0);
+    expect(printed(afterDead.run).runs.map((entry) => entry.command)).toEqual(['ran after the dead one']);
 
     const justNow = await repository();
     const fresh: RunRecord = { runId: randomUUID(), command: 'just started' };

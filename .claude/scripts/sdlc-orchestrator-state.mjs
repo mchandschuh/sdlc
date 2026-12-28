@@ -81,9 +81,10 @@
 //            or work items are ignored. --timeout is an integer of at least 1 (default 90, below the time a tool call
 //            may stay in the foreground). It prints one JSON object { workItemId, agent, timeoutSeconds, runs }, each
 //            run { runId, command, state, exitCode, waitMs, runMs }. Exit 0 when no run is in progress: runs holds the
-//            runs that ended since the command started, in the order of their gate-start events, or the latest ended
-//            run when none did (state `ended`, with the exit code, wait and run time of its gate-end event; a run whose
-//            gate-run process is gone without a gate-end event is `ended-without-result` with null for the three).
+//            runs that ended since the command started, in the order of their gate-start events, or, when none did, the
+//            run that ended last, by the order of the gate-end events (state `ended`, with the exit code, wait and run
+//            time of its gate-end event; a run whose gate-run process is gone without a gate-end event is
+//            `ended-without-result` with null for the three, and counts as ended where its gate-start event stands).
 //            Exit 4 at the bound with a run still in progress: runs holds each such run with state `waiting` or
 //            `running` and null for the three, and the caller calls gate-wait again. Exit 1 for a bad option.
 //   status                                Print the entry session, claims, locks and per-item state.
@@ -1047,8 +1048,10 @@ const GATE_WAIT_CONFIRM_MS = 300;
  * `state`: `ended` (a `gate-end` event), `ended-without-result` (the turn file names a process that is gone, or there is
  * no turn file and the `gate-start` event is older than GATE_WAIT_NO_TURN_FILE_MS), `running` (a ticket that holds one of
  * the `limit` turns as takeGateTurn gives them to a gate run: fewer than `limit` live gate runs are ahead of it, and no
- * live load-run of another work item) or `waiting`. It reads the event log and lists the turn files and never writes or
- * removes anything (otherTurns removes the turn files of dead processes).
+ * live load-run of another work item) or `waiting`. `logPosition` is the line of the event log that holds its `gate-end`
+ * event, or its `gate-start` event while it has none: of the runs that are over, the highest is the one that ended last.
+ * It reads the event log and lists the turn files and never writes or removes anything (otherTurns removes the turn
+ * files of dead processes).
  */
 function gateRuns(root, workItemId, agent, limit) {
   const runs = new Map();
@@ -1058,7 +1061,7 @@ function gateRuns(root, workItemId, agent, limit) {
   } catch {
     // no event log: no runs
   }
-  for (const line of log.split('\n')) {
+  for (const [logPosition, line] of log.split('\n').entries()) {
     if (!line.includes('"gate-')) continue;
     let event;
     try {
@@ -1067,8 +1070,8 @@ function gateRuns(root, workItemId, agent, limit) {
       continue;
     }
     if (event?.workItemId !== workItemId || event.agent !== agent || typeof event.runId !== 'string') continue;
-    if (event.type === 'gate-start' && !runs.has(event.runId)) runs.set(event.runId, { runId: event.runId, command: event.command, startedAt: Date.parse(event.at) });
-    else if (event.type === 'gate-end' && runs.has(event.runId)) runs.get(event.runId).end = event;
+    if (event.type === 'gate-start' && !runs.has(event.runId)) runs.set(event.runId, { runId: event.runId, command: event.command, startedAt: Date.parse(event.at), logPosition });
+    else if (event.type === 'gate-end' && runs.has(event.runId)) Object.assign(runs.get(event.runId), { end: event, logPosition });
   }
 
   const directory = join(stateDirectory(root), 'gate-turns');
@@ -1094,7 +1097,7 @@ function gateRuns(root, workItemId, agent, limit) {
 
   const live = turns.filter((turn) => turn.alive);
   return [...runs.values()].map((run) => {
-    const entry = { runId: run.runId, command: run.command, state: 'ended', exitCode: null, waitMs: null, runMs: null };
+    const entry = { runId: run.runId, command: run.command, state: 'ended', exitCode: null, waitMs: null, runMs: null, logPosition: run.logPosition };
     if (run.end !== undefined) return { ...entry, command: run.end.command ?? run.command, exitCode: run.end.exitCode, waitMs: run.end.waitMs, runMs: run.end.runMs };
     // The run id follows the pid; turnFileName appends the kind and the work item to it, an earlier state script nothing.
     const turn = turns.find(({ name }) => `${name.slice(name.indexOf('-') + 1)}-`.startsWith(`${run.runId}-`));
@@ -1814,13 +1817,15 @@ const commands = {
       runs = await confirmedGateRuns(root, workItemId, agent, limit);
     }
 
+    const printRuns = (listed) => print({ workItemId, agent, timeoutSeconds, runs: listed.map(({ logPosition, ...run }) => run) });
     const inProgress = runs.filter((run) => GATE_RUN_IN_PROGRESS.has(run.state));
     if (inProgress.length > 0) {
-      print({ workItemId, agent, timeoutSeconds, runs: inProgress });
+      printRuns(inProgress);
       return GATE_WAIT_EXIT_IN_PROGRESS;
     }
     const since = runs.filter((run) => !finishedBefore.has(run.runId));
-    print({ workItemId, agent, timeoutSeconds, runs: since.length > 0 ? since : runs.slice(-1) });
+    // Runs overlap, so the run started last need not be the one that ended last.
+    printRuns(since.length > 0 ? since : runs.toSorted((a, b) => a.logPosition - b.logPosition).slice(-1));
     return 0;
   },
 
