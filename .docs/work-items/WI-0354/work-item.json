@@ -1,0 +1,385 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0354",
+  "status": "planned",
+  "title": "Add sdlc install: set up a repository with one command, from a version tag, --latest or --latest-tag",
+  "type": "feature",
+  "priority": "high",
+  "authoredBy": "Claude Code session (owner request)",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Add the command `sdlc install`, which sets up a repository once `sdlc` runs on the machine: it chooses a version (a release tag, `--latest-tag`, `--latest`, an installed bundle with `--bundle <id>`, or without a selector the bundle the repository is bound to, otherwise the one `<home>/current.json` names), looks for it with Git on GitHub (the source URL of the running bundle's source record) and then in the local sdlc checkout (`--sdlc <path>`, otherwise the configured `sdlcSourceRepository`), says which source, tag or branch, commit and bundle id it used, and then installs the bundle, the shim, the registry entry, the Git hooks and the `info/exclude` line and binds the repository in one commit, with the existing code of each step. Every refusal is checked before the first write, a rerun with the same result makes no commit, `--dry-run` writes nothing, and `--json` prints a document of a new closed schema. `sdlc launch` names `sdlc install` as the fix for an unbound repository, `sdlc --help` lists the command under Setup, and README.md and SKILL.md describe it. `scripts/install.mjs` stays for the first install on a machine, which does not change. `<home>` is `SDLC_HOME` when that is set and not empty, otherwise `~/.sdlc`.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0354-sdlc-install-command",
+      "created": false,
+      "rationale": "Isolates the new command, its schema, the changed launch line, the documentation and the tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nWith `sdlc` on the PATH, a user expects to enter a repository and run `sdlc install`. No such command exists.\n\n- Setting up a repository needs `node <sdlc>/scripts/install.mjs --bind` from an sdlc checkout.\n- `sdlc bind <id>` needs a bundle id (`<semVer>-<hash12>`) the user has to look up, and does not install the Git hooks.\n- `sdlc bundle install` adds a bundle to the sdlc home and sets up no repository.\n- `sdlc uninstall` exists, so `install` is the name a user looks for.\n\n`.docs/transition-scripts-to-sdlc-commands/recommendations.md` says `scripts/install.mjs` cannot be an sdlc command,\nbecause it must run before any sdlc exists. That holds for the first install on a machine, and the script stays for it.\nThis request covers every later repository, where `sdlc` already runs.\n\n## Required behavior\n\n`sdlc install [<version> | --latest | --latest-tag | --bundle <id>] [--sdlc <path>] [--repository <path>]\n[--primary-branch <name>] [--skill <dir>] [--no-bind] [--allow-downgrade] [--offline] [--yes | --ci] [--dry-run] [--json]`\n\n### Choosing the version\n\nAt most one selector is accepted; two exit 2.\n\n- `<version>`: a release tag such as `0.19.0`. A leading `v` is accepted.\n- `--latest-tag`: the release tag with the highest semantic version. Pre-release tags are ignored.\n- `--latest`: the tip commit of the primary branch of the sdlc source, released or not.\n- `--bundle <id>`: an installed bundle, with no lookup.\n- No selector: the bundle the repository is already bound to, so that a rerun or a fresh clone never changes the version;\n  in an unbound repository, the bundle `<home>/current.json` names.\n\n### Where it looks\n\n1. GitHub: the sdlc source URL recorded in the source record of the running bundle, with the user's own Git credentials.\n2. The local sdlc checkout, when GitHub cannot be reached or does not have the requested tag, or no release tag at all\n   for `--latest-tag`: `--sdlc <path>` when given, otherwise the configured `sdlcSourceRepository`.\n\n- `--sdlc <path>` or `--offline` skips GitHub.\n- The command prints which source it used, the tag or branch, the commit and the bundle id. A fallback names its reason.\n- When GitHub answers `--latest` or `--latest-tag` and the local checkout holds a newer release tag, it says so in one\n  line and still uses GitHub's answer.\n- The same tag naming different commits on GitHub and in the local checkout is reported, never resolved silently.\n- When neither source has the version, it fails with one line that names both places tried, and changes nothing.\n- An already installed bundle built from the resolved commit is reused without a build.\n- A fetch follows the trust decision (`trusted-sources.json`, `--yes`, `--ci`), the bounded network behavior and the\n  temporary-directory cleanup of the bootstrap script. The local checkout is only read: its branch, index and working\n  tree stay as they are, and uncommitted changes are not part of the bundle.\n\n### Setting up the repository\n\n- Install the bundle, the shim, the registry entry, the Git hooks and the `info/exclude` line, then bind the repository\n  (one commit, with the refusals of `sdlc bind`). `--no-bind` leaves out the bind and its commit.\n- `--primary-branch` behaves as WI-0353 defines it for `bind`. `--skill <dir>` uses the managed skill install of WI-0331.\n- Every refusal is checked before the first write. A rerun with the same result makes no commit and exits 0.\n- `--dry-run` resolves the version, prints each step and writes nothing.\n- It ends by naming the next command, `sdlc launch`.\n- The unbound-repository line of `sdlc launch` names `sdlc install` as its fix.\n- `sdlc --help` lists `install` under Setup, and the README quick start uses it once sdlc is on the PATH.\n\nReuse the code behind `install.mjs`, `--from-bundle`, `sdlc bind` and the bootstrap script; do not add a second\nimplementation of any step.\n\n## Scope limits\n\n- No change to how the first install on a machine works, and no npm or other package registry.\n- No GitHub API or GitHub Releases: tags and commits through Git only.\n- It never pushes, creates a tag or changes the version other repositories are bound to.\n- `sdlcSourceRepository` is read, never written: setting it also turns on the development-only roles.\n\n## Tests\n\nTemporary homes and repositories, with a local bare repository in place of GitHub. Cover each selector; GitHub\nunreachable, without the tag, and behind the local checkout; one tag with two commits; no source at all; `--offline`;\nan untrusted source with `--ci`; a rerun; a downgrade; `--no-bind`; `--dry-run`; and a failure at each step.\n",
+    "sha256": "7c15a29870076f820712bb9838a26389391ae8aaec6ae5bac63a4710a355b4fc"
+  },
+  "dependsOn": [
+    "WI-0331",
+    "WI-0338",
+    "WI-0353"
+  ],
+  "scope": [
+    {
+      "name": "version-selection",
+      "description": "The command `sdlc install` with its selectors `<version>`, `--latest-tag`, `--latest`, `--bundle <id>` and none, and the refusal of two selectors.",
+      "reason": "Request, \"Choosing the version\": \"At most one selector is accepted; two exit 2.\" and the five selector bullets."
+    },
+    {
+      "name": "source-lookup",
+      "description": "The lookup with Git on GitHub and then in the local sdlc checkout, the fallback with its reason, the lines for a newer local release tag and for one tag with two commits, the trust decision, the temporary directory, and the reuse of an installed bundle.",
+      "reason": "Request, \"Where it looks\": the two numbered sources and the bullets below them."
+    },
+    {
+      "name": "repository-setup",
+      "description": "The setup of the repository with the existing code of each step (bundle, shim, registry entry, Git hooks, `info/exclude`, bind), the options `--no-bind`, `--allow-downgrade`, `--primary-branch`, `--skill` and `--repository`, the refusals before the first write, the rerun, the dry run, the last line and the `--json` document with its schema.",
+      "reason": "Request, \"Setting up the repository\": \"Install the bundle, the shim, the registry entry, the Git hooks and the `info/exclude` line, then bind the repository\" and the bullets below it."
+    },
+    {
+      "name": "launch-line-help-and-documents",
+      "description": "The fix that the unbound-repository line of `sdlc launch` names, the Setup section of `sdlc --help`, README.md and SKILL.md.",
+      "reason": "Request: \"The unbound-repository line of `sdlc launch` names `sdlc install` as its fix.\" and \"`sdlc --help` lists `install` under Setup, and the README quick start uses it once sdlc is on the PATH.\""
+    },
+    {
+      "name": "tests",
+      "description": "Four new test files under tests/install/ and one support file, with a local repository in place of GitHub; the golden help files, the command fixture file and the pinned command lists of the new command; and the re-pinned literals of the `sdlc launch` line.",
+      "reason": "Request, \"Tests\": \"Temporary homes and repositories, with a local bare repository in place of GitHub.\" SKILL.md section 2 requires the golden help file and the characterization literals of a new or changed command in the same commit."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "first-install-unchanged",
+      "description": "Do not change how the first install on a machine works: `node <sdlc>/scripts/install.mjs` (default run, `--bind`, `--from-bundle`, `--link-source`), the bootstrap script and the repository init scripts behave as before, and the bytes of the files that are copied into repositories or the sdlc home (the bootstrap template, the two init templates, the shim) and of the bundle build do not change.",
+      "reason": "Request, \"Scope limits\": \"No change to how the first install on a machine works\". `sdlc bootstrap` refuses a setup script with other bytes than its template, and every bind commits byte copies of the init templates, so a changed template changes existing repositories.",
+      "forbiddenFileWrites": [
+        "scripts/bootstrap-template.mjs",
+        "scripts/init-template.mjs",
+        "scripts/init-sh-template.sh",
+        "scripts/sdlc-shim.mjs",
+        "scripts/build-bundle.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "git-only-no-registry",
+      "description": "Do not use npm or another package registry as a source of sdlc, the GitHub API or GitHub Releases: tags and commits are read through Git only.",
+      "reason": "Request, \"Scope limits\": \"no npm or other package registry\" and \"No GitHub API or GitHub Releases: tags and commits through Git only.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-push-tag-or-other-binding",
+      "description": "The command never pushes, creates a tag, or changes the version other repositories are bound to; it changes no ref, index or working-tree file of the local sdlc checkout.",
+      "reason": "Request, \"Scope limits\": \"It never pushes, creates a tag or changes the version other repositories are bound to.\" and \"The local checkout is only read\".",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "source-repository-setting-read-only",
+      "description": "The command reads `sdlcSourceRepository` from the configuration and never writes it, in any layer.",
+      "reason": "Request, \"Scope limits\": \"`sdlcSourceRepository` is read, never written: setting it also turns on the development-only roles.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-agent-or-guard-change",
+      "description": "Do not change an agent definition or the agent guard, and do not change the line `sdlc skill install` prints without a binding: the request names the line of `sdlc launch` only.",
+      "reason": "The request asks for no agent or guard behavior, and says \"The unbound-repository line of `sdlc launch` names `sdlc install` as its fix.\"",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "later-work-items",
+      "description": "Do not install from release archives, add `sdlc update`, bind to a checkout, or add installer files: these are WI-0365, WI-0367 and WI-0364. Do not make a bundle that is not installed obtainable by the shim: a bound repository whose bundle is missing is still refused by the shim before any command runs.",
+      "reason": "The request describes building a version from Git; WI-0365 (\"WI-0354 installs a version by building it from Git. Once releases carry a verified archive, installing should use it.\") and the other work items build on it.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data or orchestrator state, the user's HOME, `~/.sdlc` or Git configuration, the network, GitHub or a real package installation. They use temporary homes and repositories, a local repository in place of GitHub, and Git with its global and system configuration ignored.",
+      "reason": "Request, \"Tests\": \"Temporary homes and repositories, with a local bare repository in place of GitHub.\" and the repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0354_REQ_001",
+        "name": "command-and-selectors",
+        "description": "`sdlc install` must be a top-level command with the synopsis `sdlc install [<version> | --latest | --latest-tag | --bundle <id>] [--sdlc <path>] [--repository <path>] [--primary-branch <name>] [--skill <dir>] [--no-bind] [--allow-downgrade] [--offline] [--yes | --ci] [--dry-run] [--json]`. It sets up the repository that holds the working directory, or the directory that `--repository <path>` names. At most one selector is accepted: two exit 2 and change nothing, and so does `--yes` together with `--ci`. `<version>` is a release tag such as `0.19.0`, and a leading `v` on the argument is accepted. `--latest-tag` is the release tag with the highest semantic version; pre-release tags are ignored. `--latest` is the tip commit of the primary branch of the sdlc source, released or not. `--bundle <id>` is an installed bundle, with no lookup. Without a selector the command takes the bundle the repository is already bound to, so that a rerun or a fresh clone never changes the version, and in an unbound repository the bundle `<home>/current.json` names; both are installed bundles, taken with no lookup. A release tag is a tag named `X.Y.Z`, as scripts/git_hooks.mjs defines one, and its commit is, on both sources, the commit the tag peels to, not the tag object of an annotated tag. A selector that names nothing usable (a `<version>` that is no semantic version, a `--bundle` id that is not installed, no selector in an unbound repository without `current.json` or in a repository bound to a bundle that is not installed) exits 1 with a message on standard error and changes nothing.",
+        "reason": "Request, \"Required behavior\": the synopsis, and \"Choosing the version\": \"At most one selector is accepted; two exit 2.\" with the five selector bullets. The exit status 1 of the other refusals and the refusal of `--yes` with `--ci`, which the synopsis writes as alternatives, are decisions of this plan.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0354_REQ_001_AC_001",
+            "description": "With a source that holds the release tags `X` and a higher `Y`, a pre-release tag with a higher version than `Y`, and a primary-branch tip that no tag names: `sdlc install X` and `sdlc install vX` each bind the repository to the bundle built from the commit that the tag `X` names; `sdlc install --latest-tag` to the bundle built from the commit of `Y`, not of the pre-release tag; and `sdlc install --latest` to the bundle built from the tip commit of the primary branch. In each case the command exits 0 and `sdlc.source.commit` of the committed `.sdlc/binding.json` is that commit."
+          },
+          {
+            "id": "WI-0354_REQ_001_AC_002",
+            "description": "`sdlc install --bundle <id>` with an installed bundle exits 0 and binds the repository to that bundle, while no Git command of the run names the source URL or the local sdlc checkout and no build runs."
+          },
+          {
+            "id": "WI-0354_REQ_001_AC_003",
+            "description": "Without a selector, in a repository bound to the installed bundle B while `<home>/current.json` names another installed bundle C, the command exits 0, makes no commit and leaves the binding on B; in an unbound repository it binds the repository to C. Neither run contacts a source or builds."
+          },
+          {
+            "id": "WI-0354_REQ_001_AC_004",
+            "description": "Each of these runs exits 2 and changes nothing: `<version>` with `--latest`, `--latest` with `--latest-tag`, `--bundle <id>` with `<version>`, two versions, and `--yes` with `--ci`. Each of these runs exits 1 with a message on standard error and changes nothing: a `<version>` that is no semantic version, a `--bundle` id that is not installed, no selector in an unbound repository without `<home>/current.json`, and no selector with `--repository <path>` naming a repository bound to a bundle that is not installed."
+          }
+        ]
+      },
+      {
+        "id": "WI-0354_REQ_002",
+        "name": "github-then-local-checkout",
+        "description": "For `<version>`, `--latest-tag` and `--latest` the command must look, through Git only, first at GitHub: the sdlc source URL recorded in the source record of the running bundle (`<home>/sources/<id>.json`), with the user's own Git credentials. It uses the local sdlc checkout (`--sdlc <path>` when given, otherwise the configured `sdlcSourceRepository`) when GitHub cannot be reached, does not have the requested tag, or has no release tag at all for `--latest-tag`; a running sdlc without a source record, or whose source record names no URL, has no GitHub to reach. `--sdlc <path>` or `--offline` skips GitHub. On GitHub the primary branch is the branch its HEAD names; in the local checkout it is the primary branch as sdlc resolves it (WI-0338). When neither source has the version, the command fails with exit 1 and one line that names both places tried, and changes nothing.",
+        "reason": "Request, \"Where it looks\": the two numbered sources, \"`--sdlc <path>` or `--offline` skips GitHub.\" and \"When neither source has the version, it fails with one line that names both places tried, and changes nothing.\" Scope limits: \"tags and commits through Git only.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0354_REQ_002_AC_001",
+            "description": "When GitHub and the configured local checkout both hold the requested release tag, the bundle is built from the commit the tag names on GitHub and the output names the GitHub URL as the source."
+          },
+          {
+            "id": "WI-0354_REQ_002_AC_002",
+            "description": "In each of these three states the command exits 0, installs the bundle built from the commit in the local checkout, and names the local checkout as the source with a reason that tells the three states apart: GitHub cannot be reached; GitHub does not have the requested tag; and, for `--latest-tag`, GitHub has no release tag at all."
+          },
+          {
+            "id": "WI-0354_REQ_002_AC_003",
+            "description": "With `--sdlc <path>`, and with `--offline` and a configured `sdlcSourceRepository`, no Git command of the run names the GitHub URL and the bundle is built from the local checkout; `--sdlc <path>` is used in place of a configured `sdlcSourceRepository`. `sdlc install --latest --sdlc <path>` builds the tip commit of the primary branch of that checkout, also when the checkout has another commit checked out, and the output names that branch."
+          },
+          {
+            "id": "WI-0354_REQ_002_AC_004",
+            "description": "Each of these runs exits 1 with one line on standard error that names both places tried (the GitHub URL, or that the source record names none; the checkout path, or that none is configured), and changes nothing: neither GitHub nor the local checkout has the requested tag; the source record names no URL and no checkout is configured; and `--offline` without a local checkout."
+          }
+        ]
+      },
+      {
+        "id": "WI-0354_REQ_003",
+        "name": "report-source-and-divergence",
+        "description": "The command must print which source it used, the tag or branch, the commit and the bundle id, and a fallback names its reason (WI-0354_REQ_002). When GitHub answers `--latest` or `--latest-tag` and the local checkout holds a release tag with a higher version than every release tag on GitHub, it says so in one line and still uses GitHub's answer. When the tag it resolved names different commits on GitHub and in the local checkout, it reports that in one line that names the tag and both commits, never resolving it silently: it uses the commit of the source that answered, which is GitHub by the order of WI-0354_REQ_002.",
+        "reason": "Request, \"Where it looks\": \"The command prints which source it used, the tag or branch, the commit and the bundle id. A fallback names its reason.\", \"When GitHub answers `--latest` or `--latest-tag` and the local checkout holds a newer release tag, it says so in one line and still uses GitHub's answer.\" and \"The same tag naming different commits on GitHub and in the local checkout is reported, never resolved silently.\" That the reported run goes on with GitHub's commit is a decision of this plan.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0354_REQ_003_AC_001",
+            "description": "The standard output of a successful run names the source (the URL or the checkout path), the tag, or the branch for `--latest`, the full commit and the bundle id, and each equals what the run installed: the commit is `sdlc.source.commit` of the binding and the bundle id is its `sdlc.id`."
+          },
+          {
+            "id": "WI-0354_REQ_003_AC_002",
+            "description": "When GitHub answers `--latest-tag`, and when it answers `--latest`, while the configured local checkout holds a release tag with a higher version than every release tag on GitHub, exactly one line of the output names that tag and the local checkout, and the bundle is built from GitHub's commit; without such a tag the output has no such line."
+          },
+          {
+            "id": "WI-0354_REQ_003_AC_003",
+            "description": "When the requested tag names one commit on GitHub and another in the configured local checkout, exactly one line of the output names the tag and both commits, and the bundle is built from GitHub's commit; when both name the same commit the output has no such line."
+          }
+        ]
+      },
+      {
+        "id": "WI-0354_REQ_004",
+        "name": "reuse-trust-cleanup-and-read-only-checkout",
+        "description": "An already installed bundle built from the resolved commit (its source record names that commit) must be reused without a build. A fetch follows the bootstrap script. The trust decision comes before any contact with the URL: a URL listed in `<home>/trusted-sources.json` is trusted, `--yes` trusts it, otherwise the command asks on standard error and reads one answer line, where only `y` or `yes` trusts it, and `--ci` never asks; an untrusted URL fails with exit 1 and a message that names it, and nothing is fetched or changed; a URL trusted by `--yes` or an answer is added to the list once the bundle is installed. With `--ci` the Git commands that contact the URL run with `GIT_TERMINAL_PROMPT=0`, as those of the bootstrap script do. `--offline` uses no network. The temporary directory in which the command fetches and builds is removed on success, on failure and on SIGINT, SIGTERM and SIGHUP. The local checkout is only read: its branch, index, working tree and refs stay as they are, and uncommitted changes are not part of the bundle.",
+        "reason": "Request, \"Where it looks\": \"An already installed bundle built from the resolved commit is reused without a build.\" and \"A fetch follows the trust decision (`trusted-sources.json`, `--yes`, `--ci`), the bounded network behavior and the temporary-directory cleanup of the bootstrap script. The local checkout is only read: its branch, index and working tree stay as they are, and uncommitted changes are not part of the bundle.\" The bootstrap script has no behavior named \"bounded network\"; this plan reads it as what that script does about the network: trust before any fetch, no prompt with `--ci`, no network with `--offline`.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0354_REQ_004_AC_001",
+            "description": "After `sdlc install <version>` has installed a bundle, the same command in a second repository exits 0 and binds it to the same bundle id, no build runs (the package installation of the build is not invoked), and the files of the installed bundle are unchanged."
+          },
+          {
+            "id": "WI-0354_REQ_004_AC_002",
+            "description": "With a GitHub URL that `<home>/trusted-sources.json` does not list: with `--ci` the command exits 1 with a message that names the URL, no Git command of the run names the URL, and nothing changes, also when a local checkout is configured; with neither `--ci` nor `--yes` and with empty standard input or the answer `n` it asks on standard error and otherwise ends as with `--ci`, and with the answer `y` it installs the bundle and lists the URL; with `--yes` it installs the bundle and the URL is afterwards listed in `<home>/trusted-sources.json`, which validates against sdlc-trusted-sources/v1. With the URL listed, a run without `--yes` and `--ci` and with empty standard input installs the bundle and prints no question, and with `--ci` each Git command that names the URL runs with `GIT_TERMINAL_PROMPT=0`."
+          },
+          {
+            "id": "WI-0354_REQ_004_AC_003",
+            "description": "After a successful run that fetched and built, after a run whose build fails, and after a run ended by SIGTERM while it fetches, no directory that the run created remains in the temporary directory of the environment; in the two latter runs no bundle is installed and the repository is unchanged."
+          },
+          {
+            "id": "WI-0354_REQ_004_AC_004",
+            "description": "After a run that builds from a local checkout that has another commit checked out than the resolved one and holds staged, unstaged and untracked changes, the checkout's HEAD, current branch, refs, index and `git status` are as before the run, and the installed bundle holds the committed content of the changed file, not the uncommitted change."
+          }
+        ]
+      },
+      {
+        "id": "WI-0354_REQ_005",
+        "name": "setup-and-bind",
+        "description": "A run must install the bundle, the shim, the registry entry, the Git hooks and the `info/exclude` line, and then bind the repository: one commit, with the refusals of `sdlc bind`, among them a bundle of a lower version than the bound one unless `--allow-downgrade` is given. `--no-bind` leaves out the bind and its commit. `--primary-branch <name>` behaves as WI-0353 defines it for `sdlc bind`. `--skill <dir>` uses the managed skill install of WI-0331: `<dir>/SKILL.md` becomes a link to the SKILL.md of the installed bundle, the directory is remembered in `<home>/skills.json`, and a regular `SKILL.md` there is refused. `--repository <path>` is an option of the command, given after `install`, and names a directory; the selection `sdlc --repository <name>` before a command stays as it is.",
+        "reason": "Request, \"Setting up the repository\": \"Install the bundle, the shim, the registry entry, the Git hooks and the `info/exclude` line, then bind the repository (one commit, with the refusals of `sdlc bind`). `--no-bind` leaves out the bind and its commit.\" and \"`--primary-branch` behaves as WI-0353 defines it for `bind`. `--skill <dir>` uses the managed skill install of WI-0331.\" `--allow-downgrade` and `--repository <path>` are in the synopsis.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0354_REQ_005_AC_001",
+            "description": "After a successful run in an unbound repository: `<home>/<id>` is an installed bundle that verifies against its manifest; `<home>/bin/sdlc.mjs`, `<home>/bin/sdlc` and `<home>/bin/init.mjs` exist; the registry lists the repository's main checkout under the `repositoryId` of the binding; the hooks pre-commit, pre-push, post-merge and post-checkout hold the block that calls the shim; `info/exclude` holds the line `.claude/.scratch/`; and the primary branch has exactly one new commit, which adds `.sdlc/binding.json`, `scripts/init.mjs` and `scripts/init.sh`, with a binding whose `sdlc.id` is the bundle id."
+          },
+          {
+            "id": "WI-0354_REQ_005_AC_002",
+            "description": "With `--no-bind` in an unbound repository the command exits 0, the bundle, the shim, the registry entry, the hooks and the `info/exclude` line are in place as in WI-0354_REQ_005_AC_001, and the repository has no new commit and no `.sdlc/binding.json`."
+          },
+          {
+            "id": "WI-0354_REQ_005_AC_003",
+            "description": "In a repository bound to a bundle of a higher version, `sdlc install <lower version>` exits 1 and changes nothing; with `--allow-downgrade` it exits 0 and the binding commit names the bundle of the lower version."
+          },
+          {
+            "id": "WI-0354_REQ_005_AC_004",
+            "description": "In a repository that has both `main` and `master`, nothing registered, no `origin/HEAD` and the checkout on `main`: `sdlc install --bundle <id>` exits 1 with a line that names `--primary-branch` and changes nothing; with `--primary-branch main` it exits 0, the binding commit is the new tip of `main`, `master` stays at its tip, and `git config --local --get sdlc.primaryBranch` prints `main`."
+          },
+          {
+            "id": "WI-0354_REQ_005_AC_005",
+            "description": "With `--skill <dir>` the run exits 0, `<dir>/SKILL.md` is a symbolic link to `<home>/<id>/SKILL.md` of the installed bundle, and `<home>/skills.json` lists `<dir>` as an absolute path."
+          },
+          {
+            "id": "WI-0354_REQ_005_AC_006",
+            "description": "Run from a directory outside it, `sdlc install --bundle <id> --repository <path>` sets up and binds the repository at `<path>` as in WI-0354_REQ_005_AC_001, and changes no file of the working directory or of the repository that holds it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0354_REQ_006",
+        "name": "refusals-rerun-dry-run-and-failures",
+        "description": "Every refusal must be checked before the first write: a refused run changes nothing in the sdlc home, the registry, the repository (its refs, index, working tree, hooks, `info/exclude` and local Git configuration) or a skill directory; the run's own temporary directory is not such a write and is removed. A rerun with the same result makes no commit and exits 0. `--dry-run` resolves the version, prints each step and writes nothing. A step that fails ends the run with exit 1 and a message on standard error, and the repository is not bound by that run.",
+        "reason": "Request, \"Setting up the repository\": \"Every refusal is checked before the first write. A rerun with the same result makes no commit and exits 0.\" and \"`--dry-run` resolves the version, prints each step and writes nothing.\"; \"Tests\": \"a failure at each step\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0354_REQ_006_AC_001",
+            "description": "Each of these runs exits 1 with a message on standard error and leaves the sdlc home (no bundle, no shim), the registry, the repository (refs, index, working tree, hooks, `info/exclude`, local Git configuration) and the skill directory byte for byte as they were: the checkout is on a branch that is not the primary branch; `.sdlc/binding.json` has an uncommitted change; `scripts/init.mjs` at HEAD is not an sdlc init script; the registry file is not a valid registry; and `--skill <dir>` names a directory whose `SKILL.md` is a regular file."
+          },
+          {
+            "id": "WI-0354_REQ_006_AC_002",
+            "description": "After a successful `sdlc install <version>`, the same command again exits 0, the tip of the primary branch is unchanged, and the installed bundle, the shim and the hooks have the same bytes; `sdlc install` without a selector, run through the shim, then also exits 0 and makes no commit."
+          },
+          {
+            "id": "WI-0354_REQ_006_AC_003",
+            "description": "With `--dry-run`, for a version that is not installed and for `--bundle <id>`, the command exits 0, names the source, the tag or branch and the commit as a run without it does, names each step it would take (the bundle, the shim, the registry entry, the Git hooks, the `info/exclude` line, the bind, and the skill link when `--skill` is given), leaves the sdlc home, the registry, the repository and the skill directory byte for byte as they were, and leaves no directory of its own in the temporary directory."
+          },
+          {
+            "id": "WI-0354_REQ_006_AC_004",
+            "description": "For each step (the bundle, the shim, the registry entry, the Git hooks, the `info/exclude` line, the bind), a run in which that step cannot be carried out exits 1 with a message on standard error and makes no binding commit. A build that fails installs no bundle and changes nothing in the repository; a binding commit that a hook of the repository rejects leaves HEAD, the index and the working tree as they were, and the installed bundle still verifies against its manifest."
+          }
+        ]
+      },
+      {
+        "id": "WI-0354_REQ_007",
+        "name": "next-command-and-json",
+        "description": "A successful run must end by naming the next command, `sdlc launch`. With `--json` the command prints, in place of the text, one document of the new closed schema `https://schemas.handschuh.dev/sdlc/cli-install/v1` (schemas/sdlc-cli-install/v1/sdlc-cli-install.schema.json) that states what the text states: whether it is a dry run, the repository, the source used (GitHub, the local checkout or an installed bundle) with its URL or path, the tag or branch, the commit, the bundle id, the reason of a fallback, the lines of WI-0354_REQ_003, each step with its outcome, the binding commit when there is one, and the next command.",
+        "reason": "Request, \"Setting up the repository\": \"It ends by naming the next command, `sdlc launch`.\"; the synopsis has `[--json]`, and every `--json` command of the CLI prints a document of a closed schema of its own under schemas/ (for example sdlc-cli-uninstall/v1).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0354_REQ_007_AC_001",
+            "description": "The last line on standard output of a successful run without `--json` and without `--dry-run` names `sdlc launch`."
+          },
+          {
+            "id": "WI-0354_REQ_007_AC_002",
+            "description": "With `--json`, for a run and for a dry run, standard output is exactly one JSON document that validates against schemas/sdlc-cli-install/v1/sdlc-cli-install.schema.json, and its source, tag or branch, commit, bundle id, fallback reason, reported newer local release tag, reported tag with its two commits, steps, binding commit, dry-run flag and next command equal those of the run; the same document with an added property at the top level or in a nested object does not validate."
+          }
+        ]
+      },
+      {
+        "id": "WI-0354_REQ_008",
+        "name": "launch-line-help-and-documents",
+        "description": "The unbound-repository line of `sdlc launch` must name `sdlc install` as its fix: `sdlc: no sdlc binding for <path>; fix: sdlc install`, with exit status 3 as before; the line of `sdlc skill install` stays as it is. `sdlc --help` lists `install` under Setup, and `sdlc install --help` documents the command by the help standard. The Quick start of README.md uses `sdlc install` for a repository once `sdlc` is on the PATH, within the form WI-0331_REQ_015 gives that section; README.md also describes the command and quotes the changed line in its Recovery messages; and SKILL.md lists the command in the table of section 2, describes it in section 7, and no longer lists `sdlc install` in section 9.",
+        "reason": "Request, \"Setting up the repository\": \"The unbound-repository line of `sdlc launch` names `sdlc install` as its fix.\" and \"`sdlc --help` lists `install` under Setup, and the README quick start uses it once sdlc is on the PATH.\" SKILL.md is the guide of the commands and lists `sdlc install` in section 9 as not implemented.",
+        "amends": [
+          {
+            "ref": "WI-0331_REQ_003",
+            "kind": "amends",
+            "reason": "Without a binding `sdlc launch` still exits 3 with one line, but the line names `sdlc install` as the fix in place of `sdlc bind`: `sdlc: no sdlc binding for <path>; fix: sdlc install`."
+          },
+          {
+            "ref": "WI-0331_REQ_003_AC_005",
+            "kind": "amends",
+            "reason": "The exact line the bundle CLI and the shim print for `launch` in a directory without a binding ends with `fix: sdlc install`."
+          },
+          {
+            "ref": "WI-0302_REQ_001",
+            "kind": "amends",
+            "reason": "The Setup section of the root help also holds `install`."
+          },
+          {
+            "ref": "WI-0302_REQ_001_AC_001",
+            "kind": "amends",
+            "reason": "The Setup section holds the commands WI-0302 names for it and `install`."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0354_REQ_008_AC_001",
+            "description": "In a directory with no binding at or above it, the bundle CLI run as `launch` exits 3 and prints exactly `sdlc: no sdlc binding for <absolute directory>; fix: sdlc install` and a newline on standard error and nothing on standard output, and starts no launcher; in the same directory `sdlc skill install --dir <dir>` still exits 3 with `sdlc: no sdlc binding for <absolute directory>; fix: sdlc bind`."
+          },
+          {
+            "id": "WI-0354_REQ_008_AC_002",
+            "description": "The root help that `sdlc --help` prints lists `install` in the section Setup, once, with the summary of the command's own help; `sdlc install --help` exits 0 and lists the positional `<version>` and each option of the synopsis: `--latest`, `--latest-tag`, `--bundle`, `--sdlc`, `--repository`, `--primary-branch`, `--skill`, `--no-bind`, `--allow-downgrade`, `--offline`, `--yes`, `--ci`, `--dry-run` and `--json`."
+          },
+          {
+            "id": "WI-0354_REQ_008_AC_003",
+            "description": "Inspection: the Quick start of README.md names `sdlc install` for setting up a repository once `sdlc` is on the PATH and still meets WI-0331_REQ_015 (at most 40 lines, the seven commands of its command block, its two expected-output blocks); README.md describes the selectors, the two sources and the options of the command, and its Recovery messages quote the `sdlc launch` line with `fix: sdlc install` and the `sdlc skill install` line with `fix: sdlc bind`; SKILL.md has the `install` row in the command table of section 2, describes the command in section 7, names the Setup section with `install`, and does not list `sdlc install` in section 9."
+          }
+        ]
+      },
+      {
+        "id": "WI-0354_REQ_009",
+        "name": "no-second-implementation",
+        "description": "The command must reuse the code behind `scripts/install.mjs`, its `--from-bundle` mode, `sdlc bind` and the bootstrap script, and add no second implementation of any step: the bundle is built by `scripts/build-bundle.mjs` of the checkout at the resolved commit and installed by the code of `sdlc bundle install`; its source record is written by the code of `scripts/install.mjs` that writes it today; the shim, `current.json` when absent, the registry entry, the Git hooks and the `info/exclude` line are set up by the installer code of the `--from-bundle` mode; the binding commit is made by the code of `sdlc bind`; and the skill link by the code of `sdlc skill install`. Where the command needs a form such code does not have (a check without a write, a dry run), that code is extended where it is, not copied. The bootstrap script performs its setup steps through `sdlc bundle install` and `install.mjs --from-bundle`, which the command reuses; the script itself is one self-contained file that is copied into repositories and runs when it is loaded, so its trust decision and its handling of `trusted-sources.json` are not imported from it: the command has them once, in one module of the CLI, with the behavior WI-0354_REQ_004 states.",
+        "reason": "Request, \"Setting up the repository\": \"Reuse the code behind `install.mjs`, `--from-bundle`, `sdlc bind` and the bootstrap script; do not add a second implementation of any step.\" The steps are the ones that section names. scripts/bootstrap-template.mjs exports nothing and runs its `main` when loaded, and `sdlc bootstrap` refuses a setup script whose bytes differ from the template, so the template is not changed (scope limit \"No change to how the first install on a machine works\"); this is a decision of this plan.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0354_REQ_009_AC_001",
+            "description": "For one installed bundle and two repositories with the same content, `sdlc install --bundle <id>` in the first and `node <home>/<id>/scripts/install.mjs --from-bundle` followed by `sdlc bind <id>` in the second give the same result: the four hook files and the `info/exclude` file have the same bytes, the binding commits change the same paths, `scripts/init.mjs` and `scripts/init.sh` have the same bytes and mode, and the two `.sdlc/binding.json` are equal apart from `repositoryId`. For a bundle that `sdlc install <version>` built, `<home>/sources/<id>.json` validates against sdlc-bundle-source/v1 and names the bundle id, the resolved commit, the release tag, and the GitHub URL when GitHub was the source."
+          },
+          {
+            "id": "WI-0354_REQ_009_AC_002",
+            "description": "Inspection: the diff of the context branch adds no second definition of the text of a managed hook block, of the writing of the registry file, `current.json`, the shim files or the `info/exclude` line, of the commit of the binding and the init scripts, or of the link and the record of `skills.json`; each of these is still defined in one place, and the new command reaches it by a call, an import or a run of that code. The trust decision and the reading and writing of `trusted-sources.json` are defined once under src/."
+          }
+        ]
+      },
+      {
+        "id": "WI-0354_REQ_010",
+        "name": "scope-limits-and-unchanged-behavior",
+        "description": "The scope limits of the request must hold and everything else must stay as it is: the first install on a machine does not change (`scripts/install.mjs`, the bootstrap script and the init scripts behave as before, and the templates and the shim keep their bytes); the command uses no npm or other package registry as a source of sdlc, no GitHub API and no GitHub Releases; it never pushes, creates a tag or changes the version other repositories are bound to; and it reads `sdlcSourceRepository` and never writes it. A `<home>/current.json` that exists is not replaced.",
+        "reason": "Request, \"Scope limits\": all four bullets, and \"This request covers every later repository, where `sdlc` already runs.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0354_REQ_010_AC_001",
+            "description": "After a run that builds from GitHub and a run that builds from the local checkout: the refs of the repository that stands in for GitHub and of the local checkout are as before (nothing pushed, no tag created); `<home>/config.json`, the per-user repository file and a committed `.sdlc/config.json` have the bytes they had; a `<home>/current.json` that existed has the bytes it had; and a second registered repository bound to another bundle has the HEAD and the `.sdlc/binding.json` it had."
+          },
+          {
+            "id": "WI-0354_REQ_010_AC_002",
+            "description": "Operational: `yarn typecheck`, `yarn build` and `yarn test` pass on the final tip; the diff of the context branch changes only the ownedPaths of the implementation task and the records of this work item, and none of scripts/bootstrap-template.mjs, scripts/init-template.mjs, scripts/init-sh-template.sh, scripts/sdlc-shim.mjs and scripts/build-bundle.mjs; and of the existing tests it changes only the entries for the new command in the pinned lists (tests/command-discovery.test.ts, tests/collection-list-removal.test.ts, tests/cli-help.test.ts, tests/cli-help/WI-0302.test.ts) and the re-pinned literals of the root help and of the `sdlc launch` line (tests/fixtures/cli-help/root.txt, tests/fixtures/cli-help/launch.txt, tests/support/cli-command-fixtures/launch.json, tests/install/WI-0331-launch.test.ts)."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0354/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "A new command `sdlc install` with a new closed schema sdlc-cli-install/v1 for its `--json` document, and a new fix named in the unbound-repository line of `sdlc launch`; `scripts/install.mjs`, the bootstrap script, `sdlc bind` and every other command and schema stay as they are.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
