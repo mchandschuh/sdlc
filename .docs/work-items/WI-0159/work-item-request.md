@@ -1,6 +1,6 @@
 ---
 title: Develop tagging release strategy
-priority: medium
+priority: high
 ---
 
 # Details
