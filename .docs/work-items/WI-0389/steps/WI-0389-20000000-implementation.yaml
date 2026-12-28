@@ -1,0 +1,147 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0389
+taskUid: WI-0389-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Resolve the configuration layers in the state script's reads when no session was launched
+objective: Make `STATE gates`, `config` and `config --key` print the configuration the repository's layers resolve to, or fail with the resolver's problems, when there is neither a claim configuration nor a stored session configuration, leave every recorded configuration as it is, describe the reads, and add the tests of the WI-0389 strategy.
+references:
+  required:
+    - .docs/work-items/WI-0389/work-item.json
+    - .docs/work-items/WI-0389/steps/WI-0389-10000000-test-strategy.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/scripts/sdlc-configuration.mjs
+    - scripts/launch.mjs
+    - SKILL.md
+    - tests/support/configuration-layers.ts
+  informational:
+    - .docs/work-items/WI-0283/work-item.json
+    - .docs/work-items/WI-0318/work-item.json
+    - tests/claude-entry-dispatch/WI-0283.test.ts
+    - tests/claude-entry-dispatch/WI-0318.test.ts
+    - tests/agent-definitions/WI-0284.test.ts
+    - tests/install/WI-0290-acceptance.test.ts
+dependsOn:
+  - WI-0389-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0389/steps/WI-0389-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - SKILL.md
+    - tests/claude-entry-dispatch/WI-0389.test.ts
+  commitSubject: "WI-0389: fix(orchestrator): read configuration layers without a session"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0389
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: The `config` and `gates` commands of the state script resolve the layers when nothing was claimed or stored; the usage comment and one SKILL.md sentence say so; three marked tests are added in the work item's own file.
+    changeTypes:
+      - production-code
+      - documentation
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0389-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0389#work-item.json#requirement/WI-0389_REQ_001
+        purpose: Resolve the layers as launch.mjs does.
+        required: true
+      - id: WI-0389-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0389#work-item.json#requirement/WI-0389_REQ_002
+        purpose: Fail on an invalid layer.
+        required: true
+      - id: WI-0389-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0389#work-item.json#requirement/WI-0389_REQ_003
+        purpose: Write nothing.
+        required: true
+      - id: WI-0389-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0389#work-item.json#requirement/WI-0389_REQ_004
+        purpose: Leave recorded configurations as they are; gates pass.
+        required: true
+    objectives:
+      - id: WI-0389-20000000_OBJ-001
+        statement: Without a claim or stored session configuration the reads print what `launch.mjs --print-config` reports and write nothing.
+        inputRefs:
+          - WI-0389-20000000_INPUT-REQ-001
+          - WI-0389-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0389-10000000#test-case/WI-0389-10000000_TC-SESSIONLESS-LAYERS
+      - id: WI-0389-20000000_OBJ-002
+        statement: An invalid layer fails each of those reads with the problems launch.mjs reports.
+        inputRefs:
+          - WI-0389-20000000_INPUT-REQ-002
+          - WI-0389-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0389-10000000#test-case/WI-0389-10000000_TC-SESSIONLESS-INVALID
+      - id: WI-0389-20000000_OBJ-003
+        statement: Stored and claimed configurations are read and recorded as before, only owned paths change, and the gates pass.
+        inputRefs:
+          - WI-0389-20000000_INPUT-REQ-004
+        testCaseRefs:
+          - WI-0389-10000000#test-case/WI-0389-10000000_TC-RECORDED-UNCHANGED
+          - WI-0389-10000000#test-case/WI-0389-10000000_TC-GATES
+    ownedPaths:
+      - .claude/scripts/sdlc-orchestrator-state.mjs
+      - .claude/scripts/sdlc-orchestrator-lib.mjs
+      - SKILL.md
+      - tests/claude-entry-dispatch/WI-0389.test.ts
+    nonGoals:
+      - Do not change what `recordSession`, `reloadConfig` or `claim` record, or the precedence of a stored or claimed configuration.
+      - Do not change the configuration layers, their order, merge, validation or schema, and do not read .claude/sdlc-orchestrator.json.
+      - Do not change which configuration the other commands of the state script, the dispatch classification, the merge train, the branch refresher or the request filer read.
+    steps:
+      - "In the `config` and `gates` commands of .claude/scripts/sdlc-orchestrator-state.mjs, keep the order claim configuration (with `--work-item`), then stored session configuration (`sdlc-orchestrator/config.json`; a file that is not a JSON object counts as none, as `loadConfig` treats it), and replace the last fallback, the shipped defaults, with `resolveRepositoryConfiguration(root, { locations: true })` of .claude/scripts/sdlc-orchestrator-lib.mjs, the call scripts/launch.mjs makes, without flags. On problems, fail with exit status 1 and every problem string unchanged on stderr. `locations: true` matters: without it the message for a machine-scope key names a placeholder path when `<sdlc home>/repositories` does not exist, and then differs from launch.mjs."
+      - "Do not change what `loadConfig` returns to its other callers: `claim` records it, and the request keeps what a claim records. A helper for the two commands may sit beside `loadConfig` in the library."
+      - Update the usage comment of `config` and `gates` at the top of the state script.
+      - "In SKILL.md, section \"Orchestrator configuration\", add one sentence by the text on where the effective configuration is recorded: without a claim and a stored session configuration, `STATE config` and `STATE gates` resolve the layers as `launch.mjs --print-config` does, fail on an invalid layer and write nothing; other commands are unchanged. Change no other SKILL.md text."
+      - "Create tests/claude-entry-dispatch/WI-0389.test.ts with one executable test for each of TC-SESSIONLESS-LAYERS, TC-SESSIONLESS-INVALID and TC-RECORDED-UNCHANGED, built from the helpers of tests/support/configuration-layers.ts as tests/claude-entry-dispatch/WI-0283.test.ts is. Precede each test with exactly one `// SDLC-TEST-CASE: <id>` line and put the id in its title. A helper only these tests use stays in their own file."
+      - "Other non-complete work items own the same files: WI-0160, WI-0175, WI-0230, WI-0310, WI-0325, WI-0329, WI-0338, WI-0339, WI-0345, WI-0346, WI-0349, WI-0351 and WI-0352 (the state script), WI-0160, WI-0336, WI-0338, WI-0339, WI-0342, WI-0345 and WI-0346 (the library), and many own SKILL.md. If one has landed first and moved the `config` or `gates` command or the configuration fallback, rebase the context branch onto the primary branch (never merge the primary branch into it), keep both behaviors, request the paths where the code then lives with `STATE scope-request`, and request the wording of each criterion and test case that names the old place with `STATE amend-request`; do not stop or flag the work item for it."
+      - Run every gate through `STATE gate-run` after the final edit, run the diff checks of TC-GATES, and record a verification.tests entry for WI-0389-10000000_TC-GATES (operational). tests/agent-definitions/WI-0284.test.ts and tests/install/WI-0290-acceptance.test.ts run these reads in repositories with no session and must pass unchanged.
+  result: null
