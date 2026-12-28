@@ -1,6 +1,6 @@
 ---
 title: Restrict agentic access to directories in alignment with their expected duties
-priority: medium
+priority: high
 authoredBy: michael
 fromRepository: sdlc
 ---
