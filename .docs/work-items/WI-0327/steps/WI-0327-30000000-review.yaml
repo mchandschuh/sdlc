@@ -140,9 +140,10 @@ task:
           WI-0327_REQ_001_AC_001, WI-0327_REQ_001_AC_002, WI-0327_REQ_002_AC_001 and WI-0327_REQ_002_AC_002 hold, and
           WI-0327_REQ_001 and WI-0327_REQ_002 are met for the forms the request lists. The redirection forms of FIND-002
           and the forms `>>`, `<`, `>&`, `>|`, `<>`, a redirection before the program and one inside `bash -c`, `eval` or
-          a substitution are refused. Seam probes of the new heredoc reading against bash, with stand-in programs, and two
-          random runs of 9889 and 9841 executed command lines found no run that round 2 newly lets through, no exception
-          and no decision over 500 ms; the misses found are older than round 2 (FIND-009).
+          a substitution are refused. Seam probes of the new heredoc reading against bash, with stand-in programs, showed
+          no lost refusal. Two random runs (9889 and 9841 allowed lines executed) found no exception and no decision over
+          500 ms; among their misses two contrived lines were refused in round 1 and are allowed now, and the others were
+          allowed in round 1 too (FIND-009).
         evidenceRefs:
           - WI-0327-20000000#result/implementation
           - EVID-002
@@ -335,9 +336,15 @@ task:
         severity: informational
         status: waived
         message: >-
-          Lesser, not pursued. Two misses older than round 2: after a word written as $'...' with an escaped quote a run is
-          not seen (`echo $'it\'s'; yarn test`, also named in the implementation record), and `yarn test${X}>x` with X
-          unset is not matched. Neither is a way an agent would write a test run.
+          Lesser, not pursued. Contrived lines start a run unrefused. Allowed by round 1 too: an empty expansion or
+          substitution written against the program or the last word (`$()yarn test`, `yarn test$()`, `yarn test$F`,
+          `$''yarn test`), a run after a word written as $'...' with an escaped quote (also in the implementation record),
+          a `#` written against a closing brace, which the guard reads as a comment (`}#;yarn test`), and `echo yarn
+          test|sh` (a form like those of FIND-003). Newly allowed in round 2, because a line with a heredoc is no longer
+          also read without the comment rule: `}#;yarn test <<'F'` and a second line built on the invalid expansion
+          `${}`. Judged lesser and not a regression of the requirement: round 1 refused those two lines only because they
+          hold `<<`, the over-reading FIND-001 asked to remove, and allowed the same lines without it
+          (reviewer-r2-lost.txt). None is a way an agent would write a test run.
         criterionRefs:
           - "#criterion/CRIT-001"
         affectedRefs:
@@ -374,8 +381,9 @@ task:
           (.claude/.scratch/WI-0327/reviewer-cases.py and reviewer-cases2.py) and in round 2 their replay, with the
           implementer's round 2 cases, against the guard of 48a49191e and of the tip (reviewer-r2-probe.mjs,
           reviewer-r2-replay-*.txt). The nine further allowed-to-refused flips of one case file are runs after a heredoc
-          whose body holds an apostrophe; bash starts the stand-in for six of them, and the other three chain it behind a
-          git commit that fails in the empty sandbox.
+          whose body holds an apostrophe. bash starts the stand-in for six of them; two more start it once their git commit
+          succeeds (reviewer-r2-commit-chain.py and .txt: it fails for lack of an author identity in the sandbox); the
+          last is a line whose inner shell ends with a syntax error.
         tier: component
         source: agent
       - id: EVID-004
@@ -392,9 +400,12 @@ task:
         claim: >-
           Guard against bash with stand-in programs: 72 heredoc and redirection lines (reviewer-r2-seams.txt; its 13
           mismatch marks are all old=new: two stand-in artefacts, the misses of FIND-009 and text refusals of FIND-004)
-          and two random runs with a binary stand-in (reviewer-r2-fuzz.mjs; reviewer-r2-fuzz-7.txt: 9889 executed, 0
-          missed; reviewer-r2-fuzz-99.txt: 9841 executed, 0 missed; reviewer-r2-fuzz.txt, of an earlier script
-          stand-in, lists artefacts of `bash yarn test`).
+          and two random runs of 40000 lines each with a stand-in that a positive control shows marks only a started
+          `yarn test` (reviewer-r2-fuzz-checked.mjs; reviewer-r2-fuzz-checked-7.txt: 9889 executed, 12 missed, none
+          refused by round 1; reviewer-r2-fuzz-checked-99.txt: 9841 executed, 14 missed, 2 refused by round 1;
+          reviewer-r2-fuzz-minimized.txt: the smallest reproducers). reviewer-r2-fuzz-7.txt and -99.txt report no miss
+          only because their stand-in never ran, and reviewer-r2-fuzz.txt holds artefacts of `bash yarn test`; none of
+          the three is evidence.
         tier: component
         source: agent
       - id: EVID-006
