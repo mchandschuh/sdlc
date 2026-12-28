@@ -1,0 +1,290 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0373",
+  "status": "planned",
+  "title": "Update the agent metrics design: local run journal, optional Vector history and the definition that ran",
+  "type": "documentation",
+  "priority": "high",
+  "authoredBy": "Claude Code session (owner request)",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "moderate"
+  },
+  "objective": "Update the agent metrics design .docs/metrics/agent-metrics-design.md (WI-0239) and publish the run record it needs: records of finished and started agent runs go to a local journal outside every repository, reports are computed from it, and an optional export sends the same records to Vector. The closed schema `sdlc-run-record/v1`, with synthetic examples and fixtures, is the only contract between the journal, the reports and any export, and names the definition that ran and the scores of the work item. The document names each change, records what real transcripts show, and orders the implementation as WI-0374 to WI-0378. No code reads or writes a record yet.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0373-agent-metrics-run-record",
+      "created": false,
+      "rationale": "Isolates the revised design, the schema, its fixtures and tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\n`.docs/metrics/agent-metrics-design.md` (WI-0239) is not implemented, and it left the implementation to WI-0181, which finished without\nfiling it. Since it was written:\n\n- It recommends a separate PostgreSQL database. The owner wants Vector for long-term use, which the design never considers.\n- `definition_hash` is computed from the sdlc checkout's file. An overridden agent would be recorded as stock.\n- It assumes that agents load through a `~/.claude/agents` link. Bundles replaced that (WI-0300).\n- Runs carry `work_item_id` but not the work item's scores, so results cannot be split by complexity.\n\n## Required behavior\n\n- **Storage.** sdlc appends run records to a local journal outside every repository and computes its reports from it. An optional export\n  sends the same records to Vector, which keeps the long-term history. sdlc works completely without Vector and without a network. The\n  store evaluation is updated and gives the reasons.\n- **Contract.** Define and publish the JSON Schema `sdlc-run-record/v1`, owned by sdlc, as the only contract between the journal, the\n  reports and any export. It covers corrections and later versions.\n- **Definition.** A record names the digest of the definition that ran, its base digest, its source (`stock`, `override` or `draft`), the\n  bundle, and the experiment and variant when there is one.\n- **Work item.** A record holds the repository's opaque id, the work-item id, and `complexity`, `risk` and `levelOfEffort` from\n  `work-item-score.json`, or says that the item is unscored.\n- Run identity, outcomes, prices, views and determinism stay as designed unless one of these points changes them. Each change is named.\n- Check real transcripts for what the design assumes (a normal end, tool calls, tokens per model) and record what was found.\n- The implementation phases are rewritten to match the follow-up work items for the journal, recording, reconciliation, the report and\n  the export.\n\n## Scope limits\n\nDesign documents, the schema and its fixtures only. No run is recorded. Never store prompt or transcript text. Committed examples are\nsynthetic.\n\n## Order\n\nThe owner decided on 2026-12-25 that `dependsOn` also sets the landing order of work items that change the same files, to avoid\nconflicts. Keep every entry of this request's `dependsOn` in `work-item.json`, also one that is only about shared files.\n",
+    "sha256": "6c972cf071d28a532ef3fbbe249c74a5178164a352e3fdf8a67498d9b9f3bec4"
+  },
+  "dependsOn": [
+    "WI-0300"
+  ],
+  "scope": [
+    {
+      "name": "agent-metrics-design",
+      "description": "Revise .docs/metrics/agent-metrics-design.md: storage and the store evaluation, the run record, the definition that ran, the work item and its scores, the list of changes, the transcript findings and the implementation phases.",
+      "reason": "Request, \"Required behavior\"; scope limits: \"Design documents\"."
+    },
+    {
+      "name": "run-record-schema",
+      "description": "Add the schema schemas/sdlc-run-record/v1/sdlc-run-record.schema.json with synthetic examples, and synthetic valid records as fixtures under tests/fixtures/sdlc-run-record/.",
+      "reason": "Request, \"Contract\"; scope limits: \"the schema and its fixtures\"."
+    },
+    {
+      "name": "schema-tests",
+      "description": "Add the marked tests of the schema in the new file tests/metrics/WI-0373.test.ts.",
+      "reason": "Every criterion that the schema can enforce is proven by a test that validates records against it."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-recording-journal-report-or-export",
+      "description": "Add no code: no journal, setting, recording, reconciliation, report, export, price data or change of an agent definition, script, hook or command. No run is recorded.",
+      "reason": "Scope limits: \"Design documents, the schema and its fixtures only. No run is recorded.\" The code is WI-0374 to WI-0378.",
+      "forbiddenFileWrites": [
+        "src/",
+        "scripts/",
+        "bin/",
+        "config/",
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        ".sdlc/",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-other-documents",
+      "description": "Do not change SKILL.md, README.md, .docs/usage-statistics.md, the records of another work item, or an existing schema.",
+      "reason": "The request asks for the metrics design and one new schema. .docs/usage-statistics.md is the plan of WI-0181 for command invocations, which this request does not change.",
+      "forbiddenFileWrites": [
+        "SKILL.md",
+        "README.md",
+        ".docs/usage-statistics.md",
+        ".docs/work-items/WI-0181/",
+        ".docs/work-items/WI-0239/",
+        "schemas/work-item-score/",
+        "schemas/sdlc-registry/",
+        "schemas/sdlc-binding/",
+        "schemas/sdlc-bundle/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-vector-side",
+      "description": "Define nothing of the Vector module: not its record types, its storage or its `ingest` command.",
+      "reason": "Request: the schema is \"owned by sdlc\" and is the only contract with an export. The Vector side is planned in the repository vector-module-sdlc-metrics.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0373_REQ_001",
+        "name": "journal-and-optional-vector",
+        "description": "The design in .docs/metrics/agent-metrics-design.md must have sdlc append run records to a local journal outside every repository and compute its reports from that journal, with an optional export that sends the same records to Vector for the long-term history. sdlc works completely without Vector and without a network. The store evaluation is updated and gives the reasons.",
+        "reason": "Request, \"Storage\": \"sdlc appends run records to a local journal outside every repository and computes its reports from it. An optional export sends the same records to Vector, which keeps the long-term history. sdlc works completely without Vector and without a network. The store evaluation is updated and gives the reasons.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0373_REQ_001_AC_001",
+            "description": "The document describes the journal as the store: its place outside every repository, its file permissions, how several sessions and worktrees append to it at once, how a reader treats a record that was only partly written, and the per-repository switch, which is off by default. It states that every report is computed from the journal alone."
+          },
+          {
+            "id": "WI-0373_REQ_001_AC_002",
+            "description": "The document describes the export to Vector as optional and off by default, and as sending the journal's records unchanged, in the form of the contract. It states what leaves the journal, that nothing in sdlc waits for Vector or a network or behaves differently without them, and that nothing is read back from Vector."
+          },
+          {
+            "id": "WI-0373_REQ_001_AC_003",
+            "description": "The persistence store evaluation compares the local journal and Vector with the stores it already compares, on the same factors, recommends the local journal with Vector as the optional long-term history, and gives the reasons, including why a separate PostgreSQL database is no longer recommended. No part of the proposed design still needs a database server, a database credential, a store migration or a database role."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0239_REQ_001_AC_003",
+            "kind": "amends",
+            "reason": "The evaluation also covers Vector, and it recommends the local journal instead of a separate PostgreSQL database."
+          },
+          {
+            "ref": "WI-0239_REQ_001_AC_004",
+            "kind": "amends",
+            "reason": "The store is a journal of files: the store connection, the credentials, the store migrations and the installer step that sets them up no longer apply."
+          },
+          {
+            "ref": "WI-0239_REQ_001_AC_005",
+            "kind": "amends",
+            "reason": "Without a database there are no read-only SQL queries: the steward reads the metrics through the report command."
+          }
+        ]
+      },
+      {
+        "id": "WI-0373_REQ_002",
+        "name": "run-record-contract",
+        "description": "The work item must define and publish the JSON Schema `sdlc-run-record/v1` (schemas/sdlc-run-record/v1/sdlc-run-record.schema.json, `$id` `https://schemas.handschuh.dev/sdlc/run-record/v1`), owned by sdlc, as the only contract between the journal, the reports and any export. It covers corrections and later versions.",
+        "reason": "Request, \"Contract\": \"Define and publish the JSON Schema `sdlc-run-record/v1`, owned by sdlc, as the only contract between the journal, the reports and any export. It covers corrections and later versions.\" Scope limits: \"Never store prompt or transcript text.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0373_REQ_002_AC_001",
+            "description": "The schema file exists at that path with that `$id` and holds examples. It is closed: a member it does not name is rejected at the root and in every object. Every string in a record, and every name a record uses as a key, has a constrained form, so that free text, such as prompt or transcript text, and an absolute file path are rejected."
+          },
+          {
+            "id": "WI-0373_REQ_002_AC_002",
+            "description": "A record of a finished run is complete in itself: it requires the run ID and attempt number, agent, stage, round, start, end, outcome, the time the record was written, the tokens per model with the four token kinds of the design, and the tool-call counts per tool, and it says when reconciliation closed the run or when it was taken from the transcript. The tokens and the tool-call counts can be recorded as unknown, which differs from zero and from a missing member; a missing one is rejected."
+          },
+          {
+            "id": "WI-0373_REQ_002_AC_003",
+            "description": "A run that has started and not ended is recorded by a separate record of the same schema that has no end, outcome, tokens or tool-call counts, so that open runs can be counted and reconciled. It requires the run ID and attempt number, agent, stage, round, start and the time the record was written. The start record and the finished record of one run are two records and not two versions of one."
+          },
+          {
+            "id": "WI-0373_REQ_002_AC_004",
+            "description": "A correction is a complete record of the same run that is marked as a correction, has a higher revision than the record it replaces, and gives its reason from a closed list. The schema rejects a correction without a revision or a reason, and a first record that is marked as a correction. The document names the members that identify a record, and says that the same record twice counts once, that the same identity with other content is reported, that the time a record was written does not take part in this comparison, that the highest revision counts, and that no record is ever rewritten."
+          },
+          {
+            "id": "WI-0373_REQ_002_AC_005",
+            "description": "A record names its schema version, and the schema rejects a record that names another version or none. The document says that a published version does not change, that a change is a new version, that one journal can hold records of several versions, and that a reader reports and counts the records of a version it does not know instead of dropping them."
+          },
+          {
+            "id": "WI-0373_REQ_002_AC_006",
+            "description": "The document names the schema by its path and `$id` and calls it the only contract between the journal, the reports and any export. Every member, allowed value and example of a record in the document agrees with the schema."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0239_REQ_001_AC_002",
+            "kind": "amends",
+            "reason": "The data model of a run is the run record of one schema instead of rows of several tables; gate runs and dispatch events are not part of it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0373_REQ_003",
+        "name": "definition-that-ran",
+        "description": "A record must name the digest of the agent definition that ran, its base digest, its source (`stock`, `override` or `draft`), the bundle, and the experiment and variant when there is one.",
+        "reason": "Request, \"Definition\": \"A record names the digest of the definition that ran, its base digest, its source (`stock`, `override` or `draft`), the bundle, and the experiment and variant when there is one.\" Observed need: \"`definition_hash` is computed from the sdlc checkout's file. An overridden agent would be recorded as stock.\" and \"It assumes that agents load through a `~/.claude/agents` link. Bundles replaced that (WI-0300).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0373_REQ_003_AC_001",
+            "description": "Every record holds the definition and the bundle. The definition is either unknown as a whole, and says so, or gives the digest, the base digest and the source together, with a source that is `stock`, `override` or `draft` and nothing else. The bundle is its ID, the statement that the run had none, as from a source checkout, or unknown: three distinct values. The schema rejects a record that leaves out the definition or the bundle, or gives only a part of the definition. An experiment and its variant are given together or not at all."
+          },
+          {
+            "id": "WI-0373_REQ_003_AC_002",
+            "description": "The document says for each source which bytes the digest and the base digest are computed from, such that one definition text has the same digest on every machine and in every bundle that holds it, and that the base digest of a stock definition is its own digest. It takes the definition from what the session really loaded, and not from the file of an sdlc checkout when the session loaded another one, and no part of the proposed design relies on a `~/.claude/agents` link."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0239_REQ_001_AC_002",
+            "kind": "amends",
+            "reason": "The agent-definition hash, taken from the file of the sdlc checkout, is replaced by the digest, base digest, source, bundle, experiment and variant of the definition that ran."
+          }
+        ]
+      },
+      {
+        "id": "WI-0373_REQ_004",
+        "name": "work-item-and-scores",
+        "description": "A record must hold the repository's opaque ID, the work-item ID, and `complexity`, `risk` and `levelOfEffort` from `work-item-score.json`, or say that the work item is unscored.",
+        "reason": "Request, \"Work item\": \"A record holds the repository's opaque id, the work-item id, and `complexity`, `risk` and `levelOfEffort` from `work-item-score.json`, or says that the item is unscored.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0373_REQ_004_AC_001",
+            "description": "The schema requires the repository's opaque ID in the form of the sdlc registry (32 lowercase hexadecimal characters) and rejects a repository URL or name. A record of a work item requires its ID and either all three scores, each `routine`, `moderate` or `high`, or the statement that the item is unscored; it rejects neither, both, and only some of the scores. A run that has no work item, as of the steward, says so explicitly."
+          },
+          {
+            "id": "WI-0373_REQ_004_AC_002",
+            "description": "The document says that the repository ID is the identity that sdlc's registry uses and no longer the normalized origin URL, from which commit and at what time the scores are read, and when a work item counts as unscored. It says that figures can be split by each of the three scores and that unscored work items are a group of their own."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0239_REQ_001_AC_004",
+            "kind": "amends",
+            "reason": "A record is keyed by the opaque repository ID instead of the ID that `repositoryIdentifier` gives, which contains the repository name."
+          }
+        ]
+      },
+      {
+        "id": "WI-0373_REQ_005",
+        "name": "named-changes",
+        "description": "Run identity, outcomes, prices, views and determinism must stay as designed unless one of the points of this request changes them, and each change is named.",
+        "reason": "Request: \"Run identity, outcomes, prices, views and determinism stay as designed unless one of these points changes them. Each change is named.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0373_REQ_005_AC_001",
+            "description": "The document has a list of its changes since WI-0239 that names, for run identity, outcomes, prices, views and determinism, each change and the point of the request that causes it, or says that nothing changed. Every change that `git diff master...HEAD` shows in what the document says about these five is in the list, and none lacks such a cause. The list names the views that the run records alone cannot fill."
+          },
+          {
+            "id": "WI-0373_REQ_005_AC_002",
+            "description": "Every statement the document makes about how the sdlc tooling works today agrees with the source on the context branch, and every part of the design is described as proposed."
+          }
+        ]
+      },
+      {
+        "id": "WI-0373_REQ_006",
+        "name": "transcript-check",
+        "description": "What the design assumes about transcripts (a normal end, tool calls, tokens per model) must be checked against real transcripts, and the document records what was found.",
+        "reason": "Request: \"Check real transcripts for what the design assumes (a normal end, tool calls, tokens per model) and record what was found.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0373_REQ_006_AC_001",
+            "description": "For each of the three assumptions the document says what was checked, on how many transcripts and of which agents, what was found, and what follows for the design: how a normal end is told from a failed one, which transcript entries count as tool calls, and where the tokens of every model a run used are found. The outcome table, the tool-call counts and the tokens per model agree with the findings. The document contains no prompt or transcript text, no run, session or message ID and no token or cost figure from a real run."
+          }
+        ]
+      },
+      {
+        "id": "WI-0373_REQ_007",
+        "name": "implementation-phases",
+        "description": "The implementation phases must be rewritten to match the follow-up work items for the journal, recording, reconciliation, the report and the export.",
+        "reason": "Request: \"The implementation phases are rewritten to match the follow-up work items for the journal, recording, reconciliation, the report and the export.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0373_REQ_007_AC_001",
+            "description": "The document has one phase for each of WI-0374 (journal), WI-0375 (recording), WI-0376 (reconciliation), WI-0377 (report) and WI-0378 (export), in the order of their dependencies. Each phase agrees with the request of its work item, and the document holds what that request takes from the design. Proposed work that none of the five covers is listed apart from the phases, with its work item where one exists, such as WI-0379, and otherwise as having none. The document no longer leaves the implementation to WI-0181."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0239_REQ_002_AC_003",
+            "kind": "supersedes",
+            "reason": "The phases name the follow-up work items that exist now, instead of prose for WI-0181 to turn into work items."
+          }
+        ]
+      },
+      {
+        "id": "WI-0373_REQ_008",
+        "name": "design-schema-and-fixtures-only",
+        "description": "The work item must change design documents, the schema and its fixtures only, with the tests of the schema. No run is recorded, and committed examples are synthetic.",
+        "reason": "Request, \"Scope limits\": \"Design documents, the schema and its fixtures only. No run is recorded. Never store prompt or transcript text. Committed examples are synthetic.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0373_REQ_008_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists only .docs/metrics/agent-metrics-design.md, schemas/sdlc-run-record/v1/sdlc-run-record.schema.json, files under tests/fixtures/sdlc-run-record/, tests/metrics/WI-0373.test.ts and paths under .docs/work-items/WI-0373/. Every identifier, digest, time and figure in the examples and fixtures is made up. `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 and `node ./bin/cli.js work-item validate --work-item WI-0373 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0373/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Publishes a new versioned schema; no command, hook or existing schema changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
