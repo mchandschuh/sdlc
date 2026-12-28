@@ -245,6 +245,8 @@ command: it waits while the configured number of gate runs execute across the re
 runs the command in the current directory and passes its output and exit code through unchanged. It never
 retries. Repeated full-suite runs made for a comparison (for example to tell a timing failure from a real
 one) go through `STATE gate-run` too.
+Runs of named test files (any run of the test runner, also of one file or a few) go through `STATE gate-run`
+too, and the guard refuses a test runner or a gate command started directly.
 A branch the branch refresher already rebased and tested: unless your prompt has a `User decision:` line, run
 `STATE refreshed --work-item <ID>` first. It prints the work item's `refresh` record and exits 0 exactly when the
 record is a passing refresh of the current tip of the context branch with the gate commands in force. When it exits
@@ -359,6 +361,8 @@ branch after your listing above.
 
 If this repository is the sdlc repository itself, rebuild the main checkout, because
 the shared Git hooks run its built CLI; rebuild it also when you skip the suite run below.
+Run that build through `STATE gate-run --work-item <ID> --agent sdlc-integrator --command "yarn build"` in the
+main checkout.
 That same diff decides the full test suite run on the primary branch. When it lists no path, or lists only
 paths of commits that the `Landed records:` paragraph names, the merged code is the code the gates ran on,
 so skip the suite run, and record in your report that you skipped it and why: the merge tree equals the

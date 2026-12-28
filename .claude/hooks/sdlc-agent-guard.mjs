@@ -45,6 +45,14 @@
 // state. Every role, the roles that otherwise change nothing included, may ask, resolve and withdraw a question; only the
 // dispatcher runs `answer`, and only to record an answer the user gave. `question list` and `question show` change nothing.
 //
+// Test runs (WI-0327): the implementer, reviewer and integrator start a test runner (`testRunners` of the orchestrator
+// configuration) or a configured gate command (`gates`) only through `gate-run` of the state script, so that the
+// `gateConcurrency` limit covers every test run. Every simple command is judged by the program it starts, after
+// assignments, redirections (also one written against a word), shell keywords and prefixes such as `timeout`, also in
+// `sh -c` and `eval` strings, in command substitutions and in heredoc bodies that are not data; an argument word, such as
+// the `--command` value of `gate-run` or a commit message, starts nothing, and neither does a substitution the shell
+// leaves as single-quoted text. A runner started from inside a script file is not detected.
+//
 // The body of a heredoc that is data is not analysed: one that `cat` reads, that `python3` or `node` reads as its
 // program (`python3 - <<'EOF'`), or that `git commit` reads as its message with no editor (`git commit -F - <<'EOF'`,
 // or `cat` inside `git commit -m "$(...)"`), each named as the first word of its command and piped only into such
@@ -71,7 +79,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
-import { resolveConfiguration, sdlcHome as configuredSdlcHome } from '../scripts/sdlc-configuration.mjs';
+import { loadDefaults, mergeConfigurations, resolveConfiguration, sdlcHome as configuredSdlcHome } from '../scripts/sdlc-configuration.mjs';
 
 export const SCRATCH = join('.claude', '.scratch');
 export const ROLES = ['read-only', 'dispatcher', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'rebaser', 'steward', 'stability-improver', 'request-acceptor'];
@@ -363,9 +371,11 @@ function sameWords(first, second) {
 /**
  * `simpleCommands` without the merge of two splits; `keep` false splits at every `{` and `}`, `firstOnly` ends the
  * scan at the first command end, `comments` reads a `#` that starts a word outside quotes as a comment to the
- * end of its line and an unquoted `${...}` expansion that holds no command as a part of its word.
+ * end of its line and an unquoted `${...}` expansion that holds no command as a part of its word. `redirects`, for the
+ * test-run rule (WI-0327), ends a word at an unquoted redirection operator written against it, unless the word is a
+ * file descriptor, and keeps the `&` of `>&` and `<&` and the `|` of `>|` in the operator's word.
  */
-function scan(command, keep, firstOnly, comments) {
+function scan(command, keep, firstOnly, comments, redirects = false) {
   const result = [];
   let words = [];
   let word = '';
@@ -419,7 +429,7 @@ function scan(command, keep, firstOnly, comments) {
       started = true;
     } else if (character === '`' || (character === '$' && command[index + 1] === '(')) {
       const end = substitutionEnd(command, character === '`' ? index : index + 1);
-      substituted.push(...scan(command.slice(character === '`' ? index + 1 : index + 2, end), true, false, comments));
+      substituted.push(...scan(command.slice(character === '`' ? index + 1 : index + 2, end), true, false, comments, redirects));
       word += command.slice(index, end + 1);
       started = true;
       index = end;
@@ -435,11 +445,14 @@ function scan(command, keep, firstOnly, comments) {
       word += command.slice(index, end + 1);
       started = true;
       index = end;
+    } else if (redirects && quotedFrom === Infinity && ((character === '&' && /^\d*[<>]$/u.test(word)) || (character === '|' && /^\d*>$/u.test(word)))) {
+      word += character;
     } else if (character === '\n' || ';|&(){}'.includes(character)) {
       endCommand();
     } else if (/\s/u.test(character)) {
       endWord();
     } else {
+      if (redirects && (character === '<' || character === '>') && started && !/^\d*[<>]*$/u.test(word)) endWord();
       word += character;
       started = true;
     }
@@ -634,7 +647,8 @@ function changesShell(tokens) {
  * are readers (`cat`, an interpreter as interpreterReadsProgram allows, git as gitReadsData allows) named
  * by the first word of their command, it is not inside a group, loop, or condition, and it is not inside a
  * command substitution whose text the shell runs; its reader's standard-output redirections must resolve to
- * files, which are returned in `writes` for the write rules. When an unquoted data heredoc's body holds `$(`
+ * files, which are returned in `writes` for the write rules. `data`, returned when bodies are taken out, holds where
+ * each of them begins in the command line. When an unquoted data heredoc's body holds `$(`
  * or a backtick, a command substitution the shell runs, the command line is returned exactly as it is, with
  * the `writes` of its data heredocs. The command line is left exactly as it is, with no `writes`, when it uses
  * REDEFINERS, names a REDEFINING_VARIABLE, has a command for which changesShell holds, or holds anything
@@ -984,6 +998,7 @@ function scanHeredocs(command, cwd) {
 
   const decided = new Map();
   const writes = [];
+  const data = new Set();
   let result = '';
   let copied = 0;
   let substitutes = false;
@@ -998,10 +1013,11 @@ function scanHeredocs(command, cwd) {
     // The shell runs the command substitutions of an unquoted body. Cutting them out of the body would take
     // bash's quoting rules, so the body, and the whole command line with it, is analysed as it is.
     if (!heredoc.quoted && /\$\(|`/u.test(command.slice(heredoc.start, heredoc.bodyEnd))) substitutes = true;
+    data.add(heredoc.start);
     result += command.slice(copied, heredoc.start);
     copied = heredoc.end;
   }
-  return { command: substitutes ? command : result + command.slice(copied), writes };
+  return substitutes ? { command, writes } : { command: result + command.slice(copied), writes, data };
 }
 
 function resolveDirectory(target, current) {
@@ -1624,8 +1640,283 @@ function isReadOnlyViolation(call) {
   return false;
 }
 
+/** The roles whose own test runs go through `gate-run` (WI-0327). */
+const GATE_RUN_ROLES = new Set(['implementer', 'reviewer', 'integrator']);
+
+/** The programs that start the command named after their own options, each with the options that take the next word. */
+const COMMAND_PREFIXES = new Map([
+  ['env', ['-u', '--unset', '-C', '--chdir']],
+  ['time', ['-o', '--output', '-f', '--format']],
+  ['timeout', ['-s', '--signal', '-k', '--kill-after']],
+  ['nice', ['-n', '--adjustment']],
+  ['nohup', []],
+  ['command', []],
+  ['exec', ['-a']],
+]);
+
+/** The options of `yarn` and `npx` that take the next word, so that it is not read as what they run. */
+const LAUNCHER_VALUE_OPTIONS = new Map([
+  ['yarn', ['--cwd', '--cache-folder', '--modules-folder', '--mutex', '--network-timeout', '--registry', '--use-yarnrc']],
+  ['npx', ['-c', '--call', '-p', '--package', '-w', '--workspace', '--prefix', '--cache', '--registry']],
+]);
+
+/**
+ * The words of a simple command from the program it starts: its redirections, leading assignments, shell keywords and
+ * COMMAND_PREFIXES with their options left out. Empty when it starts no program (`command -v` only looks a name up).
+ */
+function programWords(command) {
+  const words = [];
+  for (let index = 0; index < command.length; index += 1) {
+    const skipped = redirectionTargets(command, index, command.quotedRedirections);
+    if (skipped !== undefined) {
+      index += skipped;
+      continue;
+    }
+    // A backslash at the end of a line leaves its newline in the word it touches, or as a word of its own.
+    const word = command[index].replace(/^\n+|\n+$/gu, '');
+    if (word !== '') words.push(word);
+  }
+  let index = 0;
+  while (index < words.length) {
+    if (ASSIGNMENT.test(words[index]) || LEADING_RESERVED_WORDS.has(words[index])) {
+      index += 1;
+      continue;
+    }
+    const prefix = basename(words[index]);
+    const valued = COMMAND_PREFIXES.get(prefix);
+    if (valued === undefined) break;
+    for (index += 1; index < words.length && words[index].startsWith('-'); index += 1) {
+      if (prefix === 'command' && /^-p?[vV]/u.test(words[index])) return [];
+      if (valued.includes(words[index])) index += 1;
+    }
+    // `timeout` takes its duration before the command.
+    if (prefix === 'timeout') index += 1;
+  }
+  return words.slice(index);
+}
+
+/** What `yarn` or `npx` (`launcher`) runs: its arguments from the first word after its options and `run` or `exec`. */
+function launched(launcher, args) {
+  let index = 0;
+  let verb = false;
+  for (; index < args.length; index += 1) {
+    if (LAUNCHER_VALUE_OPTIONS.get(launcher).includes(args[index])) index += 1;
+    else if (!verb && (args[index] === 'run' || args[index] === 'exec')) verb = true;
+    else if (!args[index].startsWith('-')) break;
+  }
+  return args.slice(index);
+}
+
+/** The words of a started program as `yarn` and `npx` mean them, without their options and `run` or `exec`. */
+function withoutLauncherOptions(words) {
+  const launcher = basename(words[0]);
+  return LAUNCHER_VALUE_OPTIONS.has(launcher) ? [words[0], ...launched(launcher, words.slice(1))] : words;
+}
+
+/** Whether `words` begin with the words of `gate`; a program the gate names bare also matches when started by a path. */
+function beginsWith(words, gate) {
+  return words.length >= gate.length
+    && gate.every((word, index) => words[index] === word || (index === 0 && !word.includes('/') && basename(words[0]) === word));
+}
+
+/**
+ * The test of one started program against the `gates` and `testRunners` in force for the repository of `cwd`: the
+ * configuration `config` of the state script prints (the recorded effective configuration over the shipped defaults).
+ * Undefined outside a repository and when neither key names anything.
+ */
+function testRunMatcher(cwd) {
+  const common = commonDirectory(cwd);
+  if (common === undefined) return undefined;
+  let recorded;
+  try {
+    recorded = JSON.parse(readFileSync(join(common, 'sdlc-orchestrator', 'config.json'), 'utf8'));
+  } catch {
+    recorded = undefined;
+  }
+  const config = mergeConfigurations(loadDefaults(SDLC_ROOT), recorded);
+  const strings = (value) => (Array.isArray(value) ? value.filter((entry) => typeof entry === 'string') : []);
+  const runners = new Set(strings(config.testRunners));
+  // A gate that splits into more than one simple command contributes no prefix.
+  const gates = strings(config.gates).map((gate) => scan(gate, true, false, true, true)).filter((commands) => commands.length === 1)
+    .map(([command]) => programWords(command)).filter((words) => words.length > 0);
+  if (runners.size === 0 && gates.length === 0) return undefined;
+  return (words) => {
+    const [program, ...args] = words;
+    const launcher = basename(program);
+    if (runners.has(launcher)) return true;
+    // A package run by name may carry a version, as in `npx vitest@2`.
+    if (LAUNCHER_VALUE_OPTIONS.has(launcher) && runners.has(basename(launched(launcher, args)[0] ?? '').replace(/(?<=.)@.*$/u, ''))) return true;
+    return gates.some((gate) => beginsWith(words, gate) || beginsWith(withoutLauncherOptions(words), withoutLauncherOptions(gate)));
+  };
+}
+
+/**
+ * The inner command lines of the outermost command substitutions of a command line, in double quotes or not: the split
+ * into simple commands keeps one in double quotes inside a word. With `every`, for text whose quotes the shell does not
+ * read (the body of an unquoted heredoc), every unescaped substitution.
+ */
+function substitutedCommands(command, every = false) {
+  const found = [];
+  let quoted = false;
+  for (let index = 0; index < command.length; index += 1) {
+    const character = command[index];
+    if (character === '\\') {
+      index += 1;
+    } else if (character === '`' || (character === '$' && command[index + 1] === '(')) {
+      const start = character === '`' ? index : index + 1;
+      const end = substitutionEnd(command, start);
+      found.push(command.slice(start + 1, end));
+      index = end;
+    } else if (every) {
+      continue;
+    } else if (character === '"') {
+      quoted = !quoted;
+    } else if (!quoted && character === '\'') {
+      const end = command.indexOf('\'', index + 1);
+      if (end >= 0) index = end;
+    } else if (!quoted && character === '#' && (index === 0 || /[\s;&|()<>]/u.test(command[index - 1]))) {
+      const end = command.indexOf('\n', index);
+      index = end < 0 ? command.length : end;
+    }
+  }
+  return found;
+}
+
+/**
+ * A command line parted at its heredocs: `text`, the line without their bodies (each terminator line stays), and
+ * `bodies`, each with where it begins (`start`), its `text` and whether its delimiter is `quoted`. Quotes, comments,
+ * `${...}` expansions, substitutions and arithmetic are followed as the shell reads them, so a `<<` that is quoted,
+ * commented out or a shift opens no heredoc. Undefined when a heredoc cannot be followed: its delimiter is not a plain
+ * name, its terminator line is missing, a body line starts with the delimiter without being it, or a line of an
+ * unquoted body ends in a backslash.
+ */
+function heredocParts(command) {
+  const bodies = [];
+  const pending = [];
+  let text = '';
+  let copied = 0;
+  // 'command' is the command line, a `$(` or a subshell, 'double' a double-quoted string, 'backquote' a backquoted command.
+  const contexts = ['command'];
+  for (let index = 0; index < command.length; index += 1) {
+    const character = command[index];
+    const context = contexts.at(-1);
+    if (character === '\\') {
+      index += 1;
+      continue;
+    }
+    // `$((...))` and `((...))` on one line are arithmetic, where `<<` is a shift.
+    const arithmetic = command.startsWith('$((', index) ? index + 1 : context !== 'double' && command.startsWith('((', index) ? index : -1;
+    if (arithmetic !== -1) {
+      const end = substitutionEnd(command, arithmetic);
+      if (command[end - 1] === ')' && !command.slice(index, end).includes('\n')) {
+        index = end;
+        continue;
+      }
+    }
+    if (character === '`') {
+      if (context === 'backquote') contexts.pop();
+      else contexts.push('backquote');
+    } else if (character === '$' && command[index + 1] === '(') {
+      contexts.push('command');
+      index += 1;
+    } else if (context === 'double') {
+      if (character === '"') contexts.pop();
+    } else if (character === '"') {
+      contexts.push('double');
+    } else if (character === '\'' || (character === '$' && command[index + 1] === '\'')) {
+      // Inside `$'...'` a backslash escapes the next character.
+      const ansiC = character === '$';
+      let end = index + (ansiC ? 2 : 1);
+      while (end < command.length && command[end] !== '\'') end += ansiC && command[end] === '\\' ? 2 : 1;
+      index = end;
+    } else if (character === '$' && plainExpansionEnd(command, index) !== -1) {
+      index = plainExpansionEnd(command, index);
+    } else if (character === '#' && (index === 0 || /[\s;&|()<>]/u.test(command[index - 1]))) {
+      const lineEnd = command.indexOf('\n', index);
+      index = (lineEnd < 0 ? command.length : lineEnd) - 1;
+    } else if (character === '(') {
+      contexts.push('command');
+    } else if (character === ')') {
+      if (contexts.length > 1 && context === 'command') contexts.pop();
+    } else if (command.startsWith('<<<', index)) {
+      index += 2;
+    } else if (command.startsWith('<<', index)) {
+      const [operator, dash, word] = /^<<(-?)[ \t]*([^\s;|&<>()`]*)/u.exec(command.slice(index));
+      if (!HEREDOC_DELIMITER.test(word)) return undefined;
+      const delimiter = word.replace(/^['"\\]|['"]$/gu, '');
+      pending.push({ delimiter, quoted: delimiter !== word, stripTabs: dash === '-' });
+      index += operator.length - 1;
+    } else if (character === '\n' && pending.length > 0) {
+      let position = index + 1;
+      for (const { delimiter, quoted, stripTabs } of pending.splice(0)) {
+        const start = position;
+        for (;;) {
+          if (position >= command.length) return undefined;
+          const lineEnd = command.indexOf('\n', position);
+          const next = lineEnd < 0 ? command.length : lineEnd;
+          const line = command.slice(position, next);
+          if ((stripTabs ? line.replace(/^\t+/u, '') : line) === delimiter) {
+            bodies.push({ start, text: command.slice(start, position), quoted });
+            text += command.slice(copied, start);
+            copied = position;
+            position = next + 1;
+            break;
+          }
+          // Where bash may end the body on another line (as in `EOF)` inside a substitution), as `scanHeredocs` reads it.
+          if ((!quoted && line.endsWith('\\')) || line.trim().startsWith(delimiter)) return undefined;
+          position = next + 1;
+        }
+      }
+      index = position - 1;
+    }
+  }
+  return { text: text + command.slice(copied), bodies };
+}
+
+/**
+ * Whether a command line starts a program that `matches`: in one of its simple commands, in the string a shell, `eval`
+ * or `npx -c` runs, in a command substitution, or in a heredoc body that is not data (`data` holds where the data
+ * bodies begin). The command line outside its heredoc bodies is read by its own quotes and comments. Each body that is
+ * not data is read as a command line of its own, as a shell would run it, and the substitutions of an unquoted one run
+ * whatever its quotes. A line whose heredocs `heredocParts` cannot follow is read whole, with and without the comment
+ * rule, with every substitution.
+ */
+function startsTestRun(command, matches, depth = 0, data = new Set()) {
+  const parts = heredocParts(command);
+  const text = parts?.text ?? command;
+  const commands = (parts === undefined ? [true, false] : [true]).flatMap((comments) => scan(text, true, false, comments, true));
+  for (const words of commands.map(programWords)) {
+    if (words.length === 0) continue;
+    if (matches(words)) return true;
+    if (depth >= 3) continue;
+    const [program, ...args] = words;
+    const name = basename(program);
+    let script;
+    if (SHELLS.has(name) || name === 'npx') {
+      const flag = args.findIndex((word) => (name === 'npx' ? word === '-c' || word === '--call' : /^-[a-z]*c$/u.test(word)));
+      script = flag < 0 ? undefined : args[flag + 1];
+    } else if (name === 'eval') {
+      script = args.join(' ');
+    }
+    if (script !== undefined && startsTestRun(script, matches, depth + 1)) return true;
+  }
+  if (depth >= 3) return false;
+  const runs = (inner) => startsTestRun(inner, matches, depth + 1);
+  if (substitutedCommands(text, parts === undefined).some(runs)) return true;
+  return (parts?.bodies ?? []).some((body) => !data.has(body.start)
+    && (runs(body.text) || (!body.quoted && substitutedCommands(body.text, true).some(runs))));
+}
+
+/** Why a command line of one of the GATE_RUN_ROLES starts a test run outside `gate-run`, or undefined (WI-0327). */
+function checkTestRuns(role, command, cwd, data) {
+  if (!GATE_RUN_ROLES.has(role)) return undefined;
+  const matches = testRunMatcher(cwd);
+  if (matches === undefined || !startsTestRun(command, matches, 0, data)) return undefined;
+  return `a test runner or gate command is never started directly: every test run goes through STATE gate-run, which keeps the test runs at once within gateConcurrency. Run it as STATE gate-run --work-item <ID> --agent <role> --command "<command>", with your agent name sdlc-${role} as <role>`;
+}
+
 function checkBash(role, command, cwd) {
-  const { command: analysed, writes } = withoutDataHeredocs(command, cwd);
+  const { command: analysed, writes, data } = withoutDataHeredocs(command, cwd);
   const calls = toolCalls(analysed, cwd);
   const universal = checkUniversal(calls) ?? checkPrimaryReplacement(calls, cwd);
   if (universal) return universal;
@@ -1736,7 +2027,8 @@ function checkBash(role, command, cwd) {
     const reason = checkWrite(role, 'Write', write.path, write.directory);
     if (reason) return reason;
   }
-  return undefined;
+  // Checked last, so every block of the rules above keeps its own reason.
+  return checkTestRuns(role, command, cwd, data);
 }
 
 function checkWrite(role, tool, filePath, cwd) {

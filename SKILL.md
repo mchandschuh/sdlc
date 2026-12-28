@@ -3206,7 +3206,7 @@ layer file):
   the lower layers' values: the committed file's `gates` replace the user
   files' `gates`, and `--gate` replaces them all.
 - The committed `.sdlc/config.json` holds the team policy keys only: `gates`,
-  `worktreePreparation`, `reviewRounds`, `strategyRounds`, `stewardEvery`, `stabilityImproverEvery`,
+  `worktreePreparation`, `testRunners`, `reviewRounds`, `strategyRounds`, `stewardEvery`, `stabilityImproverEvery`,
   `staleLock`, `acceptance`, `scoring` and `modelPolicy`. A machine-scope key there (`caps`, `urgentCaps`,
   `planner`, `advisor`, `gateConcurrency`, `commitTrailer`, `schemaRegistryRoot`,
   `repositoryRoot`, `repositories`, `sdlcSourceRepository`, `modelFunction`) is rejected with a message naming the file
@@ -3283,6 +3283,20 @@ layer file):
   classified `score` and `sdlc-work-item-scorer` scores it before the planner runs (section 5);
   with `"off"` it is planned as before. It is a team policy key, like `acceptance`, and there is
   no `launch.mjs` option for it.
+- `testRunners` (WI-0327) is `[]` by default and an array of non-empty runner executable names (for example
+  `["vitest"]`, the sdlc repository's value) in any layer that may set it (the committed file included); any other
+  value is a rejected value that names the file and the key. With the configured `gates`, which count without
+  being listed again, it says what a test run is: the agent guard refuses an implementer's, reviewer's or
+  integrator's Bash call that starts a listed runner or a configured gate command outside `STATE gate-run`, and
+  names the `STATE gate-run --work-item <ID> --agent <role> --command "<command>"` form to use instead, so that
+  `gateConcurrency` covers every test run, of the full suite and of named test files alike. The guard reads both
+  keys from the configuration `STATE config` prints for the repository of the hook's working directory. A simple
+  command starts a runner when, after assignments, shell keywords and prefixes such as `env`, `time`, `timeout`,
+  `nice` and `nohup`, the file name of its program is a listed runner, or `yarn` or `npx` runs one; it starts a
+  gate when its words begin with the words of a gate command (a gate of more than one simple command counts for
+  none). A redirection, also one written against a word, is not one of these words. Strings that `sh -c` or `eval`
+  run, command substitutions and heredoc bodies that are not data are judged too; a search pattern, a commit
+  message and the body of a data heredoc are not. A run started from inside a script file is not detected.
 - `worktreePreparation` (WI-0318) is `[]` by default and an array of non-empty command lines in any layer that may
   set it (the committed file included; the sdlc repository's own value is the user's to set); any other value
   (a string, `[1]`, `[""]`) is a rejected value that names the file and the key. It says how the worktree of a
