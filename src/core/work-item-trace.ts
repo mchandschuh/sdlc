@@ -8,9 +8,11 @@
  * resolved through the strict definition-only resolver; task-local identifiers (input, requirement, and coverage
  * ids) are matched exactly inside one strategy document. Records are read from the working tree, markers only from
  * HEAD. For each testImplementations entry of an executable test case, the recorded path is read from HEAD and its
- * tests are found in the file text (src/core/test-declarations.ts) to check that the selector selects a test, that
- * a selected test's title contains the test-case id, and that the case's one marker is directly above a selected
- * test. Nothing is written and no test is run.
+ * tests are found in the file text (src/core/test-declarations.ts, or src/core/csharp-test-declarations.ts for a
+ * path that ends in `.cs`) to check that the selector selects a test, that a selected test's title contains the
+ * test-case id, and that the case's one marker is directly above a selected test. A C# test is selected by its
+ * method name or a `TestName` string, needs the id in a `TestName` or `DisplayName` string only when it has one, and
+ * starts at its first attribute. Nothing is written and no test is run.
  */
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
@@ -18,10 +20,11 @@ import { readFile } from 'node:fs/promises';
 import { extname, posix, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import YAML from 'yaml';
+import { findCSharpTestDeclarations } from './csharp-test-declarations.js';
 import { discoverTasks, DiscoveryError, enumerateWorkItemObjects, type TaskSummary } from './discovery.js';
 import { resolveReference, type ParsedDocument, type ReferenceResolutionReport, type TaskContext } from './reference-resolution.js';
 import { scanMarkers } from './staged-test-case-markers.js';
-import { findTestDeclarations, type TestDeclaration } from './test-declarations.js';
+import { findTestDeclarations } from './test-declarations.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -263,12 +266,31 @@ async function committedMarkers(repositoryRoot: string): Promise<Map<string, Tra
   return markers;
 }
 
+/** What the gaps of a testImplementations entry read of one test of its file, whatever the file's language. */
+interface TracedTest {
+  readonly line: number;
+  /** The selectors that select the test. */
+  readonly selectors: readonly string[];
+  /** The names that are looked through for the test-case id; a test without one needs no id. */
+  readonly names: readonly string[];
+}
+
+const isCSharpPath = (path: string): boolean => path.endsWith('.cs');
+
+/** The tests in the text of the file at `path`: C# test methods for a `.cs` path, `it` and `test` calls otherwise. */
+function tracedTests(path: string, source: string): TracedTest[] {
+  if (isCSharpPath(path)) {
+    return findCSharpTestDeclarations(source).map((test) => ({ line: test.line, selectors: [test.name, ...test.testNames], names: [...test.testNames, ...test.displayNames] }));
+  }
+  return findTestDeclarations(source).map((test) => ({ line: test.line, selectors: [test.title, test.fullName], names: [test.title] }));
+}
+
 /**
- * The test declarations of each path, read from the HEAD commit's tree; null for a path that is not a file there,
- * and for every path when HEAD is unborn. Each path is read once.
+ * The tests of each path, read from the HEAD commit's tree; null for a path that is not a file there, and for every
+ * path when HEAD is unborn. Each path is read once.
  */
-async function committedTestFiles(repositoryRoot: string, paths: Iterable<string>): Promise<Map<string, readonly TestDeclaration[] | null>> {
-  const files = new Map<string, readonly TestDeclaration[] | null>();
+async function committedTestFiles(repositoryRoot: string, paths: Iterable<string>): Promise<Map<string, readonly TracedTest[] | null>> {
+  const files = new Map<string, readonly TracedTest[] | null>();
   const git = (args: readonly string[]) => execFileAsync('git', ['-C', repositoryRoot, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   let headExists = true;
   try {
@@ -278,11 +300,11 @@ async function committedTestFiles(repositoryRoot: string, paths: Iterable<string
   }
   for (const path of paths) {
     if (files.has(path)) continue;
-    let declarations: readonly TestDeclaration[] | null = null;
+    let declarations: readonly TracedTest[] | null = null;
     if (headExists && path.length > 0) {
       try {
         if ((await git(['cat-file', '-t', `HEAD:${path}`])).stdout.trim() === 'blob') {
-          declarations = findTestDeclarations((await git(['cat-file', 'blob', `HEAD:${path}`])).stdout);
+          declarations = tracedTests(path, (await git(['cat-file', 'blob', `HEAD:${path}`])).stdout);
         }
       } catch {
         declarations = null;
@@ -528,27 +550,33 @@ export async function buildWorkItemTrace(repositoryRoot: string, workItemId: str
         `Commit the test file of ${tcId}, or correct the path of its testImplementations entry in ${entry.taskUid} to the repository-relative path of the committed file that holds its test.`)];
     }
     const selector = entry.selector;
-    const selected = selector === null ? [] : declarations.filter((declaration) => declaration.title === selector || declaration.fullName === selector);
+    const csharp = isCSharpPath(entry.path);
+    const selected = selector === null ? [] : declarations.filter((declaration) => declaration.selectors.includes(selector));
     if (selected.length === 0) {
       return [gap('TEST_SELECTOR_UNMATCHED', acId, tcId,
         selector === null
           ? `The testImplementations entry of ${tcId} in ${entry.taskUid} records no selector, so it selects no test in ${entry.path} at HEAD.`
-          : `The selector "${selector}" of the testImplementations entry of ${tcId} in ${entry.taskUid} equals the title or full name of no test in ${entry.path} at HEAD.`,
-        `Set the selector of the entry to the exact title of the test of ${tcId} in ${entry.path}, or to its full name (the enclosing describe titles and the title, joined by spaces), and commit the test under that title.`)];
+          : `The selector "${selector}" of the testImplementations entry of ${tcId} in ${entry.taskUid} equals ${csharp ? 'the method name or a TestName string of no test method' : 'the title or full name of no test'} in ${entry.path} at HEAD.`,
+        csharp
+          ? `Set the selector of the entry to the method name of the test of ${tcId} in ${entry.path}, or to one of its TestName strings, and commit that method with a [Test], [TestCase], [TestCaseSource], [Fact], [Theory], or [TestMethod] attribute.`
+          : `Set the selector of the entry to the exact title of the test of ${tcId} in ${entry.path}, or to its full name (the enclosing describe titles and the title, joined by spaces), and commit the test under that title.`)];
     }
     const found: TraceGap[] = [];
-    if (!selected.some((declaration) => declaration.title.includes(tcId))) {
+    if (!selected.some((declaration) => declaration.names.length === 0 || declaration.names.some((name) => name.includes(tcId)))) {
+      const named = selected.map((declaration) => `line ${declaration.line} ${declaration.names.map((name) => `"${name}"`).join(' and ')}`).join(', ');
       found.push(gap('TEST_TITLE_ID_MISSING', acId, tcId,
-        `No test that the selector "${selector}" selects in ${entry.path} has ${tcId} in its title: ${selected.map((declaration) => `line ${declaration.line} "${declaration.title}"`).join(', ')}.`,
-        `Put ${tcId} in the title of its test in ${entry.path}, update the selector of the entry in ${entry.taskUid} to the new title, and commit both.`));
+        `No test that the selector "${selector}" selects in ${entry.path} has ${tcId} in ${csharp ? 'a TestName or DisplayName string' : 'its title'}: ${named}.`,
+        csharp
+          ? `Put ${tcId} in a TestName or DisplayName string of its test method in ${entry.path}, update the selector of the entry in ${entry.taskUid} if it was the old TestName string, and commit both.`
+          : `Put ${tcId} in the title of its test in ${entry.path}, update the selector of the entry in ${entry.taskUid} to the new title, and commit both.`));
     }
     if (locations.length === 1) {
       const location = locations[0]!;
       const above = normalizedPath(entry.path) === location.path && selected.some((declaration) => declaration.line === location.line + 1);
       if (!above) {
         found.push(gap('MARKER_NOT_ABOVE_TEST', acId, tcId,
-          `The marker of ${tcId} at ${location.path}:${location.line} is not on the line directly above a test that the selector "${selector}" selects in ${entry.path} (its call starts on line ${selected.map((declaration) => declaration.line).join(', ')}).`,
-          `Move the line "${marker}" to the line directly above the it or test call of its selected test in ${entry.path}, with no other line between them, and commit it.`));
+          `The marker of ${tcId} at ${location.path}:${location.line} is not on the line directly above a test that the selector "${selector}" selects in ${entry.path} (its ${csharp ? 'first attribute is' : 'call starts'} on line ${selected.map((declaration) => declaration.line).join(', ')}).`,
+          `Move the line "${marker}" to the line directly above the ${csharp ? 'first attribute line of its selected test method' : 'it or test call of its selected test'} in ${entry.path}, with no other line between them, and commit it.`));
       }
     }
     return found;

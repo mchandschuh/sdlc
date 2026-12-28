@@ -70,7 +70,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -159,4 +159,140 @@ task:
       - In schemas/sdlc-cli-work-item-trace/v2/sdlc-cli-work-item-trace.schema.json change only the description of the gap codes, so that TEST_SELECTOR_UNMATCHED, TEST_TITLE_ID_MISSING and MARKER_NOT_ABOVE_TEST state the C# rules beside the present ones. Change no other member.
       - "Write tests/work-item-trace-csharp.test.ts with one executable test for each executable test case, each preceded by exactly one `// SDLC-TEST-CASE: <id>` line and with the id in its title. Follow tests/work-item-trace.test.ts for the temporary repository and the in-process run; its helpers are not exported, so keep the ones the new tests need in the new file. Assemble fixture marker lines at run time."
       - Run the gates and the diff checks after the final edit, and record a verification.tests entry for WI-0388-10000000_TC-GATES (operational).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`sdlc work-item trace` reads the C# test methods of a recorded path that ends in `.cs`: a method with an NUnit Test, TestCase or TestCaseSource, an xUnit Fact or Theory, or an MSTest TestMethod attribute. The method name or a TestName string selects it, the test-case id is looked for in its TestName and DisplayName strings when it has one, and the marker stands directly above its first attribute line. The reading is a new module, src/core/csharp-test-declarations.ts; findTestDeclarations, proof-check, the marker scanner, the pre-commit testCase check and the response shape are unchanged. Plan currency before the first change: `sdlc work-item plan-currency --work-item WI-0388` reported no landing that touches the plan."
+      changes:
+      - id: WI-0388-20000000_CHANGE-001
+        type: production-code
+        summary: "src/core/csharp-test-declarations.ts (new): `findCSharpTestDeclarations(source)` reads C# test methods from text. A tokenizer skips comments, preprocessor directive lines and character literals and keeps regular, verbatim, interpolated and raw strings as one token each. A method is a test when an attribute block in member position holds Test, TestCase, TestCaseSource, Fact, Theory or TestMethod; each declaration has the method name, the TestName and DisplayName strings of the named arguments of those names, and the line of the first attribute."
+        objectiveRefs:
+        - WI-0388-20000000_OBJ-001
+        - WI-0388-20000000_OBJ-002
+        - WI-0388-20000000_OBJ-003
+        paths:
+        - src/core/csharp-test-declarations.ts
+      - id: WI-0388-20000000_CHANGE-002
+        type: production-code
+        summary: "src/core/work-item-trace.ts: the tests of a recorded file are read as `TracedTest` (line, selectors, names that may hold the id), by the new reader for a path ending in `.cs` and by findTestDeclarations (unchanged) otherwise. TEST_TITLE_ID_MISSING is not reported for a selected test without a name. The messages and remediations of a `.cs` entry are worded for C#; those of every other path are the same strings as before."
+        objectiveRefs:
+        - WI-0388-20000000_OBJ-001
+        - WI-0388-20000000_OBJ-002
+        - WI-0388-20000000_OBJ-003
+        - WI-0388-20000000_OBJ-004
+        paths:
+        - src/core/work-item-trace.ts
+      - id: WI-0388-20000000_CHANGE-003
+        type: schema
+        summary: "schemas/sdlc-cli-work-item-trace/v2: only the description string of the gap codes changes, stating the C# rules of TEST_SELECTOR_UNMATCHED, TEST_TITLE_ID_MISSING and MARKER_NOT_ABOVE_TEST beside the present ones."
+        objectiveRefs:
+        - WI-0388-20000000_OBJ-004
+        paths:
+        - schemas/sdlc-cli-work-item-trace/v2/sdlc-cli-work-item-trace.schema.json
+      - id: WI-0388-20000000_CHANGE-004
+        type: test-code
+        summary: "tests/work-item-trace-csharp.test.ts (new): eleven marked tests in temporary repositories; no C# is compiled or run."
+        objectiveRefs:
+        - WI-0388-20000000_OBJ-001
+        - WI-0388-20000000_OBJ-002
+        - WI-0388-20000000_OBJ-003
+        - WI-0388-20000000_OBJ-004
+        paths:
+        - tests/work-item-trace-csharp.test.ts
+      - id: WI-0388-20000000_CHANGE-005
+        type: test-code
+        summary: "Strategy addition (WI-0388-10000000-test-strategy.yaml, now awaiting-review): test case TC-CSHARP-SYNTAX (required, Added during implementation) covering WI-0388_REQ_001_AC_001 and _AC_002, in coverage COV-001 and minimumRequiredTestCaseRefs, because C# forms the planned cases do not write (BOM and CRLF, preprocessor lines, quotes in character literals and interpolation holes, qualified attribute names, tuple and generic methods, a TestName joined with + or given as a constant, a parameter attribute) decide whether a real test is matched."
+        objectiveRefs:
+        - WI-0388-20000000_OBJ-001
+        - WI-0388-20000000_OBJ-002
+        paths:
+        - .docs/work-items/WI-0388/steps/WI-0388-10000000-test-strategy.yaml
+      testImplementations:
+      - testCaseRef: WI-0388-10000000#test-case/WI-0388-10000000_TC-EXAMPLE
+        path: tests/work-item-trace-csharp.test.ts
+        selector: "WI-0388-10000000_TC-EXAMPLE traces the request's NUnit example without a gap"
+        traceMarker: "SDLC-TEST-CASE: WI-0388-10000000_TC-EXAMPLE"
+      - testCaseRef: WI-0388-10000000#test-case/WI-0388-10000000_TC-ATTRIBUTES
+        path: tests/work-item-trace-csharp.test.ts
+        selector: "WI-0388-10000000_TC-ATTRIBUTES finds a method with any of the six test attributes"
+        traceMarker: "SDLC-TEST-CASE: WI-0388-10000000_TC-ATTRIBUTES"
+      - testCaseRef: WI-0388-10000000#test-case/WI-0388-10000000_TC-NOT-TESTS
+        path: tests/work-item-trace-csharp.test.ts
+        selector: "WI-0388-10000000_TC-NOT-TESTS reads no comment, string literal or unattributed method as a test"
+        traceMarker: "SDLC-TEST-CASE: WI-0388-10000000_TC-NOT-TESTS"
+      - testCaseRef: WI-0388-10000000#test-case/WI-0388-10000000_TC-SELECTOR-NAMES
+        path: tests/work-item-trace-csharp.test.ts
+        selector: "WI-0388-10000000_TC-SELECTOR-NAMES selects a method by its name and by each TestName string"
+        traceMarker: "SDLC-TEST-CASE: WI-0388-10000000_TC-SELECTOR-NAMES"
+      - testCaseRef: WI-0388-10000000#test-case/WI-0388-10000000_TC-SELECTOR-UNMATCHED
+        path: tests/work-item-trace-csharp.test.ts
+        selector: "WI-0388-10000000_TC-SELECTOR-UNMATCHED selects nothing by a removed method, a prefix or another attribute string"
+        traceMarker: "SDLC-TEST-CASE: WI-0388-10000000_TC-SELECTOR-UNMATCHED"
+      - testCaseRef: WI-0388-10000000#test-case/WI-0388-10000000_TC-NAME-ID
+        path: tests/work-item-trace-csharp.test.ts
+        selector: "WI-0388-10000000_TC-NAME-ID accepts the id in a DisplayName or a later TestName string"
+        traceMarker: "SDLC-TEST-CASE: WI-0388-10000000_TC-NAME-ID"
+      - testCaseRef: WI-0388-10000000#test-case/WI-0388-10000000_TC-NAME-ID-MISSING
+        path: tests/work-item-trace-csharp.test.ts
+        selector: "WI-0388-10000000_TC-NAME-ID-MISSING reports a name string without the id"
+        traceMarker: "SDLC-TEST-CASE: WI-0388-10000000_TC-NAME-ID-MISSING"
+      - testCaseRef: WI-0388-10000000#test-case/WI-0388-10000000_TC-MARKER-FIRST-ATTRIBUTE
+        path: tests/work-item-trace-csharp.test.ts
+        selector: "WI-0388-10000000_TC-MARKER-FIRST-ATTRIBUTE accepts a marker above the first attribute line"
+        traceMarker: "SDLC-TEST-CASE: WI-0388-10000000_TC-MARKER-FIRST-ATTRIBUTE"
+      - testCaseRef: WI-0388-10000000#test-case/WI-0388-10000000_TC-MARKER-MOVED
+        path: tests/work-item-trace-csharp.test.ts
+        selector: "WI-0388-10000000_TC-MARKER-MOVED reports a marker anywhere else"
+        traceMarker: "SDLC-TEST-CASE: WI-0388-10000000_TC-MARKER-MOVED"
+      - testCaseRef: WI-0388-10000000#test-case/WI-0388-10000000_TC-PROOF-CHECK
+        path: tests/work-item-trace-csharp.test.ts
+        selector: "WI-0388-10000000_TC-PROOF-CHECK leaves a recorded C# test not-run and starts no test command"
+        traceMarker: "SDLC-TEST-CASE: WI-0388-10000000_TC-PROOF-CHECK"
+      - testCaseRef: WI-0388-10000000#test-case/WI-0388-10000000_TC-CSHARP-SYNTAX
+        path: tests/work-item-trace-csharp.test.ts
+        selector: "WI-0388-10000000_TC-CSHARP-SYNTAX reads ordinary C# written around a test method"
+        traceMarker: "SDLC-TEST-CASE: WI-0388-10000000_TC-CSHARP-SYNTAX"
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0388-20000000_OBJ-001
+      - WI-0388-20000000_OBJ-002
+      - WI-0388-20000000_OBJ-003
+      - WI-0388-20000000_OBJ-004
+      tests:
+      - id: WI-0388-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0388-10000000#test-case/WI-0388-10000000_TC-EXAMPLE
+        - WI-0388-10000000#test-case/WI-0388-10000000_TC-ATTRIBUTES
+        - WI-0388-10000000#test-case/WI-0388-10000000_TC-NOT-TESTS
+        - WI-0388-10000000#test-case/WI-0388-10000000_TC-SELECTOR-NAMES
+        - WI-0388-10000000#test-case/WI-0388-10000000_TC-SELECTOR-UNMATCHED
+        - WI-0388-10000000#test-case/WI-0388-10000000_TC-NAME-ID
+        - WI-0388-10000000#test-case/WI-0388-10000000_TC-NAME-ID-MISSING
+        - WI-0388-10000000#test-case/WI-0388-10000000_TC-MARKER-FIRST-ATTRIBUTE
+        - WI-0388-10000000#test-case/WI-0388-10000000_TC-MARKER-MOVED
+        - WI-0388-10000000#test-case/WI-0388-10000000_TC-PROOF-CHECK
+        - WI-0388-10000000#test-case/WI-0388-10000000_TC-CSHARP-SYNTAX
+        target: "tests/work-item-trace-csharp.test.ts"
+        command: "yarn vitest run tests/work-item-trace-csharp.test.ts tests/work-item-trace.test.ts tests/work-item-proof-check.test.ts; node ./bin/cli.js work-item proof-check --work-item WI-0388 --json"
+        status: passed
+        result: "Through STATE gate-run. The named run: 3 files, 47 tests passed (11 new, 23 existing trace tests and 13 proof-check tests, both of the existing files unchanged). Fail-without-change proof: proof-check at branch tip 42e2ff7b5 against merge base 8325d9a96 exits 0 with 10 fails, 1 passes-without-change, 0 not-run, no removed test and no lower count (.claude/.scratch/WI-0388/implementer-proof.log). TC-PROOF-CHECK is the one that passes without the change, because it pins behavior that stays. The commit holding this record differs from 42e2ff7b5 only in this record: code, schema and test are the same."
+      - id: WI-0388-20000000_EXEC-002
+        type: operational
+        testCaseRefs:
+        - WI-0388-10000000#test-case/WI-0388-10000000_TC-GATES
+        target: "the WI-0388 context-branch worktree"
+        command: "yarn typecheck; yarn build; yarn test; git diff --name-status master...HEAD; schema-validate --root schemas <every *.schema.json>"
+        status: passed
+        result: "After the final edit of code, schema and tests, the gates through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (163 files, 2019 tests passed, 1 skipped). schema-validate (HOME set to a missing directory, SDLC_CONFIG unset) exit 0, 124 PASS, 0 FAIL. git diff --name-status master...HEAD lists src/core/csharp-test-declarations.ts (added), src/core/work-item-trace.ts, the v2 trace schema, tests/work-item-trace-csharp.test.ts (added) and the two WI-0388 task records: no change to tests/work-item-trace.test.ts, the marker scanner, the pre-commit testCase modules, scripts/ or proof-check. Comparing the parsed schema at the merge base and in the tree, the one changed member is /$defs/GapCode/description."
+    limitations:
+    - "A TestName or DisplayName value that is not a string literal or literals joined with + (a constant's name, nameof, an interpolated string with holes) is not read: it selects nothing, and a method whose name strings are all of this kind is treated as having none, so TEST_TITLE_ID_MISSING is not reported for it."
+    - "Only the six attributes of the requirement make a test. A method with only [DataTestMethod] (MSTest) or another test attribute is not found. A positional display name, [TestMethod(\"name\")], is not read: only the named arguments TestName and DisplayName are."
+    - "Preprocessor directive lines are skipped but not evaluated, so a method in a disabled #if branch is read as a test. An attributed local function inside a method body is read as a test."
+    - "When a selector selects test methods of the same name in several classes of one file, the id check passes if any of them holds the id or has no name string, as the check for JavaScript passes if any selected title holds it."
+    - "No C# is compiled and no consumer repository was traced: the fixtures are C# written as text. tests/ is outside tsconfig's include, so yarn typecheck does not type-check the new test file."
+    - "Strategy: TC-CSHARP-SYNTAX was added during implementation. The fixtures of TC-ATTRIBUTES ([Category, Test] in one bracket pair), TC-MARKER-FIRST-ATTRIBUTE (arguments continued on a second line) and TC-NAME-ID-MISSING (a DataRow DisplayName without the id) also take up the advisory findings SR-1 and SR-2 of the strategy review; the steps of those cases and the summaries that say ten tests were not edited."
+    - "proof-check restores the whole of the branch's production change, so its fails results show that the tests need the change, not which part of it each one needs."
+    - "Environment: the worktree preparation setting is empty, so the implementer installed the locked dependencies itself (yarn install --frozen-lockfile --offline). One yarn build and one yarn typecheck early in the implementation ran directly instead of through STATE gate-run; the recorded gate results are the later gate-run ones."
