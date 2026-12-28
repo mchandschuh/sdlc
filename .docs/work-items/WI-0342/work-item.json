@@ -1,0 +1,295 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0342",
+  "status": "planned",
+  "title": "Define a supported way to start, watch and stop an unattended dispatcher",
+  "type": "feature",
+  "priority": "medium",
+  "authoredBy": "sdlc-claude-entry (owner's roadmap of 2026-12-17)",
+  "fromRepository": "vector",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Give another program a supported way to make sure that a repository is being worked on, without a terminal. Three commands with JSON output, `sdlc dispatcher start`, `sdlc dispatcher status` and `sdlc dispatcher stop`, start, report and stop an unattended dispatcher: a program, not a Claude Code session, that takes the dispatch classification, claims each start entry it may start, runs the entry's agent as a child process without a terminal, releases the claim and logs the outcome when the agent ends, renews a heartbeat, and exits in an orderly way when it is idle. It starts only the stages `accept`, `score`, `plan`, `plan-revise` and `strategy-review`, and never the merge train, the branch refresher or the request filer: the stages in which the repository's code is written, tested or integrated wait for WI-0346. The status tells a running dispatcher from a lost one and from none, says why the last run ended, and shows the holder, the effective limits, whether request acceptance is in force, the progress, and every reason work is blocked. A repository has one holder, the owner record of the entry lock that scripts/launch.mjs already takes, which gains an `id`, a `mode`, a heartbeat and a lease: a second start is refused, a lost holder is replaced after its leftover processes are ended, and a renewal or release by a holder that no longer owns the record changes nothing, for the attended launcher too. A forced stop ends the dispatcher and every process it started. How the real Claude Code runs an agent definition without a terminal is established by a recorded probe before the dispatcher is built on it. The dispatch classification, the agent definitions, the agent guard and the configuration keys do not change.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0342-unattended-dispatcher",
+      "created": false,
+      "rationale": "Isolates the three dispatcher commands and their schemas, the unattended dispatcher program, the holder record of the entry lock with the launcher's use of it, the guide and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\nRoadmap item S05 of Vector's intake roadmap. Needed by V19 there.\n\n## Observed need\n\nAnother program must be able to make sure that a repository is being worked on. Today a person starts the dispatcher in a terminal, and \"nothing happens\" can mean idle, waiting or not running.\n\n## Required behavior\n\n- Commands with JSON output to start, query and stop a dispatcher without a terminal, with a heartbeat and an orderly exit when idle.\n- The status shows the holder, effective limits, whether request acceptance is in force, progress, and why work is blocked.\n- A second start for the same repository is refused. A lost holder is replaced safely; a late renewal or release by an old holder does not affect the new one.\n- A forced stop leaves no running child process.\n\nDepends on: S01, S08. Extends WI-0331 (active) and existing lock recovery. Related: WI-0258 (planned).\n\n## Scope limits\n\nUnattended runs of repository code wait for S09.\n",
+    "sha256": "fd6fa07f6709dd5f9180b5dc1d665a1e402ce51432443ebe1d42bb710a923cb1"
+  },
+  "dependsOn": [
+    "WI-0338",
+    "WI-0345"
+  ],
+  "scope": [
+    {
+      "name": "dispatcher-commands",
+      "description": "The new command group `sdlc dispatcher` with `start`, `status` and `stop` (src/cli/commands/dispatcher/, src/core/dispatcher.ts), each with `--json` and a closed response schema (schemas/sdlc-cli-dispatcher-start/v1/, schemas/sdlc-cli-dispatcher-status/v1/, schemas/sdlc-cli-dispatcher-stop/v1/), help metadata, golden help files and characterization rows.",
+      "reason": "Request, bullet 1: \"Commands with JSON output to start, query and stop a dispatcher without a terminal\"; bullet 2 (the status)."
+    },
+    {
+      "name": "unattended-dispatcher",
+      "description": "The program that `sdlc dispatcher start` starts (new, .claude/scripts/sdlc-unattended-dispatcher.mjs): the dispatch cycle over the classification for the five intake and planning stages, one child process without a terminal for each agent, the claim, release and `agent-finished` event of each, the rule for runs without progress, the heartbeat, the idle exit and the orderly stop. scripts/launch.mjs supplies the checks, the configuration and the options of an attended launch.",
+      "reason": "Request, bullet 1: \"start ... a dispatcher without a terminal, with a heartbeat and an orderly exit when idle\"; \"Extends WI-0331\"; and \"Scope limits\" for the stages."
+    },
+    {
+      "name": "holder-record",
+      "description": "The owner record of the entry lock (`sdlc-orchestrator/entry.lock/owner.json`, .claude/scripts/sdlc-orchestrator-lib.mjs and scripts/launch.mjs) as the holder of a repository: `id`, `mode`, `heartbeatAt` and `leaseSeconds`; the refusal of a second start; the replacement of a lost holder after its leftover processes are ended; changes that compare the `id`, in the unattended dispatcher and in the attended launcher; the record of how the last unattended run ended; and the forced stop of every process a dispatcher started.",
+      "reason": "Request, bullets 3 and 4, and \"Extends ... existing lock recovery\"."
+    },
+    {
+      "name": "headless-probe-and-guide",
+      "description": "A recorded probe with the real Claude Code of how an agent definition runs without a terminal, made before the dispatcher is built on it, and the description of the supported way in SKILL.md and in the command help.",
+      "reason": "Request, title: \"Define a supported way\"; bullet 1, \"without a terminal\", which planning could not check against the real Claude Code."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-unattended-runs-of-repository-code",
+      "description": "Do not let an unattended dispatcher start a stage in which the repository's code is written, tested or integrated, or a helper that runs the configured gates: it starts no entry of `plan-integrate` (whose `land-plan` starts `primary-gates-verify`), `implement`, `rework`, `resume`, `review`, `integrate`, `rebase`, `scope-request-review`, `amendment-review`, `steward` or `stability-improver`, and never the merge train, the branch refresher or the request filer. Those three scripts are not changed. Lifting this limit under the isolation of WI-0346 is a later work item.",
+      "reason": "Request, \"Scope limits\": \"Unattended runs of repository code wait for S09.\" S09 is WI-0346.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-merge-train.mjs",
+        ".claude/scripts/sdlc-branch-refresher.mjs",
+        ".claude/scripts/sdlc-request-filer.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-isolation",
+      "description": "Do not build a sandbox, a separate identity, resource limits or a controller boundary for agents or gates, and add no `isolation` or `sandbox` setting. An unattended dispatcher runs its agents as the user, under the agent guard of their definitions, as an attended session does.",
+      "reason": "That is WI-0346 (S09), which the request names as what unattended runs of repository code wait for.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "attended-dispatcher-unchanged",
+      "description": "Do not change the attended dispatcher or the agents: no agent definition and no agent guard rule changes, and the guard treats the new commands as it treats `sdlc launch` today. The session scripts/launch.mjs starts for a person is the same session; only its holder record gains an `id` and a `mode`, and its take-over and release compare the `id`.",
+      "reason": "The request asks for commands for a dispatcher without a terminal and for safe replacement of the holder; it asks for no change of what a person's session does or of what agents may run.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "classification-and-configuration-unchanged",
+      "description": "Do not change the dispatch classification or the configuration: the code and the schema of `sdlc work-item dispatch agents` stay as they are, so that it classifies in the same way whoever holds the repository (its `entry` shows the holder record with the properties the record gains), the unattended dispatcher selects its stages from that report itself, and no configuration key is added (the lease is an option of `dispatcher start`, kept in the holder record).",
+      "reason": "The request asks for no change of what is dispatched or configured. The five stages share no cap with a stage that is not started (the roles `planner`, `strategyReviewer` and `requestAcceptor` of src/core/work-item-dispatch-agents.ts serve only those five), so selecting them from the start list takes no slot from another stage.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-dispatch-agents.ts",
+        ".claude/scripts/sdlc-dispatch-preview.mjs",
+        "config/defaults.json",
+        "schemas/sdlc-config/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-answers-without-the-user",
+      "description": "Do not let the unattended dispatcher answer a question or decide for the user: it releases no stale lock, clears no flag or hold, approves or rejects no request draft, decides no escalation, records no `merge-as-is`, and pauses or resumes nothing. Such work items wait, and the status names the reason.",
+      "reason": "Request, bullet 2: the status shows \"why work is blocked\"; the request gives the unattended dispatcher no authority to decide. Which decisions agents take themselves is WI-0348.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "item-state-lock-not-rebuilt",
+      "description": "Do not build or change the lock of the item state and the pause state: that is WI-0345, which this work item depends on. The holder record gets its own compare-on-id rule, stated here by its observable behavior.",
+      "reason": "Request: \"Depends on: S01, S08\"; S08 is WI-0345.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0342_REQ_001",
+        "name": "start-without-terminal",
+        "description": "`sdlc dispatcher start` must start an unattended dispatcher for one repository without a terminal and report it as JSON. The command takes `--repository <path>` (default: the working directory), `--lease-seconds <n>` (an integer of at least 1, default 60), `--json`, and the options of `sdlc launch` other than `--take-over`, `--print-config` and `--dry-run`, with the meaning they have there; it takes no arguments after `--`. It makes the checks and resolves the configuration as scripts/launch.mjs does for an attended launch, starts the dispatcher as a process that runs in a session of its own, so that it has no controlling terminal, and that outlives the command, and returns when that process holds the repository (WI-0342_REQ_005). With `--json` it prints, when it started the dispatcher and when it was refused because the repository is held, one cli-dispatcher-start/v1 document (new closed schema schemas/sdlc-cli-dispatcher-start/v1/sdlc-cli-dispatcher-start.schema.json): `schema`, `started`, `reason` (null when it started) and `holder`. Exit status 0 means started, 2 refused because the repository is held (WI-0342_REQ_005), and 1 any other failure.",
+        "reason": "Request, \"Required behavior\", bullet 1: \"Commands with JSON output to start, query and stop a dispatcher without a terminal\"; and \"Extends WI-0331 (active)\", the `sdlc launch` command, whose checks and options the start reuses.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0342_REQ_001_AC_001",
+            "description": "In a temporary repository that passes the launcher's checks, `sdlc dispatcher start --json` exits 0 and prints a document that validates against cli-dispatcher-start/v1, with `started` true and a `holder` whose `mode` is `unattended` and whose `pid` names a process that is still running after the command has exited and is the leader of a session of its own. `sdlc dispatcher status --json` then reports `state` `running` with the same `holder.id`. A limit option of the launcher given to the command (`--planners 1`) is the limit that `status` reports (WI-0342_REQ_004)."
+          },
+          {
+            "id": "WI-0342_REQ_001_AC_002",
+            "description": "When a check of the launcher fails (the main checkout is not on the primary branch; a configuration layer is invalid), `sdlc dispatcher start` exits 1 with the launcher's problem lines on standard error, no process that it started is running after it has exited, and the orchestrator state holds no holder record."
+          }
+        ]
+      },
+      {
+        "id": "WI-0342_REQ_002",
+        "name": "unattended-dispatch",
+        "description": "The unattended dispatcher must dispatch as the classification says, without a person, and must start no stage in which the repository's code is written, tested or integrated. When it starts it releases the claims of ended sessions (`release-ended` of the state script). It runs a dispatch cycle at its start, each time one of its agents ends, and at least once per lease period. In a cycle it takes the classification of `sdlc work-item dispatch agents` and, for each `start` entry whose stage is `accept`, `score`, `plan`, `plan-revise` or `strategy-review`, in the order given: it claims the entry as the attended dispatcher does (`claim`, skipping the entry when the claim is refused), and starts the entry's agent as a child process without a terminal, with exactly the entry's prompt, the entry's model when it has one, and the permission mode of `--permission-mode`, otherwise the launcher's default. It gives `claude` what the attended launch gives it for its agent definitions and its advisor: from an installed bundle, `--add-dir` with the bundle's root and `SDLC_HOME` in the environment; in the development launch (a source checkout for its own repository, without the `~/.claude/agents` link), the agent's suffixed name, with the suffixed copies written as the launch writes them; and `--advisor` with the configured advisor model, unless that is `off`. When the agent's process ends, it releases the claim and logs an `agent-finished` event that names the work item, the agent, the exit status and the file that keeps the agent's output. It starts no entry of any other stage, and it never starts the merge train, the branch refresher or the request filer. It asks no question and carries out no answer: it runs none of `unlock`, `clear`, `hold`, `pause`, `resume`, `request approve`, `request reject`, `escalation-decide` and `merge-as-is`. An agent run made no progress when the first classification after it ended lists the same start entry again (the same work item, stage, round and model). After two runs in a row without progress for one work item the dispatcher starts no third one and flags the work item (`flag --by sdlc-unattended-dispatcher`), so that it waits as `needs-user`.",
+        "reason": "Request, bullet 1 (\"start ... a dispatcher without a terminal\": what the started dispatcher does), and \"Scope limits\": \"Unattended runs of repository code wait for S09.\" The rule for runs without progress is the attended dispatcher's rule (.claude/agents/sdlc-claude-entry.md, \"Dispatch cycle\", step 4) in a form a program can decide.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0342_REQ_002_AC_001",
+            "description": "With a stub `claude` and a repository whose classification lists a `plan` entry: while the stub runs, the claim of the work item exists with the entry's stage and agent; the stub's arguments name the entry's agent, hold the entry's prompt unchanged, hold the entry's model when the entry has one, and hold the permission mode `acceptEdits`, or the value of `--permission-mode` given to `dispatcher start`, and no other permission mode. After the stub has exited, the claim is released and the event log holds an `agent-finished` event with the work item, the agent, the stub's exit status and the path of a file that holds the stub's output. An entry that the classification lists only after that agent ended is started in the same run, without another `dispatcher start`. The stub's arguments hold `--advisor` with the configured advisor model, and no `--advisor` when `dispatcher start` was given `--advisor off`. From an installed bundle they hold `--add-dir` once, with that bundle's root, and the agent's plain name, and the stub's environment holds `SDLC_HOME`. In the development launch they hold the agent's suffixed name, and `~/.claude/agents` holds the copy of that name."
+          },
+          {
+            "id": "WI-0342_REQ_002_AC_002",
+            "description": "In a repository that has open work items of the stages `plan-integrate`, `implement` and `integrate` beside ones of `plan` and `strategy-review`, the dispatcher claims and starts the entries of `plan` and `strategy-review`, and until it exits it records no claim and starts no process for a work item of the other three stages, and starts none of .claude/scripts/sdlc-merge-train.mjs, .claude/scripts/sdlc-branch-refresher.mjs and .claude/scripts/sdlc-request-filer.mjs: when it has exited, the orchestrator state holds no merge-train record, the item state of the `integrate` work item holds no `refresh` record, the event log of the run holds no `gate-start` event, and a request draft the user approved (in `accepted/`) is still there, with no new commit on the primary branch."
+          },
+          {
+            "id": "WI-0342_REQ_002_AC_003",
+            "description": "When the stub `claude` ends without changing anything, so that the classification lists the same `plan` entry again, the dispatcher starts the agent a second time; after that run also made no progress it starts no third agent for the work item: the item state holds a `needsUser` flag by `sdlc-unattended-dispatcher` whose reason names the stage and the two runs, the classification lists the work item `needs-user`, and the stub was started exactly twice for it. A work item whose first run made progress, so that the next classification lists a different start entry for it, is flagged only after two further runs without progress: the stub was started three times for it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0342_REQ_003",
+        "name": "heartbeat-and-idle-exit",
+        "description": "While it runs, the unattended dispatcher must renew a heartbeat, and it must exit in an orderly way when it is idle. The heartbeat is the time `heartbeatAt` of its holder record (WI-0342_REQ_005), which it renews at intervals of at most one third of the lease (`leaseSeconds`), however long its agents run. It is idle when a cycle finds no entry that it may start and none of its agents is running. It then releases its holder record, records the end of the run (the holder's `id`, the reason `idle` and the time) in the orchestrator state, logs an `entry-stopped` event with that reason, and exits, leaving no claim of its own and no running process.",
+        "reason": "Request, bullet 1: \"with a heartbeat and an orderly exit when idle.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0342_REQ_003_AC_001",
+            "description": "While an agent of the dispatcher runs for longer than three lease periods, `heartbeatAt` of the holder record advances, every `sdlc dispatcher status` made in that time reports `state` `running`, and at none of them is `heartbeatAt` older than `leaseSeconds`."
+          },
+          {
+            "id": "WI-0342_REQ_003_AC_002",
+            "description": "When its last agent has ended and the classification lists no entry it may start, also while work items of other stages or `needs-user` work items remain, the dispatcher's process ends on its own. Afterwards the orchestrator state holds no holder record and no claim the dispatcher made, none of its processes is running, the event log holds an `entry-stopped` event with reason `idle`, and `status` reports `state` `not-running` with `lastRun.reason` `idle`. A `dispatcher start` in a repository with nothing to start exits 0 with `started` true, and that dispatcher exits in the same way."
+          }
+        ]
+      },
+      {
+        "id": "WI-0342_REQ_004",
+        "name": "status",
+        "description": "`sdlc dispatcher status` must report, read-only and as JSON, whether a dispatcher runs and what the work waits for, so that a program can tell a repository that is being worked on from one that is idle, one whose work waits, and one that nobody works on. It takes `--repository <path>` and `--json`; with `--json` it prints one cli-dispatcher-status/v1 document (new closed schema schemas/sdlc-cli-dispatcher-status/v1/sdlc-cli-dispatcher-status.schema.json), and without it the same information as lines. The document holds: `state`, which is `running` when the process of the holder record is alive and, for an unattended holder, `heartbeatAt` is not older than `leaseSeconds`, or when the `claude` process that an attended holder recorded is alive, `lost` when a holder record exists otherwise, and `not-running` when there is none; `holder`, the holder record (`id`, `pid`, `name`, `mode`, `at`, `heartbeatAt`, `leaseSeconds`) or null; `lastRun`, the end of the latest unattended run (`holderId`, `reason`, one of `idle`, `stopped`, `forced` and `replaced`, and `at`) or null; `limits`, the `caps` and `urgentCaps` the dispatch classification reports and the `gateConcurrency`, `reviewRounds` and `strategyRounds` of the configuration it applies; `acceptance`, `on` or `off`, the `acceptance` setting of that configuration (while no session has been recorded in the repository, that configuration, for the whole document, is the one resolved from the repository's configuration layers, as a start without options would resolve it); `progress`, with the running agents (the work item, stage, agent, round and time of each live claim), the classification's `counts`, and `startable`, the number of `start` entries an unattended dispatcher would start now; and `blocked`, every reason work does not proceed: each work item of stage `needs-user` or `blocked` with the classification's reason, each `needs-user` attention entry with its kind and reason, and each open work item whose stage has start entries but is none of `accept`, `score`, `plan`, `plan-revise` and `strategy-review`, with a reason that names the stage and says that an unattended dispatcher does not start it; and `pauses`, the pauses of dispatching that the classification lists (each `stage`, `reason` and `at`; empty when there are none), because the entries of a paused stage are not started and their work items are not in `blocked`. The command exits 0 whenever it printed the report, and 1 with one line on standard error when it cannot. It writes nothing.",
+        "reason": "Request, bullet 2: \"The status shows the holder, effective limits, whether request acceptance is in force, progress, and why work is blocked\"; bullet 1: \"query\"; and \"Observed need\": \"\\\"nothing happens\\\" can mean idle, waiting or not running.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0342_REQ_004_AC_001",
+            "description": "`sdlc dispatcher status --json` exits 0 with a document that validates against cli-dispatcher-status/v1 in each of these states of a temporary repository: before any start, `state` `not-running` with `holder` null and `lastRun` null; while an unattended dispatcher runs, `running` with its holder; after that dispatcher exited idle while a `needs-user` work item remains, `not-running` with `lastRun.reason` `idle`, `progress.startable` 0 and that work item in `blocked`; with a request that can be planned and no holder, `not-running` with `progress.startable` 1; with a holder record whose process is dead, and with one whose process is alive and whose `heartbeatAt` is older than `leaseSeconds`, `lost` with that holder."
+          },
+          {
+            "id": "WI-0342_REQ_004_AC_002",
+            "description": "With `--planners 1` given to `dispatcher start` and `reviewRounds` set in the committed `.sdlc/config.json`, `limits.caps.planner` is 1 and `limits.reviewRounds` is the committed value while the dispatcher runs. `acceptance` is `on` in a repository whose committed `.sdlc/config.json` sets `acceptance` `on`, and `off` in one that does not set it. In a repository that sets both keys, has valid guidelines, and in which no session was ever recorded, `status` already reports `acceptance` `on` and the committed `reviewRounds`, and counts a request without an acceptance decision under `accept`, not `plan`."
+          },
+          {
+            "id": "WI-0342_REQ_004_AC_003",
+            "description": "While a stub agent runs for one work item, `progress.running` holds exactly that work item with its stage, agent and claim time, and `progress.counts` equals the `counts` of `sdlc work-item dispatch agents --json` run in the same state. `blocked` holds a flagged work item with stage `needs-user` and the classification's reason, a work item that waits on a dependency with stage `blocked` and the classification's reason, a stale-lock attention entry with its kind and reason, and a work item of stage `implement` with a reason that names `implement` and says that an unattended dispatcher does not start it. A work item that is running or that the dispatcher may start is not in `blocked`. With the stage `plan` paused and a request that can be planned, `progress.startable` is 0 and `pauses` holds that pause with its stage, reason and time; without a pause `pauses` is empty."
+          },
+          {
+            "id": "WI-0342_REQ_004_AC_004",
+            "description": "`status`, run from the main checkout and from a linked worktree, with and without `--json`, leaves every file of the orchestrator state directory byte for byte as before (it logs no event and writes no configuration) and changes no ref and no working tree. Run for a path outside a Git repository it exits 1 with one line on standard error and nothing on standard output."
+          }
+        ]
+      },
+      {
+        "id": "WI-0342_REQ_005",
+        "name": "one-holder",
+        "description": "A repository must have at most one holder, and a second start must be refused. The holder record is the owner record of the entry lock (`sdlc-orchestrator/entry.lock/owner.json` of the Git common directory). It keeps `pid`, `name`, `repository` and `at`, and gains `id`, a value unique to one holder, and `mode`: `attended` for a session that scripts/launch.mjs starts, `unattended` for a dispatcher that `sdlc dispatcher start` starts. An unattended record also holds `heartbeatAt` and `leaseSeconds`, and an attended one identifies the `claude` process of the session once it runs. A record written before this work item, without `id` and `mode`, is read as an attended holder. While a holder is `running` (WI-0342_REQ_004), `sdlc dispatcher start` is refused: it exits 2, reports `started` false, `reason` `held` and the running `holder`, starts no dispatcher and changes nothing. Of several starts made at once for a repository without a holder, exactly one becomes the holder. An attended launch while an unattended dispatcher runs is refused as scripts/launch.mjs refuses a running session today.",
+        "reason": "Request, bullet 3: \"A second start for the same repository is refused.\"; bullet 2: \"the holder\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0342_REQ_005_AC_001",
+            "description": "While an unattended dispatcher runs, a second `sdlc dispatcher start --json` for the same repository exits 2 with `started` false, `reason` `held` and the `holder` of the running dispatcher; the holder record still holds the `id` of the running dispatcher and nothing of the second start, and no second dispatcher process and no further agent is running. The same refusal, with `holder.mode` `attended`, is given while a session that scripts/launch.mjs started holds the repository. `node scripts/launch.mjs` for a repository that an unattended dispatcher holds exits 1 with its error `an orchestrator session is already running for this repository` and starts no `claude`."
+          },
+          {
+            "id": "WI-0342_REQ_005_AC_002",
+            "description": "Four `sdlc dispatcher start --json` commands started at the same time for a repository without a holder give exactly one exit 0 with `started` true and three exit 2; exactly one dispatcher process is running afterwards, and the holder record holds the `id` the successful command reported. The same holds for four starts made at once for a repository whose holder is `lost`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0342_REQ_006",
+        "name": "safe-replacement",
+        "description": "A lost holder must be replaced safely, and nothing an old holder does late may affect the new one. `sdlc dispatcher start` replaces a holder that is `lost` (WI-0342_REQ_004) without an option. An attended holder is not lost while its `claude` process runs, so a person's session is never ended or doubled. Before the new dispatcher takes the repository from a lost unattended holder, the command ends that holder's process when it is still alive, and every process that holder started that is still running, as a forced stop does (WI-0342_REQ_007); it signals only those processes, never another process that now has a recorded process id. It records the end of the replaced run with the reason `replaced`, and the new dispatcher releases the lost holder's claims at its start (WI-0342_REQ_002). Every change of the holder record compares the `id`: a holder renews its heartbeat and releases the record only while the record holds its own `id`, and a renewal or release by any other holder changes nothing. A dispatcher that finds at a renewal that the record is not its own ends its agents and exits, and writes nothing to the orchestrator state. scripts/launch.mjs follows the same rule for the attended session: its record carries an `id`, it replaces a stale lock (`--take-over`, as today) without removing a record that another holder has taken in the meantime, and at its end it removes the record only when the record still holds its `id`.",
+        "reason": "Request, bullet 3: \"A lost holder is replaced safely; a late renewal or release by an old holder does not affect the new one.\"; and \"Extends ... existing lock recovery\", the entry lock and `--take-over` of scripts/launch.mjs.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0342_REQ_006_AC_001",
+            "description": "After the dispatcher's process was killed (SIGKILL) while one of its agents runs, `status` reports `lost`. `sdlc dispatcher start --json` then exits 0 with a new `holder.id`; when it returns, the agent process the killed dispatcher left is no longer running; the new dispatcher releases the claim the killed dispatcher made (a `release-ended` event names it) before it starts an agent for that work item; and `status` reports the end of the killed run as `lastRun` with reason `replaced` until a later run ends."
+          },
+          {
+            "id": "WI-0342_REQ_006_AC_002",
+            "description": "A dispatcher whose process is stopped (SIGSTOP) while its agent runs is `lost` once `heartbeatAt` is older than `leaseSeconds`. `sdlc dispatcher start` then exits 0; when it returns, neither the stopped dispatcher's process nor its agent's process is running, and the holder record holds the new `id`."
+          },
+          {
+            "id": "WI-0342_REQ_006_AC_003",
+            "description": "When the `pid` of a lost holder's record names a live process that is not that holder (the record of a killed dispatcher whose `pid` was changed to that of an unrelated process the test started), `sdlc dispatcher start` exits 0 and takes the repository, and the unrelated process is still running afterwards. The same holds when the process id recorded for one of the lost holder's agents names an unrelated live process."
+          },
+          {
+            "id": "WI-0342_REQ_006_AC_004",
+            "description": "While dispatcher A runs with an agent, its holder record is replaced by a record with another `id`. Within one lease period A's agent process and A's process have ended; the holder record, every claim file and the event log are byte for byte as they were directly after the replacement."
+          },
+          {
+            "id": "WI-0342_REQ_006_AC_005",
+            "description": "A session started by scripts/launch.mjs with a stub `claude` writes a holder record with an `id` and `mode` `attended`. When that record is replaced by one with another `id` while the session runs and the session then ends, the record is still the other holder's. A session that ends while it holds the repository removes its record, and `--take-over` replaces the record of a session whose process is gone, as before. A `--take-over` launch that finds, when it replaces the stale record, that another holder has taken the repository since it read the record, exits 1, leaves that holder's record unchanged and starts no `claude`. When the launcher of a session was killed (SIGKILL) while its `claude` process runs, `status` reports `running` and `sdlc dispatcher start` exits 2 with `reason` `held`; once that `claude` process has ended, `status` reports `lost` and `sdlc dispatcher start` exits 0 with a new holder."
+          }
+        ]
+      },
+      {
+        "id": "WI-0342_REQ_007",
+        "name": "stop",
+        "description": "`sdlc dispatcher stop` must stop the unattended dispatcher of a repository, in an orderly way or, with `--force`, at once and with every process it started. It takes `--repository <path>`, `--force`, `--timeout <seconds>` (how long an orderly stop waits; an integer of at least 0, default 30) and `--json`; with `--json` it prints, whenever it exits 0 or 3, one cli-dispatcher-stop/v1 document (new closed schema schemas/sdlc-cli-dispatcher-stop/v1/sdlc-cli-dispatcher-stop.schema.json): `schema`, `stopped`, `forced`, `stopping`, `reason` and `holder`. Without `--force` it asks the running dispatcher to stop: the dispatcher starts no further agent, lets its running agents end, then releases its record, records the end of the run with reason `stopped` and exits. The command exits 0 with `stopped` true when the dispatcher has exited within the timeout, and 3 with `stopped` false and `stopping` true when it has not; the dispatcher then still stops once its agents have ended. With `--force` it ends the dispatcher's process and every process the dispatcher started, with their descendants, also one that runs in a session or process group of its own and one whose own parent has already exited, and signals only those processes; it returns when none of them is running, removes the holder record when it still holds that holder's `id`, records the end of the run with reason `forced`, and exits 0 with `stopped` and `forced` true. `--force` for a `lost` holder ends what is left of it in the same way; without `--force` a `lost` holder is not stopped: the command exits 1 with one line that says the holder is lost and names `--force`, and changes nothing. Without a holder the command exits 0 with `stopped` false and `reason` `not-running`. A holder of mode `attended` is never stopped: the command exits 1 with one line that names the session.",
+        "reason": "Request, bullet 1: \"stop a dispatcher without a terminal ... an orderly exit\"; bullet 4: \"A forced stop leaves no running child process.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0342_REQ_007_AC_001",
+            "description": "With two requests and a planner cap of 1, `sdlc dispatcher stop --json` given while the first agent runs: the dispatcher starts no agent after it, the running agent ends by itself, its claim is released and its `agent-finished` event is logged, and the dispatcher's process ends; `stop` exits 0 with `stopped` true and `forced` false, and `status` reports `not-running` with `lastRun.reason` `stopped`. With a `--timeout` shorter than the agent still runs, `stop` exits 3 with `stopped` false and `stopping` true while the agent is still running, and the dispatcher exits as above once the agent has ended."
+          },
+          {
+            "id": "WI-0342_REQ_007_AC_002",
+            "description": "`sdlc dispatcher stop --force --json` given while an agent runs that has started a child process in a session of its own, and a second process, also in a session of its own, through an intermediate process that has already exited: the command exits 0 with `stopped` and `forced` true, and when it returns none of the dispatcher's process, the agent's process and those two processes is running; the orchestrator state holds no holder record, and `status` reports `not-running` with `lastRun.reason` `forced` and no running agent. A process that the test started itself, outside the dispatcher, is still running."
+          },
+          {
+            "id": "WI-0342_REQ_007_AC_003",
+            "description": "Without a holder, `stop` and `stop --force` exit 0 with `stopped` false and `reason` `not-running`, and the orchestrator state is byte for byte as before. For a holder of mode `attended` they exit 1 with one line that names the session, and the session's launcher process, its `claude` process and its record remain. For a `lost` holder whose agent still runs, `stop` exits 1 with a line that names `--force`, and the record and the agent remain; `stop --force` then ends that agent and removes the record."
+          }
+        ]
+      },
+      {
+        "id": "WI-0342_REQ_008",
+        "name": "headless-agent-probe",
+        "description": "How an agent definition runs without a terminal must be established with the real Claude Code before the dispatcher is built on it, and the dispatcher must not widen what agents may do. Before the dispatcher starts its first agent in code, a probe in temporary directories with the real Claude Code establishes the arguments with which `claude` runs one sdlc agent definition with a prompt and without a terminal, the definition being loaded with `--add-dir` as from an installed bundle, and what then holds: whether the definition's guard hook runs, whether the process ends by itself with an exit status when the agent has finished, and what happens to a tool call that the permission mode and the user's Claude Code settings do not allow in advance. The dispatcher starts its agents with the arguments the probe showed to work. It passes the permission mode of `--permission-mode`, otherwise the launcher's default, and never chooses another one itself (WI-0342_REQ_002).",
+        "reason": "Request, bullet 1: \"start ... a dispatcher without a terminal\". Planning could not check how the real Claude Code runs an agent definition without a terminal, so the plan states no such behavior and has the implementation establish it first, as WI-0346_REQ_001 does for its sandbox and the planning probe of WI-0300 did for `--add-dir`.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0342_REQ_008_AC_001",
+            "description": "The implementation result records the probe, made before the dispatcher started an agent in code: the Claude Code version; the command line used; and, each with the observation that shows it, whether the guard hook of the agent definition ran for a tool call (a command the guard blocks was refused), whether the process ended by itself and with which exit status, and what happened to a tool call that was not allowed in advance under the default permission mode (it was asked for, refused, or run). The command line the dispatcher builds for an agent is the probed one, and SKILL.md states what an unattended run therefore needs from the user's Claude Code permission settings."
+          }
+        ]
+      },
+      {
+        "id": "WI-0342_REQ_009",
+        "name": "documentation-and-unchanged-behavior",
+        "description": "SKILL.md and the command help must describe the supported way, and apart from these changes existing behavior must stay as it is. SKILL.md lists the three commands in its command table and describes them in a section of its own. Each command declares its help as every command does. The attended launch (`sdlc launch`, scripts/launch.mjs) keeps its options, messages, exit statuses and the session it starts, apart from the holder record of WI-0342_REQ_005 and WI-0342_REQ_006. The dispatch classification (`sdlc work-item dispatch agents`), the agent definitions, the agent guard and the configuration keys are unchanged, and the gates pass.",
+        "reason": "Request, title: \"Define a supported way to start, watch and stop an unattended dispatcher\": the definition is the guide and the help. The one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0342_REQ_009_AC_001",
+            "description": "SKILL.md names `sdlc dispatcher start`, `sdlc dispatcher status` and `sdlc dispatcher stop` in its command table and describes, in a section of its own: each command's options, exit statuses and schema; the holder record with `id`, `mode`, `heartbeatAt` and `leaseSeconds`, and when a holder is `running`, `lost` or absent; the reasons for waiting work that the status shows in `blocked` and `pauses`; the five stages an unattended dispatcher starts, that it starts no other stage, no merge train, no branch refresher and no request filer, and that this limit stands until WI-0346; the rule for runs without progress; the replacement of a lost holder; the orderly and the forced stop; and how a program keeps a repository worked on (start, read `status`, and start again when `state` is `not-running` and `progress.startable` is above 0). `sdlc dispatcher --help` lists the three commands, and the help of each command lists every option it registers and every exit status it produces."
+          },
+          {
+            "id": "WI-0342_REQ_009_AC_002",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0342/; it lists no file under .claude/agents/ or .claude/hooks/, not src/core/work-item-dispatch-agents.ts, not config/defaults.json and no file under schemas/sdlc-config/. No existing test is removed and none has an assertion changed, apart from the entries added to the pinned command lists. `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 and `node ./bin/cli.js work-item validate --work-item WI-0342 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0342/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the command group `sdlc dispatcher` with `start`, `status` and `stop` and three response schemas. Existing commands keep their options and output; the owner record of the entry lock gains the properties `id` and `mode`, and scripts/launch.mjs keeps its options, messages and exit statuses.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
