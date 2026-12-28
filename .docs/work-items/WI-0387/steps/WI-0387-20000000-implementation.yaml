@@ -1,0 +1,135 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0387
+taskUid: WI-0387-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Stop pre-push from requiring 1.0.0 for a completed major work item on a 0.x baseline
+objective: Make the release check of prePush in scripts/git_hooks.mjs accept a 0.x version from the next minor version on, or 1.0.0, when the baseline is 0.x and the highest completed impact is major, and update the two documents that state the rule.
+references:
+  required:
+    - .docs/work-items/WI-0387/work-item.json
+    - .docs/work-items/WI-0387/steps/WI-0387-10000000-test-strategy.yaml
+    - scripts/git_hooks.mjs
+    - SKILL.md
+    - .docs/release-methodology.md
+    - tests/git-hooks.test.ts
+  informational:
+    - .docs/work-items/WI-0146/steps/WI-0146-20000000-implementation.yaml
+    - .docs/work-items/WI-0218/work-item.json
+dependsOn:
+  - WI-0387-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0387/steps/WI-0387-20000000-implementation.yaml
+    - scripts/git_hooks.mjs
+    - SKILL.md
+    - .docs/release-methodology.md
+    - tests/git-hooks/WI-0387.test.ts
+  commitSubject: "WI-0387: fix(hooks): do not require 1.0.0 for a 0.x release"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0387
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Replace the exact comparison of prePush by an accepted range for a 0.x baseline and a major impact, check the tag of the accepted package.json version, adapt the finding, update SKILL.md and .docs/release-methodology.md, and add three marked tests in tests/git-hooks/WI-0387.test.ts.
+    changeTypes:
+      - production-code
+      - test-code
+      - documentation
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0387-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0387#work-item.json#requirement/WI-0387_REQ_001
+        purpose: The accepted versions and the required tag.
+        required: true
+      - id: WI-0387-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0387#work-item.json#requirement/WI-0387_REQ_002
+        purpose: The two documents.
+        required: true
+      - id: WI-0387-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0387#work-item.json#requirement/WI-0387_REQ_003
+        purpose: Everything else stays.
+        required: true
+    objectives:
+      - id: WI-0387-20000000_OBJ-001
+        statement: A completed major work item on a 0.x baseline no longer requires 1.0.0, and a version outside the accepted range or without its tag is refused.
+        inputRefs:
+          - WI-0387-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0387-10000000#test-case/WI-0387-10000000_TC-ACCEPTED
+          - WI-0387-10000000#test-case/WI-0387-10000000_TC-REFUSED
+      - id: WI-0387-20000000_OBJ-002
+        statement: SKILL.md section 7 and the release methodology state the rule.
+        inputRefs:
+          - WI-0387-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0387-10000000#test-case/WI-0387-10000000_TC-DOCS
+      - id: WI-0387-20000000_OBJ-003
+        statement: Every other version rule is unchanged and the gates pass.
+        inputRefs:
+          - WI-0387-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0387-10000000#test-case/WI-0387-10000000_TC-OTHER-RULES
+          - WI-0387-10000000#test-case/WI-0387-10000000_TC-GATES
+    ownedPaths:
+      - scripts/git_hooks.mjs
+      - SKILL.md
+      - .docs/release-methodology.md
+      - tests/git-hooks/WI-0387.test.ts
+    nonGoals:
+      - Do not change releaseBaseline, highestAnnotatedSemverTag, changedCompletedWorkItems, sdlc.releasePolicy, the other hooks, or the rule for minor and revision impacts and for baselines of 1.0.0 and above.
+      - Do not change the version the planned release commands compute, or a record of another work item.
+      - Do not change an existing test, and do not push or create a tag outside the temporary repositories of the tests.
+    steps:
+      - Rebase the context branch onto the current master first; never merge master into it. WI-0118, WI-0172, WI-0338 and WI-0367 also change scripts/git_hooks.mjs or SKILL.md; when one has landed, keep its change and apply this one to the check as it then stands.
+      - "If WI-0218 has landed first, the check runs for each pushed tag instead of once for each push: apply the accepted range of WI-0387_REQ_001 there. When the code or a pinning test lives in a path this task does not own, request it with `STATE scope-request`; when the wording of a criterion or test case names the replaced one-release check, request the wording with `STATE amend-request`."
+      - In prePush of scripts/git_hooks.mjs, when the major version of the baseline is 0 and the highest completed impact is major, accept the package.json version when it is a 0.x version not below the baseline raised by a minor impact, or 1.0.0; compare versions numerically. Otherwise keep the exact comparison. Pass the accepted package.json version to the tag check. The refusal in this case names the package.json version and the lowest accepted version, says that 1.0.0 is accepted too, and gives a remediation as every finding does.
+      - State the rule in the pre-push bullet of SKILL.md section 7 and in "How the version is chosen" of .docs/release-methodology.md, as WI-0387_REQ_002_AC_001 says. The computed version of the methodology does not change.
+      - "Create tests/git-hooks/WI-0387.test.ts with the three executable cases of the strategy, following createPrePushRepository, commitFiles and runPrePush of tests/git-hooks.test.ts; those helpers are not exported, so the file has its own. Each test carries exactly one `// SDLC-TEST-CASE: WI-0387-10000000_TC-...` line for its case."
+      - Run the new tests once on the unchanged hook and record that ACCEPTED and REFUSED fail there; OTHER-RULES passes before and after, because it pins behavior that stays.
+      - Run yarn typecheck, yarn build, yarn test and node ./bin/cli.js work-item validate --work-item WI-0387 --json after the final edit, record each outcome, and record the inspection of the two documents.
+  result: null
