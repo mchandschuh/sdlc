@@ -1,0 +1,387 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0359",
+  "status": "planned",
+  "title": "Package stage and sdlc release deliver: hashed artifacts, a local package store and resumable delivery",
+  "type": "feature",
+  "priority": "high",
+  "authoredBy": "Claude Code session (owner request)",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Build the `package` stage of the release stage contract (WI-0356) and the command `sdlc release deliver <version>`, which runs the configured stages after `release` for a release that exists. A repository names its packages as entries of the new member `package.packages` of the release configuration: a name, a command in any language and the files the command produces. The stage runs through the runner of WI-0357 in a temporary checkout of the release commit, never in a working tree: the built-in `build` action runs the commands, `collect` takes the named files with their size and sha256, and `store` puts them into a local package store outside the repository, one location for each repository and version, which never overwrites a stored version. The stage receipt of the contract records the repository, the version, the commit and each file with its name, size, platform, sha256 and location; the hash is documented so that a consumer can reproduce it, and a file entry may also record further digests, such as the tree integrity of a Vector module, beside it. `sdlc release deliver <version>` delivers what is not delivered yet, continues an unfinished run, does nothing when all is delivered, and takes `--only <name>` for one destination or environment; the stages of later work items join one list. A failure leaves the tag alone, shows the stage as pending and raises one question in the human-questions inbox with the output of the failed invocation once its attempts are used up. The agent guard refuses the command to every agent role. No remote store, no publishing and no deploying are built.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0359-package-stage-release-deliver",
+      "created": false,
+      "rationale": "Isolates the package stage, the deliver command, the schema additions, the guard rule and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nThe owner asked on 2026-12-23 that \"ideally when each repository performs a release it also performs a publish/package operation\nthat is versioned and hashed accordingly\". WI-0343 plans no package. This replaces the unfiled draft `vector-release-packages`.\n\nPart of the release delivery design the owner approved on 2026-12-23. The owner requires this set for the ongoing Vector\nintake work.\n\n## Required behavior\n\n- Packages are named entries: a command in any language and the files it produces. sdlc does not know build tools.\n- The build runs in a temporary checkout of the release commit, never in a working tree.\n- The receipt records repository, version, commit, and each file's name, size, platform, sha256 and location.\n- Packages go to a replaceable store. The first is a local directory outside the repository, one location for each repository\n  and version. A later store can keep metadata and a pointer in Vector and the bytes in an encrypted bucket, without changing\n  what a release records.\n- A stored version is never overwritten; the same version with other content is refused.\n- The hash is computed in a documented way a consumer can reproduce. For Vector modules it equals the tree integrity of\n  Vector's `NodeModuleSourceVerifier`, or the release records both.\n- `sdlc release deliver <version>` runs the configured stages after `release` for an existing release, by hand or started by\n  WI-0343. It resumes what is missing and does nothing when all is done. `--only <name>` limits it to one destination or\n  environment. Stages that later items add join it.\n- A failure leaves the tag alone, stays visible as pending, and raises one question with the output once retries are used up.\n- Agents cannot run it.\n\n## Scope limits\n\nNo remote store, no publishing and no deploying.\n",
+    "sha256": "5b4daeb6c5de6d7b9a87773395495e15da734c7b186623ddd62b70fdedd04145"
+  },
+  "dependsOn": [
+    "WI-0338",
+    "WI-0341",
+    "WI-0356",
+    "WI-0357"
+  ],
+  "scope": [
+    {
+      "name": "package-configuration",
+      "description": "Add the member `packages` to `PackageStage` of schemas/sdlc-release-config/v1/sdlc-release-config.schema.json (created by WI-0356), which `release.json` and `package.stage.json` both use, and describe it in .docs/release-stage-contract.md.",
+      "reason": "Request: \"Packages are named entries: a command in any language and the files it produces.\" .docs/release-stage-contract.md of WI-0356 leaves the setting to this work item: \"These schemas have no setting for which files the built-in `collect` takes: the work item that builds the package stage (WI-0359) defines that.\""
+    },
+    {
+      "name": "package-stage",
+      "description": "Add the package stage under src/core/release-package/ (new directory): the built-in actions of `build`, `collect` and `store` that the runner of WI-0357 runs as its built-in layer, the temporary checkout of the release commit, the check of the package report, and the writer of the package receipt. Extend the runner under src/core/release-runner/ only where the steps of the implementation task say.",
+      "reason": "Request: \"The build runs in a temporary checkout of the release commit, never in a working tree.\" and \"The receipt records repository, version, commit, and each file's name, size, platform, sha256 and location.\" WI-0357 ships no built-in action and no receipt writer: each stage work item adds them."
+    },
+    {
+      "name": "local-package-store",
+      "description": "Add the local package store, `<sdlc home>/repositories/<slug>-<id8>/``packages/<version>/`, written by the built-in `store` action, with the rule that a stored version is never overwritten.",
+      "reason": "Request: \"Packages go to a replaceable store. The first is a local directory outside the repository, one location for each repository and version.\" and \"A stored version is never overwritten; the same version with other content is refused.\""
+    },
+    {
+      "name": "file-digests",
+      "description": "Add the optional member `digests` to `FileEntry` of schemas/sdlc-release-invocation-output/v1/sdlc-release-invocation-output.schema.json (created by WI-0356), which the event and the stage receipt schemas take by `$ref`, and document how `sha256` and `size` are computed.",
+      "reason": "Request: \"The hash is computed in a documented way a consumer can reproduce. For Vector modules it equals the tree integrity of Vector's `NodeModuleSourceVerifier`, or the release records both.\""
+    },
+    {
+      "name": "deliver-command",
+      "description": "Add `sdlc release deliver <version>` (src/core/release-deliver.ts, src/cli/commands/release/deliver.command.ts) with `--only <name>`, the list of delivery stages, its help metadata, golden help file and characterization rows.",
+      "reason": "Request: \"`sdlc release deliver <version>` runs the configured stages after `release` for an existing release, by hand or started by WI-0343. It resumes what is missing and does nothing when all is done. `--only <name>` limits it to one destination or environment. Stages that later items add join it.\""
+    },
+    {
+      "name": "failure-question",
+      "description": "Raise one question in the human-questions inbox for a failed stage, through `askQuestion` of src/core/human-question-write.ts, and add the origin values `sdlc-release` (agent) and `release-deliver` (stage) to schemas/human-question/v1/human-question.schema.json, to the lists of src/core/human-question-write.ts and to the help of `sdlc question ask`.",
+      "reason": "Request: \"A failure leaves the tag alone, stays visible as pending, and raises one question with the output once retries are used up.\" human-question/v1 closes `origin.agent` to eight agent names and `origin.stage` to the stages of agents, and the release command is neither."
+    },
+    {
+      "name": "agent-guard",
+      "description": "Make .claude/hooks/sdlc-agent-guard.mjs refuse `sdlc release deliver` to every role and to the calls of other agents.",
+      "reason": "Request: \"Agents cannot run it.\""
+    },
+    {
+      "name": "documentation",
+      "description": "Describe the command, the package configuration, the store, the receipt, the hash, the question and the guard rule in SKILL.md; bring .docs/release-stage-contract.md, .docs/release-methodology.md and .docs/human-questions-design.md in line.",
+      "reason": "SKILL.md section 2 lists every command; .docs/release-methodology.md says \"A work item that changes the release process updates this document in the same change.\"; and the request asks for a hash \"computed in a documented way\"."
+    },
+    {
+      "name": "tests",
+      "description": "Add the marked tests in tests/release/WI-0359.test.ts and tests/release/WI-0359-process.test.ts with their helpers in tests/support/release-deliver.ts, and the marked guard test in tests/agent-definitions/WI-0359.test.ts.",
+      "reason": "Every acceptance criterion is proven by a marked test or a recorded command run."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-remote-store-publish-or-deploy",
+      "description": "Build no remote store, no store setting, no publishing and no deploying: no `publish` or `deploy` stage, destination, environment, `sdlc release status`, `promote` or `rollback`, and no network access. A configured `publish` or `deploy` stage is not run by `sdlc release deliver` until its work item joins it (WI-0360, WI-0362). Add no key to the sdlc configuration: the local store has a fixed place in the sdlc home.",
+      "reason": "Scope limit: \"No remote store, no publishing and no deploying.\"",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-config/",
+        "config/defaults.json",
+        ".claude/scripts/sdlc-configuration.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "rest-of-the-contract-unchanged",
+      "description": "Change the contract of WI-0356 only by the two additions of this work item, `packages` in the release configuration schema and `digests` in the file entry of the invocation output schema, and the text of .docs/release-stage-contract.md that describes them, the built-in actions of the package stage and how a receipt records them, the store and where the receipts are kept. Do not change the other five schemas of WI-0356 (the description of `Attempt.id` in the stage receipt schema stays as it is), the run record schema of WI-0357 or the release receipt of WI-0341.",
+      "reason": "The request names the packages and the hash; the stage, step, hook, invocation, layer and receipt rules are WI-0356's, the run record is WI-0357's and the release receipt is WI-0341's.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-release-stage-config/",
+        "schemas/sdlc-release-environment/",
+        "schemas/sdlc-release-description/",
+        "schemas/sdlc-release-event/",
+        "schemas/sdlc-release-stage-receipt/",
+        "schemas/sdlc-release-run/",
+        "schemas/sdlc-release-receipt/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-release-command-changes",
+      "description": "Do not change `sdlc release check`, `sdlc release create`, `sdlc release baseline` or `sdlc release run` and their reports, the version rule, or the primary-branch resolver. The runner changes only where the implementation task says, and `sdlc release run` behaves as before.",
+      "reason": "The request asks for the package stage and one new command; those commands belong to WI-0216, WI-0217, WI-0340, WI-0341 and WI-0357.",
+      "forbiddenFileWrites": [
+        "src/core/primary-branch.ts",
+        "src/core/release-check.ts",
+        "src/core/release-create.ts",
+        "src/core/release-baseline.ts",
+        "src/core/release-receipt.ts",
+        "src/cli/commands/release/check.command.ts",
+        "src/cli/commands/release/create.command.ts",
+        "src/cli/commands/release/baseline.command.ts",
+        "src/cli/commands/release/run.command.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-process-or-installer-changes",
+      "description": "Do not change an agent definition, an orchestrator script, a Git hook, the installer, the shim or the launcher. The guard refuses the command to every role, so no definition has to name it. Nothing starts `sdlc release deliver` automatically: WI-0343 does.",
+      "reason": "The request names the agent guard only, and says the command is run \"by hand or started by WI-0343\".",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/scripts/",
+        "scripts/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-delivery-in-this-repository",
+      "description": "Do not run `sdlc release deliver` in this repository, commit no release configuration for it, and create no tag, release or package here. Tests do not read, copy or write this repository's own .docs data, tags or configuration, the user's HOME, sdlc home or Git configuration, or the network; they use temporary repositories and a temporary sdlc home.",
+      "reason": "Which packages the sdlc repository builds is the owner's setting (WI-0366 releases sdlc itself), and the repository test policy.",
+      "forbiddenFileWrites": [
+        ".sdlc/",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0359_REQ_001",
+        "name": "package-entries",
+        "description": "The `package` stage of the release configuration must hold the packages of a repository as named entries, in the new member `packages`: an array in which each entry has a `name`, a `run` (the command that builds the package: a shell line or a program with its list of arguments, as the `run` of an invocation) and `files` (the files the command produces: each a path relative to the root of the checkout, or an object with that `path` and a `platform`). The member is added to `PackageStage` of schemas/sdlc-release-config/v1/sdlc-release-config.schema.json, so it is valid in `release.json` and in `package.stage.json`. The built-in action of the `build` step runs the command of each entry in the order of the array, each as one invocation whose `id` is the name of the entry, and the built-in action of the `collect` step takes exactly the files the entries name. sdlc holds no knowledge of a build tool or a language: the commands of the configuration are all that builds.",
+        "reason": "Request: \"Packages are named entries: a command in any language and the files it produces. sdlc does not know build tools.\" WI-0356 leaves the setting to this work item: \"These schemas have no setting for which files the built-in `collect` takes: the work item that builds the package stage (WI-0359) defines that.\"",
+        "amends": [
+          {
+            "ref": "WI-0356_REQ_002_AC_001",
+            "kind": "amends",
+            "reason": "The `package` stage of the release configuration schema also accepts the member `packages`, the named entries its built-in `build` and `collect` actions work from. The four stages, their steps, and the rejection of any other stage or step name stay as WI-0356_REQ_002_AC_001 states."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0359_REQ_001_AC_001",
+            "description": "The release configuration schema accepts a `package` stage whose `packages` holds two entries: one whose `run` is a shell line and whose `files` are plain paths, and one whose `run` is a list of a program and arguments and whose `files` hold an object with `path` and `platform`. The stage file schema accepts the same stage in `package.stage.json`. Both reject an entry without `name`, without `run` or without `files`; an empty `files`; an entry or a file object with an unknown member; and a path that is absolute or has a `..` segment. A `package` stage without `packages` validates as before, and the examples of the schema include a `package` stage with `packages`."
+          },
+          {
+            "id": "WI-0359_REQ_001_AC_002",
+            "description": "For a release whose configuration holds two packages, the first built by a shell line and the second by a program with a list of arguments, each of which writes the files its entry names, `sdlc release deliver <version>` runs the two commands once each, in the order of the array, and the package receipt (WI-0359_REQ_003) lists exactly the files the two entries name, each with the `platform` its entry gives and without one where the entry gives none. A file that a command writes and no entry names is not in the receipt and not in the store."
+          },
+          {
+            "id": "WI-0359_REQ_001_AC_003",
+            "description": "A configuration in which two entries have the same `name`, or two named files have the same file name, is refused before any invocation starts: exit status 1, one line that names them, and nothing stored or written. When a file that an entry names does not exist as a regular file after `build`, the stage fails, the line names the file, nothing is stored and no receipt is written."
+          }
+        ]
+      },
+      {
+        "id": "WI-0359_REQ_002",
+        "name": "temporary-checkout",
+        "description": "The package stage must run in a temporary checkout of the release commit that sdlc creates outside the repository's directory, never in a working tree: the invocations of the stage run with that checkout as their root, and neither the main checkout nor a linked worktree of the repository is read for the build or written by it. The checkout is kept only while its run is unfinished, so that the run can be continued, and is removed when the stage has succeeded.",
+        "reason": "Request: \"The build runs in a temporary checkout of the release commit, never in a working tree.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0359_REQ_002_AC_001",
+            "description": "While the main checkout has another commit than the release commit checked out and holds an uncommitted change to a tracked file and an untracked file, the commands of the package stage run in a directory outside the repository's directory in which every tracked file has its content of the release commit and the untracked file does not exist. After the stage has succeeded that directory no longer exists; `git status --porcelain` of the main checkout and of a linked worktree print what they printed before; no file that a command wrote exists in either; and `HEAD`, the branches and `git worktree list` are as before."
+          }
+        ]
+      },
+      {
+        "id": "WI-0359_REQ_003",
+        "name": "package-receipt",
+        "description": "When the package stage of a release has succeeded, sdlc must write its receipt: one JSON document valid against schemas/sdlc-release-stage-receipt/v1/sdlc-release-stage-receipt.schema.json (WI-0356) with the stage `package` and the result `success`. It names the release by the repository identifier, the version, the release commit and the tag, the commit whose configuration was used and the attempts of the run, and records each file with its `name` (the file name of its path), its `size`, its `sha256`, its `location` and, where the configuration gives one, its `platform`. The receipt is stored outside the release tree and outside the repository, as `<sdlc home>/repositories/<slug>-<id8>/``release-receipts/<version>/package/<run>.json`, and a written receipt is never changed. The files of the receipt are the package report of the run: the built-in `collect` action makes it, and a replaced action reports it as the contract states. sdlc computes the `size` and the `sha256` of every reported file it can read, and checks a report when the invocation that returned it ends: an invocation whose report fails a check has failed and stops the stage, whatever its failure setting says, so a `package` run succeeds only with a report that passed the checks. A run that has not succeeded writes no receipt.",
+        "reason": "Request: \"The receipt records repository, version, commit, and each file's name, size, platform, sha256 and location.\" WI-0356: stage receipts \"are stored outside the release tree\", and WI-0357 leaves writing them to the stage work items.",
+        "amends": [
+          {
+            "ref": "WI-0356_REQ_003",
+            "kind": "amends",
+            "reason": "In the `package` stage the failure setting of an action invocation does not override that the stage needs its report: a package report that sdlc rejects (a hash that differs, or files that would be lost with the temporary checkout), and a failed action invocation that leaves the run without its report, stop the stage also when the invocation is set to warn, because sdlc always keeps the file hashes (WI-0356_REQ_002). Every other failure of an invocation follows its failure setting as WI-0356_REQ_003 states."
+          },
+          {
+            "ref": "WI-0357_REQ_001_AC_003",
+            "kind": "amends",
+            "reason": "For a run whose caller gives the runner a check of the reports, as the package stage does, an action invocation that the check rejects stops the stage also when its failure setting is warn, and the stage does not go on after a failed action invocation set to warn when the check says that the run can no longer give its report. The contract already states that a reported hash that differs fails the stage. For a run without such a check, as `sdlc release run` starts it, WI-0357_REQ_001_AC_003 holds as worded."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0359_REQ_003_AC_001",
+            "description": "After the package stage of a release with two files, one of them with a platform, has succeeded, exactly one file exists below `<sdlc home>/repositories/<slug>-<id8>/``release-receipts/<version>/package/`. It is valid against the stage receipt schema, has the stage `package` and the result `success`, and names: as `release.repository` what `repositoryIdentifier` gives for the repository; the version; as `release.commit` and as `configurationCommit` the release commit; as `release.tag` the name of the tag and the id of its tag object; an attempt with an outcome for each invocation that ran, the two package commands by the names of their entries; and each of the two files with its file name, its size in bytes, the sha256 of its bytes, a `location` at which a file with exactly those bytes can be read, and the configured `platform` for the one and none for the other. The refs of the repository and the files of its checkouts are as before the run."
+          },
+          {
+            "id": "WI-0359_REQ_003_AC_002",
+            "description": "When the repository replaces the action of the `collect` step, the receipt lists the files that action reports, and sdlc computes the `sha256` and the `size` of every reported file itself: the receipt holds the `size` also when the report gives none. A report whose `sha256` differs from the bytes of the file fails the stage, also when the invocation that returned it is set to `onFailure: warn`: nothing is stored and no receipt is written. A `collect` action that ends without a package report fails the stage in the same way. In both cases a second `sdlc release deliver <version>` with nothing changed exits with status 1 again, writes no receipt and shows `package` as pending."
+          }
+        ]
+      },
+      {
+        "id": "WI-0359_REQ_004",
+        "name": "package-store",
+        "description": "The built-in action of the `store` step must put the collected files into the local package store: a directory outside the repository with one location for each repository and version, `<sdlc home>/repositories/<slug>-<id8>/``packages/<version>/` (the sdlc home is `SDLC_HOME` when it is set and not empty, otherwise `~/.sdlc`), which holds each file under its `name`. The `location` of a file in the receipt is the path of the stored file. The store is replaceable: a repository that replaces the action of the `store` step stores the files itself and reports where they are, and the receipt then records those locations with the names, sizes and hashes of the collected files, so that what a release records does not depend on the store. The temporary checkout is removed when the stage has succeeded, so a stage whose report still names a file inside that checkout when its last action invocation ends fails. No remote store and no setting that selects a store is built.",
+        "reason": "Request: \"Packages go to a replaceable store. The first is a local directory outside the repository, one location for each repository and version. A later store can keep metadata and a pointer in Vector and the bytes in an encrypted bucket, without changing what a release records.\" WI-0356 already lets a repository replace the action of `store`: \"A replaced `store` may write the package report again, with the locations of the stored files and the same hashes.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0359_REQ_004_AC_001",
+            "description": "After the package stage of version `X.Y.Z` has succeeded with the built-in `store` action, `<sdlc home>/repositories/<slug>-<id8>/``packages/X.Y.Z/` below the temporary sdlc home holds exactly the files of the receipt, each under its `name` with the bytes the command wrote, and each `location` of the receipt is the path of that file. A second version of the same repository is stored beside it, in its own location, and the first is unchanged. Nothing is written below the repository's directory."
+          },
+          {
+            "id": "WI-0359_REQ_004_AC_002",
+            "description": "With the action of `store` replaced by a command that copies the collected files to another directory and reports them with those locations, the receipt records the reported locations with the names, sizes and hashes of the collected files, and the local store holds no location for the version. A replaced `store` whose report gives a file another `sha256` than the collected one fails the stage, and no receipt is written; a second run with nothing changed fails in the same way, and the next run after the cause is removed completes the stage and writes the receipt. A replaced `store` that returns no report, so that the reported files still lie in the temporary checkout, fails the stage, and no receipt is written."
+          }
+        ]
+      },
+      {
+        "id": "WI-0359_REQ_005",
+        "name": "never-overwritten",
+        "description": "The local package store must never overwrite a stored version. A version whose location already holds exactly the files that are to be stored, with the same names and the same bytes, counts as stored and is left as it is. A version whose location holds anything else is refused: the `store` step fails, every stored file keeps its bytes, and no receipt is written. The location of a version appears complete or not at all, so that an interrupted store is never taken for a stored version, and a run that is continued after its files were stored finishes from what is stored instead of building again: an unfinished run is continued, and a run that has succeeded without a receipt gets its receipt from its record and is not run again.",
+        "reason": "Request: \"A stored version is never overwritten; the same version with other content is refused.\" With \"It resumes what is missing\", the rule has to hold across interrupted and repeated runs.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0359_REQ_005_AC_001",
+            "description": "When the location of the version already holds exactly the files that the stage collects, with the same bytes, and no receipt exists, the stage succeeds: the stored files are not written again (their modification times are unchanged), no file is added, and the receipt is written with their locations."
+          },
+          {
+            "id": "WI-0359_REQ_005_AC_002",
+            "description": "When the location of the version holds a file of the same name with other bytes, and when it holds a further file, the `store` step fails and the command exits with status 1; every stored file has the bytes it had, no file is added or removed, no receipt is written, and the stage is pending (WI-0359_REQ_008)."
+          },
+          {
+            "id": "WI-0359_REQ_005_AC_003",
+            "description": "A store that is interrupted after it has written files and before the location of the version exists leaves no location for the version, and a later store of the same files succeeds."
+          },
+          {
+            "id": "WI-0359_REQ_005_AC_004",
+            "description": "When the package command would write other bytes if it ran again, and the command is killed after the `store` step has completed and before the run has ended, or is interrupted after the run has succeeded and before the receipt is written, the next `sdlc release deliver <version>` runs no package command, writes the receipt for the files that are stored, with their hashes, and exits 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0359_REQ_006",
+        "name": "documented-hash",
+        "description": "The hash of a package file must be computed in a documented way that a consumer can reproduce: `sha256` is the SHA-256 of the bytes of the file, written as 64 lowercase hexadecimal characters, and `size` is the number of those bytes; .docs/release-stage-contract.md and SKILL.md say so and say how a consumer checks a file it reads from its `location`. The tree integrity of Vector's `NodeModuleSourceVerifier` is a hash over a directory tree, in an order that follows the locale of the process, so it cannot equal the hash of a file and sdlc does not compute it. The release therefore records both: a file entry of a package report and of a receipt may hold, beside its `sha256`, the new member `digests`, a map from a name the repository chooses to a value. A repository reports it through a replaced `collect` action; sdlc records it in the receipt unchanged and neither computes nor checks it.",
+        "reason": "Request: \"The hash is computed in a documented way a consumer can reproduce. For Vector modules it equals the tree integrity of Vector's `NodeModuleSourceVerifier`, or the release records both.\" Read in the vector repository on 2026-12-28 (src/core/modules/NodeModuleSourceVerifier.ts, function `treeIntegrity`): it hashes, for every regular file of a module directory, the text `<byte length of the name>:<name>:<size>:` and the bytes, with the entries of each directory in the order of `localeCompare`, and gives `sha256:<hex>`. That order depends on the locale (vector request draft `WI-0016-reviewer-integrity-locale`), and it differs from code-unit order for names such as `README.md` and `index.mjs` (measured in .claude/.scratch/WI-0359/planner-locale-order.mjs), so sdlc cannot give the same value on every machine and the request's second alternative applies.",
+        "amends": [
+          {
+            "ref": "WI-0356_REQ_002_AC_004",
+            "kind": "amends",
+            "reason": "A file entry of a stage report or a stage receipt may also hold `digests`, a map of further named digests that the repository reports. The `sha256` stays required: a file entry without one is still rejected by the invocation output schema and by the stage receipt schema."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0359_REQ_006_AC_001",
+            "description": ".docs/release-stage-contract.md and SKILL.md state that `sha256` is the SHA-256 of the bytes of the file in 64 lowercase hexadecimal characters and `size` the number of those bytes, and name a command with which a consumer computes both for a file read from its `location`. For every file of a package receipt, the `sha256` and the `size` equal the values computed in that way from the bytes at its `location`."
+          },
+          {
+            "id": "WI-0359_REQ_006_AC_002",
+            "description": "The invocation output schema accepts a file entry with `digests` that maps one or more names to non-empty strings, and rejects an empty `digests`, a value that is not a non-empty string, and a file entry with `digests` and no `sha256`; the stage receipt schema accepts and rejects the same file entries. When a replaced `collect` action reports a file with its `sha256` and a `digests` entry, the receipt holds that file with the `sha256` sdlc computed and the `digests` exactly as reported. .docs/release-stage-contract.md names `digests` among the places that accept names the schemas do not list, and states that it is where a repository records the tree integrity of a Vector module, that this value is not the `sha256` of the file, and that sdlc neither computes nor checks it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0359_REQ_007",
+        "name": "release-deliver",
+        "description": "`sdlc release deliver <version>` must run the configured stages after `release` for a release that exists. A release exists when the annotated tag `<version>` and the release receipt of WI-0341 at `refs/sdlc/release-receipts/<version>` both exist and the receipt names the commit and the tag object of that tag. The command builds the release description of the run from them: the version, the release commit, the tag, the previous release and the completed work items from the release receipt, the repository identifier, the primary branch, and the parent of the release commit as `sourceCommit`. It reads the configuration of the release commit and runs each delivery stage through the runner of WI-0357, in the order of the contract. A stage, or one destination or environment of it, is delivered when it has a receipt with the result `success`. The command runs only what is not delivered, continues an unfinished run as the runner resumes it, and does nothing when all is delivered. `--only <name>` limits the destinations and environments it delivers to the one named. The delivery stages are one list in src/core/release-deliver.ts, which holds `package` in this work item; a later work item joins its stage by adding it to that list. A person runs the command by hand and a program such as WI-0343 starts it in the same way: it needs no option, variable or record that authorizes the run.",
+        "reason": "Request: \"`sdlc release deliver <version>` runs the configured stages after `release` for an existing release, by hand or started by WI-0343. It resumes what is missing and does nothing when all is done. `--only <name>` limits it to one destination or environment. Stages that later items add join it.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0359_REQ_007_AC_001",
+            "description": "Each of these ends the command with exit status 1 and one line on standard error that names the cause, starts no invocation and writes no receipt, store location, run record or question: a version for which no tag exists; a tag that has no release receipt at `refs/sdlc/release-receipts/<version>`; a release receipt that names another commit or tag object than the tag; a missing version, a version that is not `X.Y.Z`, and a repeated `--only`. For a release whose configuration at the release commit holds no `package` stage, the command says that nothing is configured to deliver, starts and writes nothing, and exits 0."
+          },
+          {
+            "id": "WI-0359_REQ_007_AC_002",
+            "description": "The event that an invocation of the package stage receives holds a release description that is valid against schemas/sdlc-release-description/v1/sdlc-release-description.schema.json and names the repository identifier, the primary branch, the parent of the release commit as `sourceCommit`, the version, the release commit, the tag with its name and tag object, and the previous release and the completed work items as the release receipt holds them. The configuration is that of the release commit: a change to `.sdlc/release/` that is committed on the primary branch after the release, and one that is uncommitted in the checkout, change nothing of what runs."
+          },
+          {
+            "id": "WI-0359_REQ_007_AC_003",
+            "description": "After a run that delivered the release, a second `sdlc release deliver <version>` starts no invocation, writes no receipt and no file of the store, says that the release is delivered and exits 0."
+          },
+          {
+            "id": "WI-0359_REQ_007_AC_004",
+            "description": "After a run in which the package stage failed, and after a run that was killed while the command of the second of two packages ran, the next run of the command, with the cause of the failure removed, completes the stage: it exits 0, the receipt lists the files of both packages, and the store holds them."
+          },
+          {
+            "id": "WI-0359_REQ_007_AC_005",
+            "description": "The delivery function of src/core/release-deliver.ts takes the list of delivery stages, by default the list the command uses. Called with a list that holds, after `package`, a further stage with two targets of which one has a receipt with the result `success`, it runs that stage for the other target only, after `package`; it runs `package` first when `package` is not delivered and not at all when it is; and when every stage and target of the list is delivered it runs nothing."
+          },
+          {
+            "id": "WI-0359_REQ_007_AC_006",
+            "description": "With that list, `--only <name>` naming one of the two targets runs the further stage for that target only, also when the other target is not delivered, and still runs `package` first when `package` is not delivered. A `--only` name that is no destination or environment of a stage of the list is refused before anything starts, with exit status 1 and one line that names it; with the list of this work item, which holds `package` only, that is every name."
+          }
+        ]
+      },
+      {
+        "id": "WI-0359_REQ_008",
+        "name": "failure-pending-question",
+        "description": "A failure of a delivery stage must leave the release as it is: the tag, the release commit and the release receipt do not change. The stage stays visible as pending: the command prints for each delivery stage whether it is delivered or pending, names the failed invocation of a pending stage, and exits with status 1; every later run shows the stage as pending until it has succeeded. Once the failed invocation has used up its attempts (the `attempts` of the contract; the command adds no retries of its own), the command raises one question in the human-questions inbox that names the release, the stage and the failed invocation and holds the end of the output of its last attempt, taken from the log of the runner, which holds no value of a secret variable. While that question is `open` or `answered`, a further failure of the same stage of the same release raises no second question. The question blocks no work item, and its origin is the new value `sdlc-release` of `origin.agent` and the new value `release-deliver` of `origin.stage` of human-question/v1: the release command is no agent.",
+        "reason": "Request: \"A failure leaves the tag alone, stays visible as pending, and raises one question with the output once retries are used up.\" The question inbox is the human-questions inbox of SKILL.md section 2 (WI-0360 names it: \"through the question inbox\"), whose schema closes `origin.agent` to eight agent names and `origin.stage` to the stages of agents.",
+        "amends": [
+          {
+            "ref": "WI-0205_REQ_001",
+            "kind": "amends",
+            "reason": "`origin.agent` of human-question/v1 also accepts `sdlc-release`, the release command, which is no agent definition, and `origin.stage` also accepts `release-deliver`. The eight agent names and the stages of the design stay, and every other part of the entry is unchanged."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0359_REQ_008_AC_001",
+            "description": "After a run in which the command of a package exits with a non-zero status on every attempt, the command exits with status 1 and its output names `package` as pending with the `id` of the failed invocation; `git for-each-ref refs/tags refs/sdlc` prints what it printed before the run and the tag still names the release commit; no package receipt exists and the store holds no location for the version. A second run with the same failure again exits with status 1 and names the stage as pending."
+          },
+          {
+            "id": "WI-0359_REQ_008_AC_002",
+            "description": "When the failing invocation has `attempts` 2, it is run twice, and after the second failure exactly one new entry exists in `.docs/human-questions/` on the primary branch. It is `open` and valid against human-question/v1, has the origin agent `sdlc-release` and stage `release-deliver`, an empty `blocks`, a title that names the version and the stage, and at least one option whose action has the kind `user`. Its text names the failed invocation and holds a line that the invocation wrote in its last attempt and none that it wrote in an earlier attempt, does not hold the value of a variable that the invocation marks secret and wrote, and holds at most the last 100 lines of the log. A second failing run adds no entry while the first is `open`. A run that succeeds raises no question, also when an invocation of it failed on its first attempt and succeeded on its second."
+          },
+          {
+            "id": "WI-0359_REQ_008_AC_003",
+            "description": "schemas/human-question/v1/human-question.schema.json accepts an entry whose origin has the agent `sdlc-release` and the stage `release-deliver`, and still rejects an agent and a stage outside its lists. `sdlc question list` lists the question the command raised and `sdlc question show` prints it; `sdlc question ask --agent sdlc-release --stage release-deliver` is accepted like the other values, and its help names the new agent value. SKILL.md and .docs/human-questions-design.md name both values and say that the release command, not an agent, asks with them."
+          }
+        ]
+      },
+      {
+        "id": "WI-0359_REQ_009",
+        "name": "agent-guard",
+        "description": "The agent guard must refuse `sdlc release deliver`, in every form, to every agent role: for every guard role, and also for a call made by an agent other than the one whose definition declares the hook, in the forms in which an installed sdlc is called (WI-0341_REQ_006).",
+        "reason": "Request: \"Agents cannot run it.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0359_REQ_009_AC_001",
+            "description": "For every role in ROLES of .claude/hooks/sdlc-agent-guard.mjs, each of these Bash calls is blocked (exit status 2) with a reason that says only the user or the release program delivers a release: `sdlc release deliver 1.4.0`, `sdlc release deliver 1.4.0 --only staging`, `node ./bin/cli.js release deliver 1.4.0`, `sdlc --repository other release deliver 1.4.0`, `sdlc --force-binding-override release deliver 1.4.0`, `/srv/sdlc-home/bin/sdlc release deliver 1.4.0`, `/srv/sdlc-home/bin/sdlc.mjs release deliver 1.4.0`, `node /srv/sdlc-home/bin/sdlc.mjs release deliver 1.4.0`, `node /srv/sdlc-home/0.19.1-0123456789ab/bin/cli.js release deliver 1.4.0` and `sh -c \"sdlc release deliver 1.4.0\"`. For a call whose `agent_type` names an agent other than the one given with `--agent`, `sdlc release deliver 1.4.0` is blocked too. `sdlc release deliver --help` and `-h`, which print the help and run nothing, and every other sdlc command keep the decision they have without this rule."
+          }
+        ]
+      },
+      {
+        "id": "WI-0359_REQ_010",
+        "name": "command-surface-and-scope",
+        "description": "`sdlc release deliver` must follow the command help standard of SKILL.md section 2, and the documents that describe releasing must describe what this work item adds. The work item builds no remote store, no publishing and no deploying, and contacts no remote. Apart from the new command, the two schema additions, the two origin values and the guard rule, existing behavior is unchanged and the gates pass.",
+        "reason": "Scope limit: \"No remote store, no publishing and no deploying.\" SKILL.md section 2: every command declares its help and has a golden help file and characterization rows; .docs/release-methodology.md: \"A work item that changes the release process updates this document in the same change.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0359_REQ_010_AC_001",
+            "description": "The command declares its help as help metadata in its command module, with the positional `<version>`, the option `--only <name>` and every exit status it produces; it has a golden help file and characterization rows with a success row, and is listed in the help of the `release` group. The SKILL.md section 2 command table has a `release deliver` row, and SKILL.md says what the command delivers (the `package` stage only, until later work items join theirs), how packages are configured, where the store and the receipts are kept, that a stored version is never overwritten, what a failure does, and that the agent guard refuses the command to every role. .docs/release-stage-contract.md describes `packages` with an example, the built-in `build`, `collect` and `store` actions, that a replaced `build` action runs in place of the commands of the entries, and where the store and the stage receipts are kept; it no longer says that the schemas have no setting for the files `collect` takes. .docs/release-methodology.md describes packaging and `sdlc release deliver` as this work item builds them."
+          },
+          {
+            "id": "WI-0359_REQ_010_AC_002",
+            "description": "For a release whose configuration also holds a `publish` destination and a `deploy` environment, each with an invocation that would leave a trace, `sdlc release deliver <version>` packages the release, runs none of those invocations, writes no receipt for `publish` or `deploy`, and exits 0. The refs of a local bare repository that is configured as a remote are as before the run."
+          },
+          {
+            "id": "WI-0359_REQ_010_AC_003",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only the ownedPaths of the implementation task and paths under .docs/work-items/WI-0359/, none under a forbiddenFileWrites entry; existing tests keep their assertions apart from the re-pins that the implementation result names; and `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 and `node ./bin/cli.js work-item validate --work-item WI-0359 --json` exit 0 on the final tip."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0359/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the command `sdlc release deliver`, the package stage with its local package store and receipts, the member `packages` of the release configuration, the member `digests` of a file entry, two origin values of human-question/v1 and an agent guard rule. No existing command, option or output changes, and every document that validated before still validates.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
