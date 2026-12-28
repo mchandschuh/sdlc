@@ -1,0 +1,2254 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.handschuh.dev/sdlc/run-record/v1",
+  "title": "SDLC Run Record v1",
+  "description": "One closed record of an agent run that the dispatcher started: the record of its start, the record of its end, or a correction of that. The only contract between the local run journal, the reports and any export. It holds no free text and no path. A published version does not change.",
+  "type": "object",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/StartedRecord"
+    },
+    {
+      "$ref": "#/$defs/FinishedRecord"
+    },
+    {
+      "$ref": "#/$defs/CorrectionRecord"
+    }
+  ],
+  "$defs": {
+    "Time": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Milliseconds since the Unix epoch, UTC.",
+      "examples": [
+        1700000000000
+      ]
+    },
+    "Digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "A SHA-256 digest in lowercase hexadecimal.",
+      "examples": [
+        "1111111111111111111111111111111111111111111111111111111111111111"
+      ]
+    },
+    "Commit": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+      "description": "A full Git commit ID.",
+      "examples": [
+        "5555555555555555555555555555555555555555"
+      ]
+    },
+    "Version": {
+      "type": "string",
+      "pattern": "^[0-9]{1,9}\\.[0-9]{1,9}\\.[0-9]{1,9}(?:-[0-9A-Za-z.-]{1,64})?(?:\\+[0-9A-Za-z.-]{1,64})?$",
+      "description": "A semantic version.",
+      "examples": [
+        "0.0.0"
+      ]
+    },
+    "Model": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@\\[\\]-]{0,127}$",
+      "description": "The name of a model.",
+      "examples": [
+        "example-model"
+      ]
+    },
+    "RepositoryId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "An opaque repository ID.",
+      "examples": [
+        "0123456789abcdef0123456789abcdef"
+      ]
+    },
+    "MachineId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "A random UUID.",
+      "examples": [
+        "00000000-0000-4000-8000-000000000001"
+      ]
+    },
+    "RunId": {
+      "type": "string",
+      "pattern": "^(?:[A-Z]{1,10}-[0-9]{1,18}|steward|stability-improver)-[a-z]{1,32}(?:-[a-z]{1,32}){0,3}-r(?:0|[1-9][0-9]{0,5})-[1-9][0-9]{0,5}-[0-9]{13}$",
+      "description": "A run ID.",
+      "examples": [
+        "WI-0000-implement-r0-1-1700000000000"
+      ]
+    },
+    "BundleId": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?-[0-9a-f]{12}$",
+      "description": "A bundle ID, <version>-<hash12>, with the pattern of sdlc-bundle/v1.",
+      "examples": [
+        "0.0.0-000000000000"
+      ],
+      "maxLength": 128
+    },
+    "Level": {
+      "enum": [
+        "routine",
+        "moderate",
+        "high"
+      ],
+      "description": "The level of a score.",
+      "examples": [
+        "routine"
+      ]
+    },
+    "Definition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "digest",
+        "baseDigest",
+        "source",
+        "bytes"
+      ],
+      "properties": {
+        "digest": {
+          "$ref": "#/$defs/Digest",
+          "description": "The SHA-256 of the definition text that ran.",
+          "examples": [
+            "1111111111111111111111111111111111111111111111111111111111111111"
+          ]
+        },
+        "baseDigest": {
+          "$ref": "#/$defs/Digest",
+          "description": "The SHA-256 of the stock definition it was made from; for a stock definition its own digest.",
+          "examples": [
+            "1111111111111111111111111111111111111111111111111111111111111111"
+          ]
+        },
+        "source": {
+          "enum": [
+            "stock",
+            "override",
+            "draft"
+          ],
+          "description": "Where the definition comes from.",
+          "examples": [
+            "stock"
+          ]
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The number of bytes that the digest is computed from.",
+          "examples": [
+            1000
+          ]
+        }
+      },
+      "description": "The digests, the source and the size of a definition.",
+      "examples": [
+        {
+          "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+          "baseDigest": "1111111111111111111111111111111111111111111111111111111111111111",
+          "source": "stock",
+          "bytes": 1000
+        }
+      ]
+    },
+    "Experiment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "experimentId",
+        "variant"
+      ],
+      "properties": {
+        "experimentId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+          "description": "The identifier of the experiment.",
+          "examples": [
+            "example-experiment"
+          ]
+        },
+        "variant": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+          "description": "The name of the variant.",
+          "examples": [
+            "example-variant"
+          ]
+        }
+      },
+      "description": "An experiment and its variant.",
+      "examples": [
+        {
+          "experimentId": "example-experiment",
+          "variant": "example-variant"
+        }
+      ]
+    },
+    "WorkItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "scores"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Z]{1,10}-[0-9]{1,18}$",
+          "description": "The work-item ID. It is unique within one repository only.",
+          "examples": [
+            "WI-0000"
+          ]
+        },
+        "scores": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Scores"
+            },
+            {
+              "const": "unscored",
+              "description": "There is no valid score record.",
+              "examples": [
+                "unscored"
+              ]
+            }
+          ],
+          "description": "The three scores of work-item-score.json, or the statement that the work item is unscored.",
+          "examples": [
+            {
+              "complexity": "moderate",
+              "risk": "routine",
+              "levelOfEffort": "high"
+            }
+          ]
+        }
+      },
+      "description": "A work item and its scores.",
+      "examples": [
+        {
+          "id": "WI-0000",
+          "scores": {
+            "complexity": "moderate",
+            "risk": "routine",
+            "levelOfEffort": "high"
+          }
+        }
+      ]
+    },
+    "Scores": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "complexity",
+        "risk",
+        "levelOfEffort"
+      ],
+      "properties": {
+        "complexity": {
+          "$ref": "#/$defs/Level",
+          "description": "The complexity score.",
+          "examples": [
+            "moderate"
+          ]
+        },
+        "risk": {
+          "$ref": "#/$defs/Level",
+          "description": "The risk score.",
+          "examples": [
+            "routine"
+          ]
+        },
+        "levelOfEffort": {
+          "$ref": "#/$defs/Level",
+          "description": "The level-of-effort score.",
+          "examples": [
+            "high"
+          ]
+        }
+      },
+      "description": "All three scores.",
+      "examples": [
+        {
+          "complexity": "moderate",
+          "risk": "routine",
+          "levelOfEffort": "high"
+        }
+      ]
+    },
+    "StateAtStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workItemStatus",
+        "primaryCommit",
+        "planningCommit",
+        "contextCommit"
+      ],
+      "properties": {
+        "workItemStatus": {
+          "enum": [
+            "planned",
+            "accepted",
+            "active",
+            "blocked",
+            "implemented",
+            "implemented-unproven",
+            "complete",
+            "deferred",
+            "withdrawn",
+            "abandoned",
+            "none",
+            "unknown"
+          ],
+          "description": "The status in work-item.json on the primary branch; none without a record.",
+          "examples": [
+            "planned"
+          ]
+        },
+        "primaryCommit": {
+          "$ref": "#/$defs/CommitOrAbsent",
+          "description": "The tip of the primary branch.",
+          "examples": [
+            "5555555555555555555555555555555555555555"
+          ]
+        },
+        "planningCommit": {
+          "$ref": "#/$defs/CommitOrAbsent",
+          "description": "The tip of the planning branch.",
+          "examples": [
+            "none"
+          ]
+        },
+        "contextCommit": {
+          "$ref": "#/$defs/CommitOrAbsent",
+          "description": "The tip of the context branch.",
+          "examples": [
+            "5555555555555555555555555555555555555555"
+          ]
+        }
+      },
+      "description": "The status of the work item and the branch tips at the claim.",
+      "examples": [
+        {
+          "workItemStatus": "active",
+          "primaryCommit": "5555555555555555555555555555555555555555",
+          "planningCommit": "none",
+          "contextCommit": "5555555555555555555555555555555555555555"
+        }
+      ]
+    },
+    "CommitOrAbsent": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Commit"
+        },
+        {
+          "const": "none",
+          "description": "The branch does not exist.",
+          "examples": [
+            "none"
+          ]
+        },
+        {
+          "const": "unknown",
+          "description": "The tip could not be determined.",
+          "examples": [
+            "unknown"
+          ]
+        }
+      ],
+      "description": "A branch tip, or why there is none.",
+      "examples": [
+        "5555555555555555555555555555555555555555"
+      ]
+    },
+    "CommitTransition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "commit"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "strategy-round",
+            "review-record",
+            "acceptance-decision",
+            "score-record",
+            "planning-commits",
+            "implementation-commits",
+            "rebased-branch",
+            "merge-commit",
+            "work-item-status"
+          ],
+          "description": "What the commit records.",
+          "examples": [
+            "strategy-round"
+          ]
+        },
+        "commit": {
+          "$ref": "#/$defs/Commit",
+          "description": "The commit.",
+          "examples": [
+            "5555555555555555555555555555555555555555"
+          ]
+        }
+      },
+      "description": "A transition that a commit records.",
+      "examples": [
+        {
+          "kind": "implementation-commits",
+          "commit": "5555555555555555555555555555555555555555"
+        }
+      ]
+    },
+    "EventTransition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "at"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "scope-decision",
+            "amendment-decision",
+            "flag",
+            "steward-reviewed",
+            "stability-reviewed"
+          ],
+          "description": "What happened.",
+          "examples": [
+            "scope-decision"
+          ]
+        },
+        "at": {
+          "$ref": "#/$defs/Time",
+          "description": "When it happened.",
+          "examples": [
+            1700000000000
+          ]
+        }
+      },
+      "description": "A transition that only the orchestrator state records.",
+      "examples": [
+        {
+          "kind": "flag",
+          "at": 1700000000000
+        }
+      ]
+    },
+    "Correction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "enum": [
+            "transcript-grew",
+            "evidence-found",
+            "recording-defect"
+          ],
+          "description": "transcript-grew: the transcript gained entries after the record was written; evidence-found: a fact that was unknown or a transition that was not found is now known; recording-defect: the earlier record was wrong.",
+          "examples": [
+            "transcript-grew"
+          ]
+        }
+      },
+      "description": "Why a record replaces an earlier revision.",
+      "examples": [
+        {
+          "reason": "transcript-grew"
+        }
+      ]
+    },
+    "ModelUsage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "turns",
+        "inputTokens",
+        "outputTokens",
+        "cacheReadTokens",
+        "cacheWriteTokens"
+      ],
+      "properties": {
+        "turns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The number of messages of the model.",
+          "examples": [
+            12
+          ]
+        },
+        "inputTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Uncached input tokens.",
+          "examples": [
+            100
+          ]
+        },
+        "outputTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Output tokens.",
+          "examples": [
+            200
+          ]
+        },
+        "cacheReadTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Input tokens read from the cache.",
+          "examples": [
+            300
+          ]
+        },
+        "cacheWriteTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Input tokens written to the cache.",
+          "examples": [
+            400
+          ]
+        }
+      },
+      "description": "The turns and the four token kinds of one model.",
+      "examples": [
+        {
+          "turns": 12,
+          "inputTokens": 100,
+          "outputTokens": 200,
+          "cacheReadTokens": 300,
+          "cacheWriteTokens": 400
+        }
+      ]
+    },
+    "TokensByModel": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/Model"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/ModelUsage"
+      },
+      "description": "The usage of each model, keyed by the model name.",
+      "examples": [
+        {
+          "example-model": {
+            "turns": 12,
+            "inputTokens": 100,
+            "outputTokens": 200,
+            "cacheReadTokens": 300,
+            "cacheWriteTokens": 400
+          },
+          "example-advisor-model": {
+            "turns": 1,
+            "inputTokens": 10,
+            "outputTokens": 20,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0
+          }
+        }
+      ]
+    },
+    "CallsByTool": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,127}$",
+        "description": "The name of a tool.",
+        "examples": [
+          "Bash"
+        ]
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991,
+        "description": "The number of calls.",
+        "examples": [
+          1
+        ]
+      },
+      "description": "The number of calls of each tool, keyed by the tool name.",
+      "examples": [
+        {
+          "Bash": 7,
+          "advisor": 1
+        }
+      ]
+    },
+    "StartedRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "schema",
+        "repositoryId",
+        "machineId",
+        "runId",
+        "attempt",
+        "agent",
+        "stage",
+        "round",
+        "startedAt",
+        "recordedAt",
+        "source",
+        "writerVersion",
+        "sdlcVersion",
+        "sdlcCommit",
+        "configHash",
+        "requestedModel",
+        "definition",
+        "bundle",
+        "workItem",
+        "stateAtStart"
+      ],
+      "properties": {
+        "kind": {
+          "const": "started",
+          "description": "The record of a run that started.",
+          "examples": [
+            "started"
+          ]
+        },
+        "schema": {
+          "const": "https://schemas.handschuh.dev/sdlc/run-record/v1",
+          "description": "The schema version of the record. A reader that does not know the value reports and counts the record.",
+          "examples": [
+            "https://schemas.handschuh.dev/sdlc/run-record/v1"
+          ]
+        },
+        "repositoryId": {
+          "$ref": "#/$defs/RepositoryId",
+          "description": "The opaque repository ID of the sdlc registry. Never a URL, a name or a path.",
+          "examples": [
+            "0123456789abcdef0123456789abcdef"
+          ]
+        },
+        "machineId": {
+          "$ref": "#/$defs/MachineId",
+          "description": "A random UUID made once for the machine that recorded the run. Never a host or user name.",
+          "examples": [
+            "00000000-0000-4000-8000-000000000001"
+          ]
+        },
+        "runId": {
+          "$ref": "#/$defs/RunId",
+          "description": "The run ID, <subject>-<stage>-r<round>-<n>-<unix-ms>.",
+          "examples": [
+            "WI-0000-implement-r0-1-1700000000000"
+          ]
+        },
+        "promptRunId": {
+          "$ref": "#/$defs/RunId",
+          "description": "The run ID that the prompt carried, only when it differs from runId.",
+          "examples": [
+            "WI-0000-implement-r0-1-1700000000000"
+          ]
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 999999,
+          "description": "The attempt number <n> of the run ID.",
+          "examples": [
+            1
+          ]
+        },
+        "agent": {
+          "enum": [
+            "sdlc-work-item-scorer",
+            "sdlc-planner",
+            "sdlc-strategy-reviewer",
+            "sdlc-implementer",
+            "sdlc-reviewer",
+            "sdlc-scope-request-reviewer",
+            "sdlc-request-acceptor",
+            "sdlc-integrator",
+            "sdlc-rebaser",
+            "sdlc-steward",
+            "sdlc-stability-improver"
+          ],
+          "description": "The plain name of the dispatched agent, without a suffix that a launch added.",
+          "examples": [
+            "sdlc-work-item-scorer"
+          ]
+        },
+        "stage": {
+          "enum": [
+            "plan-integrate",
+            "integrate",
+            "rebase",
+            "review",
+            "strategy-review",
+            "scope-request-review",
+            "amendment-review",
+            "rework",
+            "resume",
+            "implement",
+            "plan-revise",
+            "accept",
+            "plan",
+            "score",
+            "steward",
+            "stability-improver"
+          ],
+          "description": "The dispatch stage of the run.",
+          "examples": [
+            "plan-integrate"
+          ]
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999,
+          "description": "The round, or 0 when the stage has none.",
+          "examples": [
+            0
+          ]
+        },
+        "startedAt": {
+          "$ref": "#/$defs/Time",
+          "description": "When the run started.",
+          "examples": [
+            1700000000000
+          ]
+        },
+        "recordedAt": {
+          "$ref": "#/$defs/Time",
+          "description": "When this record was written. It takes no part in comparing two records; --as-of uses it.",
+          "examples": [
+            1700000000000
+          ]
+        },
+        "source": {
+          "enum": [
+            "claim",
+            "transcript"
+          ],
+          "description": "What the record was taken from: the claim of the run, or only its transcript.",
+          "examples": [
+            "claim"
+          ]
+        },
+        "writerVersion": {
+          "$ref": "#/$defs/Version",
+          "description": "The sdlc version of the code that wrote this record.",
+          "examples": [
+            "0.0.0"
+          ]
+        },
+        "sdlcVersion": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Version"
+            },
+            {
+              "const": "unknown",
+              "description": "The version could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The sdlc version the run was claimed with.",
+          "examples": [
+            "0.0.0"
+          ]
+        },
+        "sdlcCommit": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Commit"
+            },
+            {
+              "const": "unknown",
+              "description": "The commit could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The sdlc commit the run was claimed with.",
+          "examples": [
+            "5555555555555555555555555555555555555555"
+          ]
+        },
+        "configHash": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Digest"
+            },
+            {
+              "const": "unknown",
+              "description": "The configuration could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The SHA-256 of the canonical JSON of the configuration the claim pinned.",
+          "examples": [
+            "4444444444444444444444444444444444444444444444444444444444444444"
+          ]
+        },
+        "requestedModel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Model"
+            },
+            {
+              "const": "unknown",
+              "description": "The model could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The model the run was started with: that of the start entry, otherwise that of the definition.",
+          "examples": [
+            "example-model"
+          ]
+        },
+        "definition": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Definition"
+            },
+            {
+              "const": "unknown",
+              "description": "The definition could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The agent definition that ran, as the session loaded it.",
+          "examples": [
+            {
+              "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+              "baseDigest": "1111111111111111111111111111111111111111111111111111111111111111",
+              "source": "stock",
+              "bytes": 1000
+            }
+          ]
+        },
+        "bundle": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/BundleId"
+            },
+            {
+              "const": "none",
+              "description": "The run had no bundle, as a launch from a source checkout.",
+              "examples": [
+                "none"
+              ]
+            },
+            {
+              "const": "unknown",
+              "description": "The bundle could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The bundle the session ran from.",
+          "examples": [
+            "0.0.0-000000000000"
+          ]
+        },
+        "experiment": {
+          "$ref": "#/$defs/Experiment",
+          "description": "The experiment and variant of the run, only when there is one.",
+          "examples": [
+            {
+              "experimentId": "example-experiment",
+              "variant": "example-variant"
+            }
+          ]
+        },
+        "workItem": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/WorkItem"
+            },
+            {
+              "const": "none",
+              "description": "The run has no work item, as a run of the steward.",
+              "examples": [
+                "none"
+              ]
+            }
+          ],
+          "description": "The work item of the run with its scores, or the statement that the run has none.",
+          "examples": [
+            {
+              "id": "WI-0000",
+              "scores": {
+                "complexity": "moderate",
+                "risk": "routine",
+                "levelOfEffort": "high"
+              }
+            }
+          ]
+        },
+        "stateAtStart": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/StateAtStart"
+            },
+            {
+              "const": "unknown",
+              "description": "The state at the start is not known.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "What the outcome rules compare with, as it was at the claim.",
+          "examples": [
+            {
+              "workItemStatus": "active",
+              "primaryCommit": "5555555555555555555555555555555555555555",
+              "planningCommit": "none",
+              "contextCommit": "5555555555555555555555555555555555555555"
+            }
+          ]
+        }
+      },
+      "description": "The record of a run that has started. It holds nothing about an end.",
+      "examples": [
+        {
+          "schema": "https://schemas.handschuh.dev/sdlc/run-record/v1",
+          "kind": "started",
+          "repositoryId": "0123456789abcdef0123456789abcdef",
+          "machineId": "00000000-0000-4000-8000-000000000001",
+          "runId": "WI-0000-implement-r0-1-1700000000000",
+          "attempt": 1,
+          "agent": "sdlc-implementer",
+          "stage": "implement",
+          "round": 0,
+          "startedAt": 1700000000000,
+          "recordedAt": 1700000000100,
+          "source": "claim",
+          "writerVersion": "0.0.0",
+          "sdlcVersion": "0.0.0",
+          "sdlcCommit": "5555555555555555555555555555555555555555",
+          "configHash": "4444444444444444444444444444444444444444444444444444444444444444",
+          "requestedModel": "example-model",
+          "definition": {
+            "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+            "baseDigest": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "stock",
+            "bytes": 1000
+          },
+          "bundle": "0.0.0-000000000000",
+          "workItem": {
+            "id": "WI-0000",
+            "scores": {
+              "complexity": "moderate",
+              "risk": "routine",
+              "levelOfEffort": "high"
+            }
+          },
+          "stateAtStart": {
+            "workItemStatus": "active",
+            "primaryCommit": "5555555555555555555555555555555555555555",
+            "planningCommit": "none",
+            "contextCommit": "5555555555555555555555555555555555555555"
+          }
+        }
+      ]
+    },
+    "FinishedRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "schema",
+        "repositoryId",
+        "machineId",
+        "runId",
+        "attempt",
+        "agent",
+        "stage",
+        "round",
+        "startedAt",
+        "recordedAt",
+        "source",
+        "writerVersion",
+        "sdlcVersion",
+        "sdlcCommit",
+        "configHash",
+        "requestedModel",
+        "definition",
+        "bundle",
+        "workItem",
+        "revision",
+        "endedAt",
+        "lastActivityAt",
+        "transcript",
+        "outcome",
+        "transition",
+        "closedBy",
+        "tokens",
+        "toolCalls"
+      ],
+      "properties": {
+        "kind": {
+          "const": "finished",
+          "description": "The record of a run that ended.",
+          "examples": [
+            "finished"
+          ]
+        },
+        "schema": {
+          "const": "https://schemas.handschuh.dev/sdlc/run-record/v1",
+          "description": "The schema version of the record. A reader that does not know the value reports and counts the record.",
+          "examples": [
+            "https://schemas.handschuh.dev/sdlc/run-record/v1"
+          ]
+        },
+        "repositoryId": {
+          "$ref": "#/$defs/RepositoryId",
+          "description": "The opaque repository ID of the sdlc registry. Never a URL, a name or a path.",
+          "examples": [
+            "0123456789abcdef0123456789abcdef"
+          ]
+        },
+        "machineId": {
+          "$ref": "#/$defs/MachineId",
+          "description": "A random UUID made once for the machine that recorded the run. Never a host or user name.",
+          "examples": [
+            "00000000-0000-4000-8000-000000000001"
+          ]
+        },
+        "runId": {
+          "$ref": "#/$defs/RunId",
+          "description": "The run ID, <subject>-<stage>-r<round>-<n>-<unix-ms>.",
+          "examples": [
+            "WI-0000-implement-r0-1-1700000000000"
+          ]
+        },
+        "promptRunId": {
+          "$ref": "#/$defs/RunId",
+          "description": "The run ID that the prompt carried, only when it differs from runId.",
+          "examples": [
+            "WI-0000-implement-r0-1-1700000000000"
+          ]
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 999999,
+          "description": "The attempt number <n> of the run ID.",
+          "examples": [
+            1
+          ]
+        },
+        "agent": {
+          "enum": [
+            "sdlc-work-item-scorer",
+            "sdlc-planner",
+            "sdlc-strategy-reviewer",
+            "sdlc-implementer",
+            "sdlc-reviewer",
+            "sdlc-scope-request-reviewer",
+            "sdlc-request-acceptor",
+            "sdlc-integrator",
+            "sdlc-rebaser",
+            "sdlc-steward",
+            "sdlc-stability-improver"
+          ],
+          "description": "The plain name of the dispatched agent, without a suffix that a launch added.",
+          "examples": [
+            "sdlc-work-item-scorer"
+          ]
+        },
+        "stage": {
+          "enum": [
+            "plan-integrate",
+            "integrate",
+            "rebase",
+            "review",
+            "strategy-review",
+            "scope-request-review",
+            "amendment-review",
+            "rework",
+            "resume",
+            "implement",
+            "plan-revise",
+            "accept",
+            "plan",
+            "score",
+            "steward",
+            "stability-improver"
+          ],
+          "description": "The dispatch stage of the run.",
+          "examples": [
+            "plan-integrate"
+          ]
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999,
+          "description": "The round, or 0 when the stage has none.",
+          "examples": [
+            0
+          ]
+        },
+        "startedAt": {
+          "$ref": "#/$defs/Time",
+          "description": "When the run started.",
+          "examples": [
+            1700000000000
+          ]
+        },
+        "recordedAt": {
+          "$ref": "#/$defs/Time",
+          "description": "When this record was written. It takes no part in comparing two records; --as-of uses it.",
+          "examples": [
+            1700000000000
+          ]
+        },
+        "source": {
+          "enum": [
+            "claim",
+            "transcript"
+          ],
+          "description": "What the record was taken from: the claim of the run, or only its transcript.",
+          "examples": [
+            "claim"
+          ]
+        },
+        "writerVersion": {
+          "$ref": "#/$defs/Version",
+          "description": "The sdlc version of the code that wrote this record.",
+          "examples": [
+            "0.0.0"
+          ]
+        },
+        "sdlcVersion": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Version"
+            },
+            {
+              "const": "unknown",
+              "description": "The version could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The sdlc version the run was claimed with.",
+          "examples": [
+            "0.0.0"
+          ]
+        },
+        "sdlcCommit": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Commit"
+            },
+            {
+              "const": "unknown",
+              "description": "The commit could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The sdlc commit the run was claimed with.",
+          "examples": [
+            "5555555555555555555555555555555555555555"
+          ]
+        },
+        "configHash": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Digest"
+            },
+            {
+              "const": "unknown",
+              "description": "The configuration could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The SHA-256 of the canonical JSON of the configuration the claim pinned.",
+          "examples": [
+            "4444444444444444444444444444444444444444444444444444444444444444"
+          ]
+        },
+        "requestedModel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Model"
+            },
+            {
+              "const": "unknown",
+              "description": "The model could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The model the run was started with: that of the start entry, otherwise that of the definition.",
+          "examples": [
+            "example-model"
+          ]
+        },
+        "definition": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Definition"
+            },
+            {
+              "const": "unknown",
+              "description": "The definition could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The agent definition that ran, as the session loaded it.",
+          "examples": [
+            {
+              "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+              "baseDigest": "1111111111111111111111111111111111111111111111111111111111111111",
+              "source": "stock",
+              "bytes": 1000
+            }
+          ]
+        },
+        "bundle": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/BundleId"
+            },
+            {
+              "const": "none",
+              "description": "The run had no bundle, as a launch from a source checkout.",
+              "examples": [
+                "none"
+              ]
+            },
+            {
+              "const": "unknown",
+              "description": "The bundle could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The bundle the session ran from.",
+          "examples": [
+            "0.0.0-000000000000"
+          ]
+        },
+        "experiment": {
+          "$ref": "#/$defs/Experiment",
+          "description": "The experiment and variant of the run, only when there is one.",
+          "examples": [
+            {
+              "experimentId": "example-experiment",
+              "variant": "example-variant"
+            }
+          ]
+        },
+        "workItem": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/WorkItem"
+            },
+            {
+              "const": "none",
+              "description": "The run has no work item, as a run of the steward.",
+              "examples": [
+                "none"
+              ]
+            }
+          ],
+          "description": "The work item of the run with its scores, or the statement that the run has none.",
+          "examples": [
+            {
+              "id": "WI-0000",
+              "scores": {
+                "complexity": "moderate",
+                "risk": "routine",
+                "levelOfEffort": "high"
+              }
+            }
+          ]
+        },
+        "revision": {
+          "const": 1,
+          "description": "The first record of a finished run has revision 1.",
+          "examples": [
+            1
+          ]
+        },
+        "endedAt": {
+          "$ref": "#/$defs/Time",
+          "description": "When the run ended.",
+          "examples": [
+            1700000000000
+          ]
+        },
+        "lastActivityAt": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Time"
+            },
+            {
+              "const": "unknown",
+              "description": "No transcript time was found.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The last time stamp of the transcript.",
+          "examples": [
+            1700000000000
+          ]
+        },
+        "transcript": {
+          "enum": [
+            "normal-end",
+            "api-error",
+            "no-normal-end",
+            "missing"
+          ],
+          "description": "How the transcript ends.",
+          "examples": [
+            "normal-end"
+          ]
+        },
+        "outcome": {
+          "enum": [
+            "accepted",
+            "revise",
+            "advanced",
+            "flagged",
+            "blocked",
+            "cancelled",
+            "crashed",
+            "abandoned"
+          ],
+          "description": "The outcome, derived by the outcome table.",
+          "examples": [
+            "accepted"
+          ]
+        },
+        "transition": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/CommitTransition"
+            },
+            {
+              "$ref": "#/$defs/EventTransition"
+            },
+            {
+              "const": "none",
+              "description": "No transition was found.",
+              "examples": [
+                "none"
+              ]
+            }
+          ],
+          "description": "The state transition that decided the outcome.",
+          "examples": [
+            {
+              "kind": "implementation-commits",
+              "commit": "5555555555555555555555555555555555555555"
+            }
+          ]
+        },
+        "closedBy": {
+          "enum": [
+            "release",
+            "release-ended",
+            "reconciliation"
+          ],
+          "description": "What closed the run.",
+          "examples": [
+            "release"
+          ]
+        },
+        "tokens": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/TokensByModel"
+            },
+            {
+              "const": "unknown",
+              "description": "The tokens could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The tokens of each model the run used; an empty object when it used none.",
+          "examples": [
+            {
+              "example-model": {
+                "turns": 12,
+                "inputTokens": 100,
+                "outputTokens": 200,
+                "cacheReadTokens": 300,
+                "cacheWriteTokens": 400
+              },
+              "example-advisor-model": {
+                "turns": 1,
+                "inputTokens": 10,
+                "outputTokens": 20,
+                "cacheReadTokens": 0,
+                "cacheWriteTokens": 0
+              }
+            }
+          ]
+        },
+        "toolCalls": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/CallsByTool"
+            },
+            {
+              "const": "unknown",
+              "description": "The tool calls could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The number of calls of each tool; an empty object when there was none.",
+          "examples": [
+            {
+              "Bash": 7,
+              "advisor": 1
+            }
+          ]
+        }
+      },
+      "description": "The first record of a finished run, complete in itself.",
+      "examples": [
+        {
+          "schema": "https://schemas.handschuh.dev/sdlc/run-record/v1",
+          "kind": "finished",
+          "repositoryId": "0123456789abcdef0123456789abcdef",
+          "machineId": "00000000-0000-4000-8000-000000000001",
+          "runId": "WI-0000-implement-r0-1-1700000000000",
+          "attempt": 1,
+          "agent": "sdlc-implementer",
+          "stage": "implement",
+          "round": 0,
+          "startedAt": 1700000000000,
+          "recordedAt": 1700000060100,
+          "source": "claim",
+          "writerVersion": "0.0.0",
+          "sdlcVersion": "0.0.0",
+          "sdlcCommit": "5555555555555555555555555555555555555555",
+          "configHash": "4444444444444444444444444444444444444444444444444444444444444444",
+          "requestedModel": "example-model",
+          "definition": {
+            "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+            "baseDigest": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "stock",
+            "bytes": 1000
+          },
+          "bundle": "0.0.0-000000000000",
+          "workItem": {
+            "id": "WI-0000",
+            "scores": {
+              "complexity": "moderate",
+              "risk": "routine",
+              "levelOfEffort": "high"
+            }
+          },
+          "revision": 1,
+          "endedAt": 1700000060000,
+          "lastActivityAt": 1700000059000,
+          "transcript": "normal-end",
+          "outcome": "advanced",
+          "transition": {
+            "kind": "implementation-commits",
+            "commit": "5555555555555555555555555555555555555555"
+          },
+          "closedBy": "release",
+          "tokens": {
+            "example-model": {
+              "turns": 12,
+              "inputTokens": 100,
+              "outputTokens": 200,
+              "cacheReadTokens": 300,
+              "cacheWriteTokens": 400
+            },
+            "example-advisor-model": {
+              "turns": 1,
+              "inputTokens": 10,
+              "outputTokens": 20,
+              "cacheReadTokens": 0,
+              "cacheWriteTokens": 0
+            }
+          },
+          "toolCalls": {
+            "Bash": 7,
+            "advisor": 1
+          }
+        }
+      ]
+    },
+    "CorrectionRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "schema",
+        "repositoryId",
+        "machineId",
+        "runId",
+        "attempt",
+        "agent",
+        "stage",
+        "round",
+        "startedAt",
+        "recordedAt",
+        "source",
+        "writerVersion",
+        "sdlcVersion",
+        "sdlcCommit",
+        "configHash",
+        "requestedModel",
+        "definition",
+        "bundle",
+        "workItem",
+        "revision",
+        "endedAt",
+        "lastActivityAt",
+        "transcript",
+        "outcome",
+        "transition",
+        "closedBy",
+        "tokens",
+        "toolCalls",
+        "correction"
+      ],
+      "properties": {
+        "kind": {
+          "const": "finished",
+          "description": "The record of a run that ended.",
+          "examples": [
+            "finished"
+          ]
+        },
+        "schema": {
+          "const": "https://schemas.handschuh.dev/sdlc/run-record/v1",
+          "description": "The schema version of the record. A reader that does not know the value reports and counts the record.",
+          "examples": [
+            "https://schemas.handschuh.dev/sdlc/run-record/v1"
+          ]
+        },
+        "repositoryId": {
+          "$ref": "#/$defs/RepositoryId",
+          "description": "The opaque repository ID of the sdlc registry. Never a URL, a name or a path.",
+          "examples": [
+            "0123456789abcdef0123456789abcdef"
+          ]
+        },
+        "machineId": {
+          "$ref": "#/$defs/MachineId",
+          "description": "A random UUID made once for the machine that recorded the run. Never a host or user name.",
+          "examples": [
+            "00000000-0000-4000-8000-000000000001"
+          ]
+        },
+        "runId": {
+          "$ref": "#/$defs/RunId",
+          "description": "The run ID, <subject>-<stage>-r<round>-<n>-<unix-ms>.",
+          "examples": [
+            "WI-0000-implement-r0-1-1700000000000"
+          ]
+        },
+        "promptRunId": {
+          "$ref": "#/$defs/RunId",
+          "description": "The run ID that the prompt carried, only when it differs from runId.",
+          "examples": [
+            "WI-0000-implement-r0-1-1700000000000"
+          ]
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 999999,
+          "description": "The attempt number <n> of the run ID.",
+          "examples": [
+            1
+          ]
+        },
+        "agent": {
+          "enum": [
+            "sdlc-work-item-scorer",
+            "sdlc-planner",
+            "sdlc-strategy-reviewer",
+            "sdlc-implementer",
+            "sdlc-reviewer",
+            "sdlc-scope-request-reviewer",
+            "sdlc-request-acceptor",
+            "sdlc-integrator",
+            "sdlc-rebaser",
+            "sdlc-steward",
+            "sdlc-stability-improver"
+          ],
+          "description": "The plain name of the dispatched agent, without a suffix that a launch added.",
+          "examples": [
+            "sdlc-work-item-scorer"
+          ]
+        },
+        "stage": {
+          "enum": [
+            "plan-integrate",
+            "integrate",
+            "rebase",
+            "review",
+            "strategy-review",
+            "scope-request-review",
+            "amendment-review",
+            "rework",
+            "resume",
+            "implement",
+            "plan-revise",
+            "accept",
+            "plan",
+            "score",
+            "steward",
+            "stability-improver"
+          ],
+          "description": "The dispatch stage of the run.",
+          "examples": [
+            "plan-integrate"
+          ]
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999,
+          "description": "The round, or 0 when the stage has none.",
+          "examples": [
+            0
+          ]
+        },
+        "startedAt": {
+          "$ref": "#/$defs/Time",
+          "description": "When the run started.",
+          "examples": [
+            1700000000000
+          ]
+        },
+        "recordedAt": {
+          "$ref": "#/$defs/Time",
+          "description": "When this record was written. It takes no part in comparing two records; --as-of uses it.",
+          "examples": [
+            1700000000000
+          ]
+        },
+        "source": {
+          "enum": [
+            "claim",
+            "transcript"
+          ],
+          "description": "What the record was taken from: the claim of the run, or only its transcript.",
+          "examples": [
+            "claim"
+          ]
+        },
+        "writerVersion": {
+          "$ref": "#/$defs/Version",
+          "description": "The sdlc version of the code that wrote this record.",
+          "examples": [
+            "0.0.0"
+          ]
+        },
+        "sdlcVersion": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Version"
+            },
+            {
+              "const": "unknown",
+              "description": "The version could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The sdlc version the run was claimed with.",
+          "examples": [
+            "0.0.0"
+          ]
+        },
+        "sdlcCommit": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Commit"
+            },
+            {
+              "const": "unknown",
+              "description": "The commit could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The sdlc commit the run was claimed with.",
+          "examples": [
+            "5555555555555555555555555555555555555555"
+          ]
+        },
+        "configHash": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Digest"
+            },
+            {
+              "const": "unknown",
+              "description": "The configuration could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The SHA-256 of the canonical JSON of the configuration the claim pinned.",
+          "examples": [
+            "4444444444444444444444444444444444444444444444444444444444444444"
+          ]
+        },
+        "requestedModel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Model"
+            },
+            {
+              "const": "unknown",
+              "description": "The model could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The model the run was started with: that of the start entry, otherwise that of the definition.",
+          "examples": [
+            "example-model"
+          ]
+        },
+        "definition": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Definition"
+            },
+            {
+              "const": "unknown",
+              "description": "The definition could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The agent definition that ran, as the session loaded it.",
+          "examples": [
+            {
+              "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+              "baseDigest": "1111111111111111111111111111111111111111111111111111111111111111",
+              "source": "stock",
+              "bytes": 1000
+            }
+          ]
+        },
+        "bundle": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/BundleId"
+            },
+            {
+              "const": "none",
+              "description": "The run had no bundle, as a launch from a source checkout.",
+              "examples": [
+                "none"
+              ]
+            },
+            {
+              "const": "unknown",
+              "description": "The bundle could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The bundle the session ran from.",
+          "examples": [
+            "0.0.0-000000000000"
+          ]
+        },
+        "experiment": {
+          "$ref": "#/$defs/Experiment",
+          "description": "The experiment and variant of the run, only when there is one.",
+          "examples": [
+            {
+              "experimentId": "example-experiment",
+              "variant": "example-variant"
+            }
+          ]
+        },
+        "workItem": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/WorkItem"
+            },
+            {
+              "const": "none",
+              "description": "The run has no work item, as a run of the steward.",
+              "examples": [
+                "none"
+              ]
+            }
+          ],
+          "description": "The work item of the run with its scores, or the statement that the run has none.",
+          "examples": [
+            {
+              "id": "WI-0000",
+              "scores": {
+                "complexity": "moderate",
+                "risk": "routine",
+                "levelOfEffort": "high"
+              }
+            }
+          ]
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 999999,
+          "description": "Higher than the revision the record replaces. The highest revision counts.",
+          "examples": [
+            2
+          ]
+        },
+        "endedAt": {
+          "$ref": "#/$defs/Time",
+          "description": "When the run ended.",
+          "examples": [
+            1700000000000
+          ]
+        },
+        "lastActivityAt": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Time"
+            },
+            {
+              "const": "unknown",
+              "description": "No transcript time was found.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The last time stamp of the transcript.",
+          "examples": [
+            1700000000000
+          ]
+        },
+        "transcript": {
+          "enum": [
+            "normal-end",
+            "api-error",
+            "no-normal-end",
+            "missing"
+          ],
+          "description": "How the transcript ends.",
+          "examples": [
+            "normal-end"
+          ]
+        },
+        "outcome": {
+          "enum": [
+            "accepted",
+            "revise",
+            "advanced",
+            "flagged",
+            "blocked",
+            "cancelled",
+            "crashed",
+            "abandoned"
+          ],
+          "description": "The outcome, derived by the outcome table.",
+          "examples": [
+            "accepted"
+          ]
+        },
+        "transition": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/CommitTransition"
+            },
+            {
+              "$ref": "#/$defs/EventTransition"
+            },
+            {
+              "const": "none",
+              "description": "No transition was found.",
+              "examples": [
+                "none"
+              ]
+            }
+          ],
+          "description": "The state transition that decided the outcome.",
+          "examples": [
+            {
+              "kind": "implementation-commits",
+              "commit": "5555555555555555555555555555555555555555"
+            }
+          ]
+        },
+        "closedBy": {
+          "enum": [
+            "release",
+            "release-ended",
+            "reconciliation"
+          ],
+          "description": "What closed the run.",
+          "examples": [
+            "release"
+          ]
+        },
+        "tokens": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/TokensByModel"
+            },
+            {
+              "const": "unknown",
+              "description": "The tokens could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The tokens of each model the run used; an empty object when it used none.",
+          "examples": [
+            {
+              "example-model": {
+                "turns": 12,
+                "inputTokens": 100,
+                "outputTokens": 200,
+                "cacheReadTokens": 300,
+                "cacheWriteTokens": 400
+              },
+              "example-advisor-model": {
+                "turns": 1,
+                "inputTokens": 10,
+                "outputTokens": 20,
+                "cacheReadTokens": 0,
+                "cacheWriteTokens": 0
+              }
+            }
+          ]
+        },
+        "toolCalls": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/CallsByTool"
+            },
+            {
+              "const": "unknown",
+              "description": "The tool calls could not be determined.",
+              "examples": [
+                "unknown"
+              ]
+            }
+          ],
+          "description": "The number of calls of each tool; an empty object when there was none.",
+          "examples": [
+            {
+              "Bash": 7,
+              "advisor": 1
+            }
+          ]
+        },
+        "correction": {
+          "$ref": "#/$defs/Correction",
+          "description": "Marks the record as a correction and gives its reason.",
+          "examples": [
+            {
+              "reason": "transcript-grew"
+            }
+          ]
+        }
+      },
+      "description": "A correction: a complete record of the same run that replaces the records of lower revisions.",
+      "examples": [
+        {
+          "schema": "https://schemas.handschuh.dev/sdlc/run-record/v1",
+          "kind": "finished",
+          "repositoryId": "0123456789abcdef0123456789abcdef",
+          "machineId": "00000000-0000-4000-8000-000000000001",
+          "runId": "WI-0000-implement-r0-1-1700000000000",
+          "attempt": 1,
+          "agent": "sdlc-implementer",
+          "stage": "implement",
+          "round": 0,
+          "startedAt": 1700000000000,
+          "recordedAt": 1700000061100,
+          "source": "claim",
+          "writerVersion": "0.0.0",
+          "sdlcVersion": "0.0.0",
+          "sdlcCommit": "5555555555555555555555555555555555555555",
+          "configHash": "4444444444444444444444444444444444444444444444444444444444444444",
+          "requestedModel": "example-model",
+          "definition": {
+            "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+            "baseDigest": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "stock",
+            "bytes": 1000
+          },
+          "bundle": "0.0.0-000000000000",
+          "workItem": {
+            "id": "WI-0000",
+            "scores": {
+              "complexity": "moderate",
+              "risk": "routine",
+              "levelOfEffort": "high"
+            }
+          },
+          "revision": 2,
+          "endedAt": 1700000060000,
+          "lastActivityAt": 1700000059000,
+          "transcript": "normal-end",
+          "outcome": "advanced",
+          "transition": {
+            "kind": "implementation-commits",
+            "commit": "5555555555555555555555555555555555555555"
+          },
+          "closedBy": "release",
+          "tokens": {
+            "example-model": {
+              "turns": 13,
+              "inputTokens": 110,
+              "outputTokens": 220,
+              "cacheReadTokens": 330,
+              "cacheWriteTokens": 440
+            },
+            "example-advisor-model": {
+              "turns": 1,
+              "inputTokens": 10,
+              "outputTokens": 20,
+              "cacheReadTokens": 0,
+              "cacheWriteTokens": 0
+            }
+          },
+          "toolCalls": {
+            "Bash": 7,
+            "advisor": 1
+          },
+          "correction": {
+            "reason": "transcript-grew"
+          }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "schema": "https://schemas.handschuh.dev/sdlc/run-record/v1",
+      "kind": "started",
+      "repositoryId": "0123456789abcdef0123456789abcdef",
+      "machineId": "00000000-0000-4000-8000-000000000001",
+      "runId": "WI-0000-implement-r0-1-1700000000000",
+      "attempt": 1,
+      "agent": "sdlc-implementer",
+      "stage": "implement",
+      "round": 0,
+      "startedAt": 1700000000000,
+      "recordedAt": 1700000000100,
+      "source": "claim",
+      "writerVersion": "0.0.0",
+      "sdlcVersion": "0.0.0",
+      "sdlcCommit": "5555555555555555555555555555555555555555",
+      "configHash": "4444444444444444444444444444444444444444444444444444444444444444",
+      "requestedModel": "example-model",
+      "definition": {
+        "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+        "baseDigest": "1111111111111111111111111111111111111111111111111111111111111111",
+        "source": "stock",
+        "bytes": 1000
+      },
+      "bundle": "0.0.0-000000000000",
+      "workItem": {
+        "id": "WI-0000",
+        "scores": {
+          "complexity": "moderate",
+          "risk": "routine",
+          "levelOfEffort": "high"
+        }
+      },
+      "stateAtStart": {
+        "workItemStatus": "active",
+        "primaryCommit": "5555555555555555555555555555555555555555",
+        "planningCommit": "none",
+        "contextCommit": "5555555555555555555555555555555555555555"
+      }
+    },
+    {
+      "schema": "https://schemas.handschuh.dev/sdlc/run-record/v1",
+      "kind": "finished",
+      "repositoryId": "0123456789abcdef0123456789abcdef",
+      "machineId": "00000000-0000-4000-8000-000000000001",
+      "runId": "WI-0000-implement-r0-1-1700000000000",
+      "attempt": 1,
+      "agent": "sdlc-implementer",
+      "stage": "implement",
+      "round": 0,
+      "startedAt": 1700000000000,
+      "recordedAt": 1700000060100,
+      "source": "claim",
+      "writerVersion": "0.0.0",
+      "sdlcVersion": "0.0.0",
+      "sdlcCommit": "5555555555555555555555555555555555555555",
+      "configHash": "4444444444444444444444444444444444444444444444444444444444444444",
+      "requestedModel": "example-model",
+      "definition": {
+        "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+        "baseDigest": "1111111111111111111111111111111111111111111111111111111111111111",
+        "source": "stock",
+        "bytes": 1000
+      },
+      "bundle": "0.0.0-000000000000",
+      "workItem": {
+        "id": "WI-0000",
+        "scores": {
+          "complexity": "moderate",
+          "risk": "routine",
+          "levelOfEffort": "high"
+        }
+      },
+      "revision": 1,
+      "endedAt": 1700000060000,
+      "lastActivityAt": 1700000059000,
+      "transcript": "normal-end",
+      "outcome": "advanced",
+      "transition": {
+        "kind": "implementation-commits",
+        "commit": "5555555555555555555555555555555555555555"
+      },
+      "closedBy": "release",
+      "tokens": {
+        "example-model": {
+          "turns": 12,
+          "inputTokens": 100,
+          "outputTokens": 200,
+          "cacheReadTokens": 300,
+          "cacheWriteTokens": 400
+        },
+        "example-advisor-model": {
+          "turns": 1,
+          "inputTokens": 10,
+          "outputTokens": 20,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        }
+      },
+      "toolCalls": {
+        "Bash": 7,
+        "advisor": 1
+      }
+    },
+    {
+      "schema": "https://schemas.handschuh.dev/sdlc/run-record/v1",
+      "kind": "finished",
+      "repositoryId": "0123456789abcdef0123456789abcdef",
+      "machineId": "00000000-0000-4000-8000-000000000001",
+      "runId": "WI-0000-implement-r0-1-1700000000000",
+      "attempt": 1,
+      "agent": "sdlc-implementer",
+      "stage": "implement",
+      "round": 0,
+      "startedAt": 1700000000000,
+      "recordedAt": 1700000061100,
+      "source": "claim",
+      "writerVersion": "0.0.0",
+      "sdlcVersion": "0.0.0",
+      "sdlcCommit": "5555555555555555555555555555555555555555",
+      "configHash": "4444444444444444444444444444444444444444444444444444444444444444",
+      "requestedModel": "example-model",
+      "definition": {
+        "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+        "baseDigest": "1111111111111111111111111111111111111111111111111111111111111111",
+        "source": "stock",
+        "bytes": 1000
+      },
+      "bundle": "0.0.0-000000000000",
+      "workItem": {
+        "id": "WI-0000",
+        "scores": {
+          "complexity": "moderate",
+          "risk": "routine",
+          "levelOfEffort": "high"
+        }
+      },
+      "revision": 2,
+      "endedAt": 1700000060000,
+      "lastActivityAt": 1700000059000,
+      "transcript": "normal-end",
+      "outcome": "advanced",
+      "transition": {
+        "kind": "implementation-commits",
+        "commit": "5555555555555555555555555555555555555555"
+      },
+      "closedBy": "release",
+      "tokens": {
+        "example-model": {
+          "turns": 13,
+          "inputTokens": 110,
+          "outputTokens": 220,
+          "cacheReadTokens": 330,
+          "cacheWriteTokens": 440
+        },
+        "example-advisor-model": {
+          "turns": 1,
+          "inputTokens": 10,
+          "outputTokens": 20,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        }
+      },
+      "toolCalls": {
+        "Bash": 7,
+        "advisor": 1
+      },
+      "correction": {
+        "reason": "transcript-grew"
+      }
+    }
+  ]
+}
