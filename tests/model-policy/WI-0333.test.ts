@@ -325,6 +325,7 @@ describe('WI-0333 the stage context is built from one pinned source commit', { t
       workItemFile(record('WI-0001', { complexity: complexity('routine') })), scoreFile(committed),
       workItemFile(record('WI-0002')),
       requestFile('WI-0003', 'Request only', 'Body.\n'),
+      workItemFile(record('WI-0004')), scoreFile(score('WI-0004', 'Because.', { complexity: 'high' })),
     ]);
     await onBranch(root, 'WI-0003-planning', [[itemPath('WI-0003', 'notes.md'), 'planning\n']]);
 
@@ -339,6 +340,11 @@ describe('WI-0333 the stage context is built from one pinned source commit', { t
     const unrated = contextOf(build(root, 'WI-0002', 'implement'));
     expect(unrated.score).toBeNull();
     expect(unrated.planning.complexity).toEqual({ planning: null, implementation: null, testing: null });
+
+    // A score never fills a planner rating that work-item.json does not have.
+    const scoredOnly = contextOf(build(root, 'WI-0004', 'implement'));
+    expect(scoredOnly.score.scores.complexity.level).toBe('high');
+    expect(scoredOnly.planning.complexity).toEqual({ planning: null, implementation: null, testing: null });
 
     const requested = contextOf(build(root, 'WI-0003', 'plan', { itemState: {} }));
     expect(requested.source.ref).toBe('refs/heads/WI-0003-planning');
