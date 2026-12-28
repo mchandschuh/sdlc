@@ -1,6 +1,6 @@
 ---
 title: Formalize release to github origin/master
-priority: medium
+priority: high
 ---
 
 # Details
