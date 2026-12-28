@@ -1,6 +1,6 @@
 ---
 title: Check each pushed release in pre-push by the release version rule
-priority: medium
+priority: high
 ---
 
 ## Observed need
