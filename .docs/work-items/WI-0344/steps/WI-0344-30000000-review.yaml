@@ -1,0 +1,131 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0344
+taskUid: WI-0344-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0344-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the bundle proof check
+objective: Independently review the WI-0344 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0344/work-item.json
+  - .docs/work-items/WI-0344/steps/WI-0344-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0344/steps/WI-0344-20000000-implementation.yaml
+  - .docs/work-items/WI-0338/work-item.json
+  - .docs/work-items/WI-0340/work-item.json
+  - .docs/work-items/WI-0341/work-item.json
+  - .docs/work-items/WI-0355/work-item.json
+  - src/core/repository-bind.ts
+  - scripts/install.mjs
+  informational:
+  - README.md
+  - SKILL.md
+  - tests/support/installer.ts
+  - tests/install/WI-0290-acceptance.test.ts
+dependsOn:
+- WI-0344-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0344/steps/WI-0344-30000000-review.yaml
+  commitSubject: 'WI-0344: review(installer): inspect the bundle proof check'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0344
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the clean installation and the fresh bind, the cases of the three parts against the work items they prove, the upgrade and rollback, the record and the two documents, the paired comparison with its coverage rule, the new tests, the diff scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0344-20000000
+      result:
+        ref: WI-0344-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: scripts/prove-bundle.mjs is one file with `node:` imports only; it creates an empty home in its work directory, runs every command with that HOME, installs the bundle from its archive with the CLI the archive holds, sets a fresh repository up with `install.mjs --from-bundle`, places the source record, binds with `sdlc bind` through the shim and proves the hooks; it uses no checkout, no `yarn` and no network and changes nothing in the caller's HOME; a wrong archive hash fails the step `install` and installs and binds nothing; usage errors exit 2 and run nothing (WI-0344_REQ_001_AC_001 to WI-0344_REQ_001_AC_003).
+      purpose: Verify the clean installation and the fresh bind.
+      required: true
+      evidenceRefs:
+      - WI-0344-20000000#result/implementation
+    - id: CRIT-002
+      statement: The parts S01, S03 and S04 have the nine cases of WI-0344_REQ_002_AC_001, WI-0344_REQ_002_AC_002 and WI-0344_REQ_002_AC_003, each checking the exit status and every fact its criterion names against what WI-0338, WI-0340 and WI-0341 delivered; `--parts` selects; a failed case ends its part and fails the proof while the other parts and the remaining steps run (WI-0344_REQ_002_AC_004).
+      purpose: Verify the parts and their cases.
+      required: true
+      evidenceRefs:
+      - WI-0344-20000000#result/implementation
+    - id: CRIT-003
+      statement: A second repository is bound to the previous bundle, upgraded with `sdlc bind <id>` and rolled back with `sdlc bind <previous id> --allow-downgrade`, each step checked by `sdlc version --json`; a refused upgrade fails the proof and leaves the rollback not run (WI-0344_REQ_003_AC_001, WI-0344_REQ_003_AC_002).
+      purpose: Verify the upgrade and the rollback.
+      required: true
+      evidenceRefs:
+      - WI-0344-20000000#result/implementation
+    - id: CRIT-004
+      statement: Every run past the usage check writes `<record-dir>/<bundle id>.md` with the sections Verdict, Versions, Commands, Results, Comparison and Instructions, replacing an earlier record, without a path of the machine, and its Instructions hold every command that WI-0344_REQ_004_AC_001 lists; .docs/bundle-proofs/README.md and the README.md section agree with the script and hold no path below `/home/` (WI-0344_REQ_004_AC_002, inspected, with the passages named).
+      purpose: Verify the record and the documents.
+      required: true
+      evidenceRefs:
+      - WI-0344-20000000#result/implementation
+    - id: CRIT-005
+      statement: With `--control` the cases of the selected parts run in pairs with the checkout and with the installed bundle, alternating the order, under one time limit and with the same cases on both sides; every run is measured over the commands of its cases only, not the preparation of their repositories, and a measure that cannot be read is `not measured`; a control at another commit, or a failed case on a side, makes the comparison `not valid` with exit status 1 and no difference; without `--control` the record says that no comparison was made (WI-0344_REQ_005_AC_001 to WI-0344_REQ_005_AC_003).
+      purpose: Verify the paired comparison and its coverage rule.
+      required: true
+      evidenceRefs:
+      - WI-0344-20000000#result/implementation
+    - id: CRIT-006
+      statement: Only the owned paths and WI-0344 records change; no installer file, CLI source, schema, agent definition, hook or orchestrator script changes; no existing test file and not vitest.config.ts changes; each executable test case has exactly one marked test that would fail without the change; no test asserts a duration or a memory size or touches a real bundle or the user's home; the gates pass on the final tip (WI-0344_REQ_006_AC_001).
+      purpose: Verify the scope, the unchanged behavior and traceability.
+      required: true
+      evidenceRefs:
+      - WI-0344-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0344-20000000#result/implementation
+      purpose: Inspect the script, the documents and the tests.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not prove a real bundle, and does not approve the adoption of a bundle, a deployment or a release.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0344/steps/WI-0344-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
