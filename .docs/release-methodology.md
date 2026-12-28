@@ -15,7 +15,8 @@ WI-0363).
 
 - A person makes each release by hand: a commit on `master` that changes only the `version` of `package.json`, a tag
   `X.Y.Z` on that commit, and a push of both. The latest release commits are `Release 0.18.0`, `Release 0.19.0` and
-  `Release 0.19.1`.
+  `Release 0.19.1`. The tag `0.18.0` is not on its release commit but on that commit's parent, whose `package.json` says
+  `0.16.0`.
 - No sdlc command makes, checks, packages or publishes a release, and nothing is pushed automatically.
 - The agent guard refuses every push and every tag write by an agent.
 - `pre-push` checks a release that is pushed from `main` or `master`; SKILL.md section 7 describes the check and the setting
@@ -104,7 +105,10 @@ the first version of this document proposed. README.md describes them in full ("
 - **One version for each repository.** The committed `.sdlc/binding.json` names the bundle id and hash and its source. The `sdlc` shim,
   the Git hooks and the orchestrator run that bundle.
 - **Worktrees.** The shim uses the nearest `.sdlc/binding.json`, so a worktree uses the binding committed on its own branch. A
-  worktree cut before a rebind keeps the earlier bundle until its branch gets the new binding.
+  worktree cut before a rebind keeps the earlier bundle until its branch gets the new binding. The exception is a worktree
+  of a branch cut before the repository's first binding, which has no binding file: the sdlc Git hooks do nothing there, and
+  `sdlc` takes the binding of a directory above the worktree when one has it, and otherwise the bundle that `current.json`
+  names, with a warning (under `SDLC_STRICT=1` it refuses instead).
 - **Install and bind.** Today: `node <sdlc>/scripts/install.mjs --bind` builds the checkout's `HEAD`, or `sdlc bind <id>` binds an
   installed bundle. Neither requires that the commit is a release.
 - **The sdlc repository** is never bound. It and its worktrees run the development checkout.
@@ -112,7 +116,7 @@ the first version of this document proposed. README.md describes them in full ("
 Planned:
 
 - `sdlc install` sets up a repository from a release tag, `--latest-tag`, `--latest` or a bundle id (WI-0354), and `sdlc bind`
-  takes the primary branch (WI-0353).
+  and `scripts/install.mjs --bind` take the primary branch (WI-0353).
 - Bundle archives install on any machine (WI-0355). A release carries `install.sh` and a single-file `sdlc` command (WI-0364).
 - `sdlc update` updates a machine, and `sdlc install` uses release archives (WI-0365). A bound repository changes its version only
   when someone runs `sdlc install` or `sdlc bind` there.
