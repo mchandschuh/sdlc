@@ -753,10 +753,13 @@ bundle id is `<semVer>-<hash12>`: the `package.json` version, a hyphen and the f
 `bundle.json` is written last and has the closed schema `sdlc-bundle/v1`
 (`schemas/sdlc-bundle/v1/sdlc-bundle.schema.json`): `schema`, `id`, `version`, `hash`, `lockfileSha256`, `node` (the
 `engines.node` range), `platform` (`<process.platform>-<process.arch>` of the build, because `node_modules` may hold
-platform-specific packages), `sourceCommit` (the full hash of the `HEAD` commit), `builtAt` (an ISO 8601 UTC time, not
-part of the hash) and `files`, with one entry for each file except `node_modules` and `bundle.json`: its `path`, `mode`,
-`sha256` (the digest the hash uses) and `installedSha256` (the digest of the file as it is in the bundle, which differs
-from `sha256` only for a file in which the build replaced text).
+platform-specific packages), `sourceCommit` (the full hash of the `HEAD` commit), `builtAt` (the committer time of that
+commit as an ISO 8601 UTC time, not the time of the build, so that two builds of one commit write the same value; it is
+not part of the hash) and `files`, with one entry for each file except `node_modules` and `bundle.json`: its `path`,
+`mode`, `sha256` (the digest the hash uses) and `installedSha256` (the digest of the file as it is in the bundle, which
+differs from `sha256` only for a file in which the build or the install replaced text). The `bundle.json` of an archive
+written by `sdlc bundle pack` also has `portable: true` (section "Prune, uninstall, pack and archive install"); a build
+and an installed bundle never have it.
 
 A bundle can be moved or its source checkout renamed or deleted: its `bin/cli.js`, `scripts/git_hooks.mjs` and
 `scripts/launch.mjs` run from the bundle's own files. `tests/build-bundle.test.ts` proves this on a fixture repository
@@ -792,8 +795,16 @@ SKILL.md of that bundle ("Skill links"); a deleted directory and a regular SKILL
 - **Immutability.** An installed bundle cannot be written: nothing can be changed, created or deleted in it, and every
   file stays readable. To remove one, make it writable first (`chmod -R u+w <home>/<id>`). The command never modifies an
   installed directory, and `unchanged` writes nothing.
-- **Paths.** `bundle install` does not rewrite the paths a bundle was built with: the `--final-path` of its build stays
-  as built.
+- **Paths.** A bundle built with a final path keeps it: `bundle install` does not rewrite the paths a bundle was built
+  with, and the `--final-path` of its build stays as built.
+- **Portable form.** A source whose `bundle.json` has `portable: true`, the content of an archive that `sdlc bundle pack`
+  wrote (given with `--archive`, or extracted and given with `--bundle`), holds no final path: every listed file has the
+  bytes of its `sha256`. The install puts the final path `<home>/<id>` into the staged copy, exactly as the build does,
+  and writes its `bundle.json` without `portable` and with the new `installedSha256` digests, before the staged copy is
+  verified and renamed, so no `<home>/<id>` ever exists without the final path, and the installed files are those of a
+  build with `--final-home <home>`. The id and the hash do not change. A final path that holds a quote, a backtick, a `$`,
+  a backslash or a line break, and a portable `bundle.json` whose `installedSha256` differs from the `sha256` of a file,
+  exit 1 with one line on standard error and create nothing in the home.
 
 `sdlc bundle list [--json]` lists the bundles installed in `<home>`: the directories named `<semVer>-<hash12>` that hold
 a `bundle.json`, in ascending order of id, each with its size in bytes (the sum of the sizes of the regular files below
@@ -840,9 +851,22 @@ does not remove `<home>/bin`, `current.json`, `sources`, a shell startup file or
 `sdlc bundle pack --id <id> [--out <file>] [--json]` verifies the installed bundle `<home>/<id>` against its manifest and
 writes it as a gzip-compressed tar archive (default `./<id>.tar.gz`) of directories and regular files with names relative
 to the bundle root; it reports the archive path and its sha256. Symbolic links are not archived and never followed, so the
-links of `node_modules` are missing from a bundle installed from an archive; the archive keeps the final paths of its build;
-the same bundle always gives the same archive. An id that is not installed, or a bundle that fails the verification, writes
-no archive and exits 1.
+links of `node_modules` are missing from a bundle installed from an archive. An id that is not installed, or a bundle that
+fails the verification, writes no archive and exits 1.
+
+The archive is **portable**: it holds no path of the machine that built or packed the bundle. Every file that `bundle.json`
+lists is written with the bytes of its `sha256` entry, as they were before the build put the final path into it, and the
+archived `bundle.json` has `portable: true` and an `installedSha256` equal to the `sha256` of every file; the install puts
+the final path of the installing home in place ("Portable form" above). The archive of a bundle built by an sdlc that has
+this form holds a `bin/cli.js` that installs it with `bundle install` from the extracted directory, so a machine needs
+Node.js and the archive, neither `yarn` nor an sdlc checkout. A CLI from before the portable form refuses such a
+`bundle.json`, whose schema is closed. So the archive that `bundle pack` writes of a bundle built before this form is
+installed only by `bundle install --archive` of an sdlc that has the form, not by the init or bootstrap script, which run
+the CLI of the bundle they obtained. The same bundle always gives the same archive, and because `builtAt` is the committer
+time of the source commit, two builds of one commit on one machine pack to the same bytes. Two cases refuse the bundle,
+with one line on standard error that names the file and no archive written: a listed file that cannot be brought back to
+the bytes of its `sha256` (a bundle built for another final path than `<home>/<id>`), and a native file in `node_modules`
+(a name ending in `.node`, or an ELF, Mach-O or PE binary), which would tie the archive to one platform.
 
 `sdlc bundle install --archive <file> --expect-hash <sha256> [--json]` installs the bundle in such an archive as `--bundle`
 installs a directory, but only when the sha256 of the archive file (the `archives[].sha256` of a binding) equals
@@ -982,9 +1006,10 @@ repository, the sdlc repository itself, which needs no link ("Developing sdlc it
   paths (section "Migrating from the legacy layout"). `sdlc doctor`'s `agents` line checks that the bound bundle's
   `.claude/agents` holds definitions and that the repository shadows none of them, and no longer fails for a
   `~/.claude/agents` link.
-- **Baked paths.** The guard hook and script commands in a bundle's definitions carry the absolute paths the build bakes
-  in (`--final-path`, which must equal the directory `bundle install` puts the bundle in), so every snippet runs with the
-  source checkout renamed away and without a `~/.claude/agents` link.
+- **Baked paths.** The guard hook and script commands in a bundle's definitions carry absolute paths: those the build
+  bakes in (`--final-path`, which must equal the directory `bundle install` puts the bundle in), or, for a bundle
+  installed from a portable archive, those `bundle install` puts in. So every snippet runs with the source checkout renamed
+  away and without a `~/.claude/agents` link.
 - **`SDLC_HOME`.** The claude session receives `SDLC_HOME`: the value of the variable when it is set and not empty,
   otherwise `<HOME>/.sdlc`, next to `SDLC_ORCHESTRATOR_REPOSITORY` and `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`.
 

@@ -5,12 +5,22 @@ Write an installed bundle as an archive that bundle install --archive installs.
 Verifies the installed bundle <home>/<id> against its manifest bundle.json, where <home> is $SDLC_HOME when that is set
 and not empty, otherwise ~/.sdlc, and writes it as a gzip-compressed tar archive of directories and regular files with
 names relative to the bundle root, to --out (default ./<id>.tar.gz in the working directory). Symbolic links are not
-archived and never followed, so a link of node_modules is missing from the installed copy; the archive keeps the final
-paths of the build, and the same bundle always gives the same archive.
+archived and never followed, so a link of node_modules is missing from the installed copy.
+
+The archive is portable: every file that bundle.json lists is written with the bytes of its sha256 entry, as they were
+before the build put the final path into the file, and the archived bundle.json has portable set to true and an
+installedSha256 equal to the sha256 of every file. No member holds a path of this machine, and sdlc bundle install puts
+the final path of the installing home in place. The same bundle always gives the same archive, and builtAt of
+bundle.json is the committer time of the source commit, so two builds of one commit on one machine pack to the same
+bytes.
+
+A bundle whose listed files cannot be brought back to those bytes, such as one built for another final path than
+<home>/<id>, is not packed. Nor is a bundle whose node_modules holds a native file (a name ending in .node, or an ELF,
+Mach-O or PE binary), which would tie the archive to one platform. The line on stderr names the file.
 
 The report gives the archive path and its sha256, the value that bundle install --archive takes as --expect-hash and a
-binding records as archives[].sha256. An id that is not installed, or an installed bundle that fails the verification,
-writes no archive and exits 1.
+binding records as archives[].sha256. An id that is not installed, or an installed bundle that fails the verification or
+cannot be packed, writes no archive and exits 1.
 
 Options:
   --id <id>      The id <semVer>-<hash12> of the installed bundle to pack. Required.
@@ -25,5 +35,5 @@ Examples:
 
 Exit status:
   0  The archive was written.
-  1  --id is missing, the bundle is not installed or fails its manifest, the archive cannot be written, an option is
-     given twice, or an option or argument is not recognized.
+  1  --id is missing, the bundle is not installed, fails its manifest, cannot be made portable or holds a native file,
+     the archive cannot be written, an option is given twice, or an option or argument is not recognized.

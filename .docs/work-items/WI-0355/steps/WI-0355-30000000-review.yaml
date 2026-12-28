@@ -57,7 +57,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -117,4 +117,169 @@ task:
       ref: .docs/work-items/WI-0355/steps/WI-0355-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1, branch tip 8a4543f43. No high finding. `bundle pack` writes the listed files with the bytes of their
+      sha256 entries and a portable bundle.json, `bundle install` puts <home>/<id> into the staged copy before the rename,
+      builtAt is the committer time, and every acceptance criterion of WI-0355 is met. The full suite, typecheck, build,
+      the schema gate, the work-item validation and the precommit test-case check pass in this review; the trace has no
+      gap. Three lesser observations: one filed as a request draft, two recorded as not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: WI-0355_REQ_001_AC_001, WI-0355_REQ_001_AC_002 and WI-0355_REQ_006_AC_001 are met. packBundle restores each
+          listed file whose installedSha256 differs from its sha256 and proves the bytes by that digest, writes
+          bundle.json with portable and installedSha256 equal to sha256, refuses a file it cannot restore and a native
+          file below node_modules at any depth before the temporary file is written, and still skips symbolic links. A
+          pack of the installed bundle 0.20.0-ad9cb0b33f42 of this machine (real yarn node_modules, 1925 members) held no
+          home path, and a second pack gave the same bytes.
+        evidenceRefs:
+          - WI-0355-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0355-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: WI-0355_REQ_002_AC_001, WI-0355_REQ_002_AC_002, WI-0355_REQ_002_AC_003 and WI-0355_REQ_002_AC_004 are met.
+          putFinalPath uses the directories, the text-file test, the placeholder and the derivation of
+          scripts/build-bundle.mjs; relocate writes the staged bundle.json in the form of the build, before the unchanged
+          verification, the read-only step and the rename; checkPortable refuses before anything is created, with the
+          character set of checkedFinalPath. The archive hash and member checks run first as before. A hand-made portable
+          directory with a symbolic link as a parent of a listed file is written through the link (FIND-001).
+        evidenceRefs:
+          - WI-0355-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0355-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: WI-0355_REQ_003_AC_001 and WI-0355_REQ_005_AC_001 are met. The content hash and id code is unchanged and uses
+          the sha256 entries; builtAt is the committer time of HEAD and nothing else of the build changed but a comment;
+          TC-REPRODUCIBLE compares the archive bytes of two builds; sdlc-bundle/v1 stays closed, keeps every required
+          property and gains only the optional portable.
+        evidenceRefs:
+          - WI-0355-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: WI-0355_REQ_004_AC_001 and WI-0355_REQ_007_AC_001 are met. A source without portable takes the same copy and
+          verification as before. Each of the twelve bundles installed on this machine, 0.16.0 to 0.20.0, was packed with
+          exit 0. TC-SECOND-HOME-END-TO-END runs the CLI, the pre-commit hook, launch --dry-run and doctor from an archive
+          installed under a second home with a yarn that fails and the checkout moved away, and finds no symbolic link.
+        evidenceRefs:
+          - WI-0355-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0355-30000000_FIND-002"
+          - "#finding/WI-0355-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-005"
+        status: satisfied
+        summary: WI-0355_REQ_001_AC_003 and WI-0355_REQ_007_AC_002 are met. paths-check reports no finding and no frozen path
+          changed. Each executable case has one marker and one implementation entry, the inspection and the operational
+          case have a passed verification entry, and the changes to existing tests are re-pins or fixture set-up that
+          WI-0355_REQ_001, WI-0355_REQ_002 and WI-0355_REQ_005 require, with titles and markers kept. The help, its golden
+          files, README.md and SKILL.md describe the change, no added line holds /home/, and the tests use temporary homes
+          and repositories and the fake yarn.
+        evidenceRefs:
+          - WI-0355-20000000#result/implementation
+        findingRefs: []
+    findings:
+      - id: WI-0355-30000000_FIND-001
+        severity: advisory
+        status: not-applicable
+        message: "Lesser, filed as the request draft WI-0355-reviewer-install-writes-through-symlinked-directory. For a portable
+          source directory in which a parent directory of a listed file is a symbolic link, the install writes the final
+          path through the link, outside the staged copy and the home. Reproduced with a scratch home
+          (.claude/.scratch/WI-0355/reviewer-probe-symlink.mts). Not high: it needs a hand-made directory given to
+          --bundle and knowledge of the exact bytes of the file written to; the build and pack write no such link and an
+          archive with a link member is refused. That the verification follows such a link predates this work item."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - src/core/bundle-install.ts
+        evidenceRefs: []
+      - id: WI-0355-30000000_FIND-002
+        severity: informational
+        status: not-applicable
+        message: Lesser, not pursued. The archives packed from the installed 0.16.0 and 0.18.0 bundles hold /home/michael/...
+          paths, all of them examples in committed schema files that are listed and archived with their sha256 bytes. They
+          are source content of those commits and not paths the build put in; changing them would change the content hash,
+          and refusing them would contradict WI-0355_REQ_007, which keeps earlier bundles packable. No file of a 0.19.0,
+          0.19.1 or 0.20.0 bundle or of this branch that the build ships holds such a path, and a release packs a current
+          build. The help sentence "No member holds a path of this machine" holds for those bundles only.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - src/core/bundle-archive.ts
+        evidenceRefs: []
+      - id: WI-0355-30000000_FIND-003
+        severity: informational
+        status: not-applicable
+        message: Lesser, not pursued. The archive that pack writes of a bundle built before this change is installed only by an
+          sdlc that has the portable form, so the init and bootstrap scripts, which run the CLI of the bundle they
+          obtained, cannot use it. Existing archives have no portable and install as before, README.md states the limit,
+          and releases are built from commits that have the form.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - README.md
+        evidenceRefs: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0355-20000000#result/implementation
+        claim: "git diff master...HEAD (tip 8a4543f43) was read: scripts/build-bundle.mjs, the three core modules, the two
+          command modules, the schema, README.md, SKILL.md, the new and changed tests and the records. sdlc work-item
+          paths-check reports no finding, plan-currency no landing since the plan, and amendments only the four declared
+          links."
+        tier: static
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: WI-0355-20000000#result/implementation
+        claim: "yarn test through STATE gate-run: 164 test files passed, 2018 tests passed, 1 skipped (a WI-0056 case), 0
+          failed, the ten WI-0355 cases among the passed (.claude/.scratch/WI-0355/reviewer-test-results.json)."
+        tier: integration
+        source: agent
+      - id: EVID-003
+        kind: validation
+        ref: WI-0355-20000000#result/implementation
+        claim: "Through STATE gate-run: yarn typecheck, yarn build, the schema gate (124 PASS, 0 FAIL), node ./bin/cli.js
+          work-item validate --work-item WI-0355 --json (valid, 0 findings) and node ./bin/cli.js hook precommit testCase
+          exit 0. STATE validate --work-item WI-0355 exit 0. sdlc work-item trace: 35 rows, 0 gaps, 0 unresolved
+          references; evidence-check reports nothing."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: WI-0355-20000000#result/implementation
+        claim: "sdlc work-item proof-check --work-item WI-0355 --json on tip 8a4543f43, through STATE gate-run: 9 cases fail
+          without the production change, TC-EARLIER-FORMS passes without it (the compatibility case of WI-0355_REQ_007, as
+          the implementer records), none is not run, no test was removed and no file declares fewer tests
+          (.claude/.scratch/WI-0355/reviewer-proof-check.json)."
+        tier: unit
+        source: agent
+      - id: EVID-005
+        kind: artifact
+        ref: WI-0355-20000000#result/implementation
+        claim: "packBundle of the worktree read each bundle installed in the sdlc home of this machine and wrote its archive
+          into the scratch directory, which was removed again: all packed; the 0.20.0 one held no home path and packed
+          twice to the same bytes (reviewer-probe-real.mts, reviewer-probe-all.mts and reviewer-probe-hits.mts in
+          .claude/.scratch/WI-0355/)."
+        tier: cli-audit
+        source: agent
+    limitations:
+      - sdlc work-item merge-check is not registered in this build, so no merge-check result is recorded. The repository
+        has no .docs/repository-guidelines.md, so it declares no escalation area and nothing escalated.
+      - "That two builds of one commit with the real yarn pack to the same bytes, and that an archive installs on another
+        platform, is not proven: this review built no real bundle, and the tests build with the fake yarn."
+      - The init and bootstrap scripts were not run with a portable archive. That they install one is read from their
+        code, which runs bundle install --bundle of the extracted directory.
+    nonClaims:
+      - This decision does not approve a release, deployment, remote publication or production readiness.
+    executionReceipt:
+      executionId: WI-0355-30000000_EXEC-REVIEW-001
+      status: succeeded

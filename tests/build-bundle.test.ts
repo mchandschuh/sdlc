@@ -33,8 +33,6 @@ interface SharedBuild {
   readonly manifest: Manifest;
   readonly before: Record<string, string>;
   readonly after: Record<string, string>;
-  readonly startedAt: number;
-  readonly finishedAt: number;
 }
 
 /** One clean build of a fixture source with the default final path, shared by the tests that only read its result. */
@@ -45,11 +43,9 @@ beforeAll(async () => {
   const yarn = await createFakeYarn(fixture.parent);
   const out = join(fixture.parent, 'bundle-shared');
   const before = await snapshot(fixture.source);
-  const startedAt = Date.now();
   const result = await build(fixture.source, out, { yarn });
-  const finishedAt = Date.now();
   if (result.code !== 0) throw new Error(`the shared build failed: ${result.stderr}`);
-  shared = { fixture, yarn, out, result, manifest: await readManifest(out), before, after: await snapshot(fixture.source), startedAt, finishedAt };
+  shared = { fixture, yarn, out, result, manifest: await readManifest(out), before, after: await snapshot(fixture.source) };
 }, BUILD_TEST_TIME_LIMIT_MS);
 
 /** Every text file of the bundle's directories that carry the placeholder, with its content. */
@@ -334,7 +330,7 @@ describe('WI-0279 bundle build', { timeout: BUILD_TEST_TIME_LIMIT_MS }, () => {
     expect(two.hash).toBe(one.hash);
     expect(two.id).toBe(one.id);
     expect(two.sourceCommit).toBe(one.sourceCommit);
-    expect(two.builtAt).not.toBe(one.builtAt);
+    expect(two.builtAt).toBe(one.builtAt);
     expect(two.files.map((file) => file.sha256)).toEqual(one.files.map((file) => file.sha256));
     // What differs is the shipped bytes of the files that carry the final path.
     const differing = one.files.filter((file, index) => file.installedSha256 !== two.files[index]!.installedSha256).map((file) => file.path);
@@ -367,8 +363,7 @@ describe('WI-0279 bundle build', { timeout: BUILD_TEST_TIME_LIMIT_MS }, () => {
     expect(manifest.sourceCommit).toBe(await git(source, ['rev-parse', 'HEAD']));
     expect(manifest.lockfileSha256).toBe(sha256(await readFile(join(source, 'yarn.lock'))));
     expect(manifest.builtAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/u);
-    expect(Date.parse(manifest.builtAt)).toBeGreaterThanOrEqual(shared.startedAt - 1_000);
-    expect(Date.parse(manifest.builtAt)).toBeLessThanOrEqual(shared.finishedAt + 1_000);
+    expect(manifest.builtAt).toBe(new Date(await git(source, ['show', '--no-patch', '--format=%cI', 'HEAD'])).toISOString());
     // bundle.json is the last file the build wrote.
     expect((await readdir(shared.out)).includes('bundle.json')).toBe(true);
   });

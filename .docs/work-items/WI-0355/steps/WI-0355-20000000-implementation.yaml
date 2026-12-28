@@ -110,7 +110,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -234,4 +234,159 @@ task:
     - 'When a gate shows another existing test that pins the changed behavior (the bytes of an archive, `builtAt`, or the help text), and its file is not in ownedPaths, do not edit it: commit what is sound with the task `active` and request every such path once with `STATE scope-request`, each with the failure that names it.'
     - 'Other non-complete work items own some of the same files: WI-0257, WI-0347 and WI-0353 own README.md and SKILL.md, WI-0118, WI-0159, WI-0160, WI-0172, WI-0193, WI-0200, WI-0217, WI-0218, WI-0230, WI-0310, WI-0326, WI-0327, WI-0335, WI-0336, WI-0340 and WI-0346 own SKILL.md, and WI-0216 and WI-0217 own tests/support/cli-command-fixture.ts, where each adds a fixture-repository kind. None of them moves, replaces or removes the bundle code this task changes. If one has landed first, rebase the context branch onto the primary branch (never merge the primary branch into it), keep both changes in the shared file, and run every gate again. If a landed work item has moved code this task changes to another file, request that path with `STATE scope-request`, and request the wording of each criterion and test case that names the old place with `STATE amend-request`.'
     - Prove each executable case fails without the change with `sdlc work-item proof-check --work-item WI-0355`. After the final edit run every command that `STATE gates --work-item WI-0355` prints through `STATE gate-run`, the schema gate of SKILL.md section 8, `sdlc work-item validate --work-item WI-0355 --json`, `sdlc hook precommit testCase` and `sdlc work-item trace --work-item WI-0355`, run the two diffs of TC-SCOPE-AND-GATES, and record a verification.tests entry for WI-0355-10000000_TC-SCOPE-AND-GATES (operational, no marker). Do not build with the real yarn, install into `~/.sdlc`, bind, push or tag.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`bundle pack` writes a portable archive: each listed file with the bytes of its `sha256` entry and a `bundle.json` marked `portable`. It refuses a bundle it cannot bring to that form and one whose `node_modules` holds a native file. `bundle install` puts `<home>/<id>` into a portable bundle in the staged copy before the rename. The build records the committer time as `builtAt`."
+      changes:
+        - id: WI-0355-20000000_CHANGE-001
+          type: production-code
+          summary: New src/core/bundle-relocation.ts holds the forward replacement of the build and its reverse; in an agent definition the reverse tries both readings and the `sha256` digest decides. `packBundle` restores the listed files, writes the portable `bundle.json` with `portable` placed before `files`, and refuses native files under `node_modules` (`.node`, ELF, Mach-O thin and universal, PE) before the temporary file is written.
+          objectiveRefs:
+            - WI-0355-20000000_OBJ-001
+          paths:
+            - src/core/bundle-relocation.ts
+            - src/core/bundle-archive.ts
+        - id: WI-0355-20000000_CHANGE-002
+          type: production-code
+          summary: "`installBundle` refuses a portable manifest whose `installedSha256` differs from a `sha256`, and a final path the build would refuse, before anything is created; after the copy it puts the final path into the staged files and writes the staged `bundle.json` last, before the existing verification, read-only step, hook and rename. A source without `portable` is copied as before. `verifyBundleDirectory` also returns the parsed manifest, and `installArchive` passes `afterStaging` through."
+          objectiveRefs:
+            - WI-0355-20000000_OBJ-002
+          paths:
+            - src/core/bundle-install.ts
+            - src/core/bundle-archive.ts
+        - id: WI-0355-20000000_CHANGE-003
+          type: production-code
+          summary: "`builtAt` is the committer time of the HEAD commit in UTC. Nothing else of the build changes but a comment that names the second copy of the replacement."
+          objectiveRefs:
+            - WI-0355-20000000_OBJ-003
+          paths:
+            - scripts/build-bundle.mjs
+        - id: WI-0355-20000000_CHANGE-004
+          type: schema
+          summary: sdlc-bundle/v1 gains the optional `portable` (const true); `builtAt` and `installedSha256` are described anew. The schema stays closed.
+          objectiveRefs:
+            - WI-0355-20000000_OBJ-001
+            - WI-0355-20000000_OBJ-003
+          paths:
+            - schemas/sdlc-bundle/v1/sdlc-bundle.schema.json
+        - id: WI-0355-20000000_CHANGE-005
+          type: documentation
+          summary: The help of `bundle pack` and `bundle install` with their golden files, README.md and SKILL.md describe the portable form, the final path the install puts in place, `builtAt`, the refusals, and that a CLI from before this change refuses a portable `bundle.json`.
+          objectiveRefs:
+            - WI-0355-20000000_OBJ-004
+          paths:
+            - src/cli/commands/bundle/pack.command.ts
+            - src/cli/commands/bundle/install.command.ts
+            - tests/fixtures/cli-help/bundle-pack.txt
+            - tests/fixtures/cli-help/bundle-install.txt
+            - README.md
+            - SKILL.md
+        - id: WI-0355-20000000_CHANGE-006
+          type: test-code
+          summary: Ten marked tests, one for each executable case, in the two new test files of this work item.
+          objectiveRefs:
+            - WI-0355-20000000_OBJ-001
+            - WI-0355-20000000_OBJ-002
+            - WI-0355-20000000_OBJ-003
+            - WI-0355-20000000_OBJ-004
+          paths:
+            - tests/bundle-lifecycle/WI-0355.test.ts
+            - tests/install/WI-0355.test.ts
+        - id: WI-0355-20000000_CHANGE-007
+          type: test-code
+          summary: Existing tests and helpers that pin the changed behavior change with it, without a marker of this work item; each is named with its reason in the verification entry of TC-SCOPE-AND-GATES.
+          objectiveRefs:
+            - WI-0355-20000000_OBJ-004
+          paths:
+            - tests/build-bundle.test.ts
+            - tests/bundle-lifecycle/WI-0289.test.ts
+            - tests/support/bundle-install.ts
+            - tests/support/cli-command-fixture.ts
+            - tests/support/cli-command-fixtures/bundle-pack.json
+      testImplementations:
+        - testCaseRef: WI-0355-10000000#test-case/WI-0355-10000000_TC-PACK-PORTABLE
+          path: tests/bundle-lifecycle/WI-0355.test.ts
+          selector: WI-0355-10000000_TC-PACK-PORTABLE packs every listed file with its sha256 bytes, a manifest marked portable and no path of the building machine
+          traceMarker: "SDLC-TEST-CASE: WI-0355-10000000_TC-PACK-PORTABLE"
+        - testCaseRef: WI-0355-10000000#test-case/WI-0355-10000000_TC-PACK-NOT-RESTORABLE
+          path: tests/bundle-lifecycle/WI-0355.test.ts
+          selector: WI-0355-10000000_TC-PACK-NOT-RESTORABLE refuses a bundle built for another final path, names the file and writes no archive
+          traceMarker: "SDLC-TEST-CASE: WI-0355-10000000_TC-PACK-NOT-RESTORABLE"
+        - testCaseRef: WI-0355-10000000#test-case/WI-0355-10000000_TC-INSTALL-RELOCATES
+          path: tests/bundle-lifecycle/WI-0355.test.ts
+          selector: WI-0355-10000000_TC-INSTALL-RELOCATES installs an archive packed under one home into another as a build for that home gives it, with one id and hash
+          traceMarker: "SDLC-TEST-CASE: WI-0355-10000000_TC-INSTALL-RELOCATES"
+        - testCaseRef: WI-0355-10000000#test-case/WI-0355-10000000_TC-INSTALL-ATOMIC
+          path: tests/bundle-lifecycle/WI-0355.test.ts
+          selector: WI-0355-10000000_TC-INSTALL-ATOMIC has the final path in the staged copy before the rename and no <home>/<id> before it
+          traceMarker: "SDLC-TEST-CASE: WI-0355-10000000_TC-INSTALL-ATOMIC"
+        - testCaseRef: WI-0355-10000000#test-case/WI-0355-10000000_TC-INSTALL-EXTRACTED-DIRECTORY
+          path: tests/bundle-lifecycle/WI-0355.test.ts
+          selector: WI-0355-10000000_TC-INSTALL-EXTRACTED-DIRECTORY puts the final path in place for bundle install --bundle of the extracted members
+          traceMarker: "SDLC-TEST-CASE: WI-0355-10000000_TC-INSTALL-EXTRACTED-DIRECTORY"
+        - testCaseRef: WI-0355-10000000#test-case/WI-0355-10000000_TC-INSTALL-REFUSALS
+          path: tests/bundle-lifecycle/WI-0355.test.ts
+          selector: WI-0355-10000000_TC-INSTALL-REFUSALS installs nothing under a final path the build would refuse or from a manifest that disagrees with the portable form
+          traceMarker: "SDLC-TEST-CASE: WI-0355-10000000_TC-INSTALL-REFUSALS"
+        - testCaseRef: WI-0355-10000000#test-case/WI-0355-10000000_TC-REPRODUCIBLE
+          path: tests/bundle-lifecycle/WI-0355.test.ts
+          selector: WI-0355-10000000_TC-REPRODUCIBLE packs two builds of one commit, made at different times for different homes, to the same bytes
+          traceMarker: "SDLC-TEST-CASE: WI-0355-10000000_TC-REPRODUCIBLE"
+        - testCaseRef: WI-0355-10000000#test-case/WI-0355-10000000_TC-NATIVE-FILE
+          path: tests/bundle-lifecycle/WI-0355.test.ts
+          selector: WI-0355-10000000_TC-NATIVE-FILE refuses a bundle whose node_modules holds a native file and names the file
+          traceMarker: "SDLC-TEST-CASE: WI-0355-10000000_TC-NATIVE-FILE"
+        - testCaseRef: WI-0355-10000000#test-case/WI-0355-10000000_TC-EARLIER-FORMS
+          path: tests/bundle-lifecycle/WI-0355.test.ts
+          selector: WI-0355-10000000_TC-EARLIER-FORMS installs a directory and an archive without portable byte for byte, and runs and packs a bundle installed earlier
+          traceMarker: "SDLC-TEST-CASE: WI-0355-10000000_TC-EARLIER-FORMS"
+        - testCaseRef: WI-0355-10000000#test-case/WI-0355-10000000_TC-SECOND-HOME-END-TO-END
+          path: tests/install/WI-0355.test.ts
+          selector: WI-0355-10000000_TC-SECOND-HOME-END-TO-END installs an archive packed under one home into another without yarn or a checkout and runs the CLI, a hook, launch and doctor
+          traceMarker: "SDLC-TEST-CASE: WI-0355-10000000_TC-SECOND-HOME-END-TO-END"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0355-20000000_OBJ-001
+        - WI-0355-20000000_OBJ-002
+        - WI-0355-20000000_OBJ-003
+        - WI-0355-20000000_OBJ-004
+      tests:
+        - id: WI-0355-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0355-10000000#test-case/WI-0355-10000000_TC-PACK-PORTABLE
+            - WI-0355-10000000#test-case/WI-0355-10000000_TC-PACK-NOT-RESTORABLE
+            - WI-0355-10000000#test-case/WI-0355-10000000_TC-INSTALL-RELOCATES
+            - WI-0355-10000000#test-case/WI-0355-10000000_TC-INSTALL-ATOMIC
+            - WI-0355-10000000#test-case/WI-0355-10000000_TC-INSTALL-EXTRACTED-DIRECTORY
+            - WI-0355-10000000#test-case/WI-0355-10000000_TC-INSTALL-REFUSALS
+            - WI-0355-10000000#test-case/WI-0355-10000000_TC-REPRODUCIBLE
+            - WI-0355-10000000#test-case/WI-0355-10000000_TC-NATIVE-FILE
+            - WI-0355-10000000#test-case/WI-0355-10000000_TC-EARLIER-FORMS
+            - WI-0355-10000000#test-case/WI-0355-10000000_TC-SECOND-HOME-END-TO-END
+          command: yarn vitest run tests/bundle-lifecycle/WI-0355.test.ts tests/install/WI-0355.test.ts
+          status: passed
+          result: "All ten tests pass in the final full suite (yarn test through STATE gate-run on commit 8f345f1e7, .claude/.scratch/WI-0355/implementer-final-test.log: 164 test files passed, 2018 tests passed, 1 skipped). Fail-without-change proof. (1) Before any production change (yarn build of the unchanged code, then this command through STATE gate-run, .claude/.scratch/WI-0355/implementer-fail-without-change.log): 9 failed, 1 passed. PACK-PORTABLE failed on the sha256 of an archived agent definition; PACK-NOT-RESTORABLE, INSTALL-REFUSALS and NATIVE-FILE got exit status 0 where 1 is expected; INSTALL-RELOCATES and INSTALL-EXTRACTED-DIRECTORY failed because an installed agent definition differs from the build for the new home; REPRODUCIBLE failed because the two archives differ; SECOND-HOME-END-TO-END failed because the guard command of the installed agent definition names the sdlc home of world A. INSTALL-ATOMIC failed only because installArchive did not pass afterStaging on, so its assertions on the staged copy were not reached. After that run the lifecycle and end-to-end files gained one install step (INSTALL-EXTRACTED-DIRECTORY) and two exit status assertions (SECOND-HOME-END-TO-END). (2) sdlc work-item proof-check --work-item WI-0355 --json on 8f345f1e7 (.claude/.scratch/WI-0355/implementer-proof-check.json): 9 fails, 1 passes-without-change, 0 not-run, no removed test and no lower count. It reports no reason for a failure, and its temporary worktree has the merge base's production files, so (1) says why each fails. (3) Two mutants, each restored from HEAD afterwards (.claude/.scratch/WI-0355/implementer-mutants.sh, .claude/.scratch/WI-0355/implementer-mutants.log): with the final path put in after the afterStaging hook, INSTALL-ATOMIC fails on the staged agent definition; with builtAt the time of the build again, REPRODUCIBLE fails on the archive bytes. INSTALL-ATOMIC therefore discriminates the order AC_002 asks for. TC-EARLIER-FORMS passes with and without the change, as intended: it is the compatibility case of WI-0355_REQ_007, which says that earlier bundles and archives behave as before."
+        - id: WI-0355-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0355-10000000#test-case/WI-0355-10000000_TC-DOCS
+          target: The help of `bundle pack` and `bundle install` (command modules and golden files), README.md and SKILL.md of the context branch
+          status: passed
+          result: 'Read after the final edit of these six files. Help of `bundle pack` (pack.command.ts and bundle-pack.txt): "The archive is portable: every file that bundle.json lists is written with the bytes of its sha256 entry ... and the archived bundle.json has portable set to true ... No member holds a path of this machine, and sdlc bundle install puts the final path of the installing home in place ... builtAt of bundle.json is the committer time of the source commit ... Nor is a bundle whose node_modules holds a native file (a name ending in .node, or an ELF, Mach-O or PE binary)". Help of `bundle install`: "A bundle can be in the portable form: its bundle.json has portable set to true ... the install puts <home>/<id> into the staged copy before the rename, exactly as the build puts a final path ... A final path with a quote, a backtick, a $, a backslash or a line break, and a portable bundle.json whose installedSha256 differs from the sha256 of a file, install nothing and create nothing in the home." README.md "Bundle build": "`builtAt` (the committer time of that commit as an ISO 8601 UTC time, not the time of the build ...)" and "The `bundle.json` of an archive written by `sdlc bundle pack` also has `portable: true`"; "Bundle install and list": the bullets "Paths" ("A bundle built with a final path keeps it") and "Portable form" ("The install puts the final path `<home>/<id>` into the staged copy ... before the staged copy is verified and renamed"); "Prune, uninstall, pack and archive install": "The archive is **portable** ... `portable: true` ... the install puts the final path of the installing home in place ... `builtAt` is the committer time ... a native file in `node_modules`". SKILL.md section 2: the `bundle install` row names "a source in the portable form (`portable: true` ...) gets the final path `<home>/<id>` put into the staged copy before the rename", the `bundle pack` row "write it as a portable gzip-compressed tar archive ... a bundle that cannot be made portable, or whose `node_modules` holds a native file, writes no archive"; section 7: the build paragraph ("`builtAt` of the manifest is the committer time of the source commit"), the `bundle install` paragraph ("A source whose `bundle.json` has `portable: true` ... the install puts `<home>/<id>` into the staged copy before the rename") and the `bundle pack` paragraph ("The archive is portable ... A bundle built for another final path than `<home>/<id>`, or with a native file in `node_modules`, is not packed"). Searches in the six files: "keeps the final paths" no match; "final paths of its build" no match; "are not rewritten" one match in install.command.ts and one, wrapped over two lines, in bundle-install.txt, both in the sentence limited to "A bundle built with a final path". README.md and SKILL.md say "does not rewrite" only of a bundle built with a final path. The added lines of the six files (`git diff -U0` against master) hold no `/home/` path.'
+        - id: WI-0355-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0355-10000000#test-case/WI-0355-10000000_TC-SCOPE-AND-GATES
+          command: git diff --name-only master...HEAD; git diff --stat master...HEAD -- schemas/sdlc-binding src/core/repository-binding.ts src/core/repository-bind.ts scripts/sdlc-shim.mjs scripts/init-template.mjs scripts/bootstrap-template.mjs scripts/install.mjs scripts/launch.mjs package.json yarn.lock; yarn typecheck; yarn build; yarn test; schema gate; sdlc work-item validate --work-item WI-0355 --json; sdlc hook precommit testCase
+          status: passed
+          result: 'Run on commit 8f345f1e7, after the final edit of code, tests and documents; the only later change is this record. `git diff --name-only master...HEAD` lists only ownedPaths of the implementation task and the two WI-0355 task records (the strategy record changes only its status). The second diff, over the frozen paths, is empty. `yarn typecheck` exit 0, `yarn build` exit 0 and `yarn test` exit 0 (164 test files, 2018 passed, 1 skipped), each through STATE gate-run; the schema gate of SKILL.md section 8 exit 0 (124 PASS, 0 FAIL); `node ./bin/cli.js work-item validate --work-item WI-0355 --json` exit 0; `STATE validate --work-item WI-0355` exit 0; `node ./bin/cli.js hook precommit testCase` exit 0 with "No staged test-case marker changes."; trace 0 gaps and evidence-check no findings (.claude/.scratch/WI-0355/implementer-final-*.log). Existing tests changed, each without a marker of this work item and keeping its title and marker: (1) tests/build-bundle.test.ts, WI-0279-10000000_TC-HASH-REPRODUCIBLE: the two builds now have an equal `builtAt`, and WI-0279-10000000_TC-MANIFEST: `builtAt` equals the committer time of the fixture commit (WI-0355_REQ_005); the `startedAt` and `finishedAt` fields of the shared build, read only by the replaced assertions, are removed. (2) tests/bundle-lifecycle/WI-0289.test.ts: the local `install` helper passes the sandbox home to `writeFixtureBundle`, which reaches every test that installs through it; TC-PACK expects the listed members with their `sha256` bytes and the portable `bundle.json` (WI-0355_REQ_001); TC-ARCHIVE-INSTALL expects the agent file and `bundle.json` with the path of the target home (WI-0355_REQ_002). (3) tests/support/bundle-install.ts: `writeFixtureBundle` takes an optional `home`; without it the fixture is as before. (4) tests/support/cli-command-fixture.ts: `createInstalledRepository` passes its sdlc home, which reaches every row that uses the `installed` fixture, so that `bundle pack` can pack it (WI-0355_REQ_001). (5) tests/support/cli-command-fixtures/bundle-pack.json: the captured sha256 of the success row (WI-0355_REQ_001). (6) tests/fixtures/cli-help/bundle-pack.txt and bundle-install.txt: the reworded help (WI-0355_REQ_001_AC_003).'
+    limitations:
+      - A file of `.claude/agents` that held both the derivation and `{{SDLC_HOME}}/.claude/agents` would be refused by `bundle pack`, because neither reading of the reverse replacement gives its `sha256`. No runtime file of this checkout holds `{{SDLC_HOME}}`.
+      - "`bundle pack` does not search `node_modules` for the path of the sdlc home. That a `node_modules` written by the real `yarn` holds no path of the building machine is not proven: the tests build with the fake yarn, and the end-to-end test copies the runtime closure of this checkout."
+      - Native detection goes by the name `.node` and by the first bytes of a file. A file of `node_modules` that is not a binary and starts with `MZ` or with one of the magic numbers is refused too; no file of the runtime closure of this checkout does.
+      - "A bundle built before this change can be packed, but its own CLI refuses the portable `bundle.json` (run with a CLI compiled from master fe809762b: exit 1, `$ [additionalProperties] must NOT have additional properties`). That the init and bootstrap scripts therefore cannot install such an archive is read from their code (they run the CLI of the bundle they extracted), not executed. README.md says so (advisory SR-3 of the strategy review)."
+      - TC-NATIVE-FILE also plants a thin Mach-O, a universal Mach-O and a PE file (advisory SR-2), which its `limitations` in the strategy say are not planted.
+      - The init and bootstrap scripts are not run with a portable archive, and no archive is installed on another platform than the one that packed it.

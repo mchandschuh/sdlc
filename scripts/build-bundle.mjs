@@ -21,6 +21,9 @@
 // installs run `yarn install --frozen-lockfile` in a temporary directory outside the checkout, from the commit's
 // package.json and yarn.lock.
 //
+// `builtAt` of the manifest is the committer time of the commit. `bundle pack` undoes the text replacements and
+// `bundle install` redoes them (src/core/bundle-relocation.ts), so a change to them is made in both places.
+//
 // The content hash is the sha256 over the lines `<path> NUL <mode> NUL <sha256 of the bytes>` (LF-terminated, sorted
 // bytewise by path, mode 755 or 644) of every file of the bundle except node_modules and bundle.json, followed by
 // the line for the commit's yarn.lock. The bytes are those before the text replacements. The bundle id is
@@ -182,6 +185,8 @@ function main() {
   if (requestedFinal === undefined && finalHome === undefined) checkedFinalPath(outputDirectory, '--out');
 
   const commit = git(['rev-parse', '--verify', 'HEAD^{commit}'], { encoding: 'utf8' }).trim();
+  // The committer time of the commit, not the time of the build, so that two builds of one commit write the same manifest.
+  const committedAt = Number(git(['show', '--no-patch', '--no-show-signature', '--format=%ct', commit], { encoding: 'utf8' }).trim());
   const tracked = trackedFiles();
   const temporary = mkdtempSync(join(tmpdir(), 'sdlc-bundle-'));
   const created = !existsSync(outputDirectory);
@@ -268,7 +273,7 @@ function main() {
       node: manifest.engines.node,
       platform: `${process.platform}-${process.arch}`,
       sourceCommit: commit,
-      builtAt: new Date().toISOString(),
+      builtAt: new Date(committedAt * 1000).toISOString(),
       files: entries,
     };
     writeFileSync(join(outputDirectory, 'bundle.json'), `${JSON.stringify(record, null, 2)}\n`);

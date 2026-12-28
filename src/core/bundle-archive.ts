@@ -3,11 +3,12 @@ import { chmod, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, writ
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { BUNDLE_MANIFEST, installBundle, makeWritable, resolveBundleHome, verifyBundleDirectory, type BundleInstallResult } from './bundle-install.js';
+import { BUNDLE_MANIFEST, installBundle, makeWritable, resolveBundleHome, verifyBundleDirectory, type BundleInstallResult, type BundleManifest, type InstallOptions } from './bundle-install.js';
+import { removeFinalPath } from './bundle-relocation.js';
 import { DiscoveryError } from './discovery.js';
 import { isBundleId } from './repository-binding.js';
 
-/** `sdlc bundle pack` and the archive form of `sdlc bundle install` (WI-0289). See README.md, section "Bundle install and list". */
+/** `sdlc bundle pack` and the archive form of `sdlc bundle install` (WI-0289; portable since WI-0355). See README.md, section "Bundle install and list". */
 
 export const BUNDLE_PACK_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-bundle-pack/v1';
 
@@ -19,6 +20,8 @@ const MAX_FILE_BYTES = 0o77777777777;
 /** A bound on the decompressed size of an archive, so that a small archive cannot exhaust memory. */
 const MAX_TAR_BYTES = 2 * 1024 * 1024 * 1024;
 const SHA256 = /^[0-9a-f]{64}$/u;
+/** The first four bytes of an ELF file and of a Mach-O file, thin and universal, in either byte order. */
+const NATIVE_MAGIC: ReadonlySet<string> = new Set(['7f454c46', 'feedface', 'feedfacf', 'cefaedfe', 'cffaedfe', 'cafebabe', 'bebafeca', 'cafebabf', 'bfbafeca']);
 const NUL = '\u0000';
 
 export interface PackResult {
@@ -46,6 +49,8 @@ export interface ArchiveInstallOptions {
   readonly expectHash?: string;
   /** Check the archive as the install does, return its bundle id and install nothing. */
   readonly printId?: boolean;
+  /** Passed to {@link installBundle}; used only by tests, from code. */
+  readonly afterStaging?: InstallOptions['afterStaging'];
 }
 
 export type ArchiveInstallResult =
@@ -111,8 +116,26 @@ function compareBytes(left: string, right: string): number {
   return Buffer.compare(Buffer.from(left), Buffer.from(right));
 }
 
+/**
+ * Whether a file of node_modules is compiled for one platform: a Node.js add-on by its name, or an ELF, Mach-O (universal
+ * binaries included) or PE binary by its first bytes.
+ */
+function isNativeFile(name: string, content: Buffer): boolean {
+  if (name.endsWith('.node')) return true;
+  if (content.subarray(0, 2).toString('latin1') === 'MZ') return true;
+  return NATIVE_MAGIC.has(content.subarray(0, 4).toString('hex'));
+}
+
+/** What the archive holds instead of, or refuses among, the files of the installed bundle. */
+interface Contents {
+  /** The bytes to archive instead of those on disk, by relative name. */
+  readonly replaced: ReadonlyMap<string, Buffer>;
+  /** Throws for a file that must not be in the archive. */
+  readonly check: (name: string, content: Buffer) => void;
+}
+
 /** Append the members below `directory` (relative name `prefix`) in byte order of their names. Symbolic links are skipped, never followed. */
-async function collect(directory: string, prefix: string, parts: Buffer[]): Promise<void> {
+async function collect(directory: string, prefix: string, parts: Buffer[], contents: Contents): Promise<void> {
   const names = (await readdir(join(directory, prefix))).sort(compareBytes);
   for (const entry of names) {
     const relative = prefix === '' ? entry : `${prefix}/${entry}`;
@@ -121,10 +144,11 @@ async function collect(directory: string, prefix: string, parts: Buffer[]): Prom
     if (stat.isSymbolicLink()) continue;
     if (stat.isDirectory()) {
       parts.push(header(relative, 'directory', 0o755, 0));
-      await collect(directory, relative, parts);
+      await collect(directory, relative, parts, contents);
     } else if (stat.isFile()) {
       if (stat.size > MAX_FILE_BYTES) throw new DiscoveryError(`${relative} is larger than a ustar archive holds, so the bundle cannot be packed.`);
-      const content = await readFile(path);
+      const content = contents.replaced.get(relative) ?? await readFile(path);
+      contents.check(relative, content);
       parts.push(header(relative, 'file', (stat.mode & 0o111) !== 0 ? 0o755 : 0o644, content.length));
       if (content.length > 0) parts.push(content, Buffer.alloc((BLOCK - (content.length % BLOCK)) % BLOCK));
     } else throw new DiscoveryError(`${relative} is neither a regular file, a directory nor a symbolic link, so the bundle cannot be packed.`);
@@ -132,8 +156,31 @@ async function collect(directory: string, prefix: string, parts: Buffer[]): Prom
 }
 
 /**
+ * The files of the portable form of the installed bundle in `directory` that differ from the installed ones: every listed file
+ * in which the build replaced text, with the bytes of its `sha256` entry, and bundle.json, marked `portable` and listing that
+ * digest as the `installedSha256` of every file. A file that cannot be brought back to those bytes refuses the bundle.
+ */
+async function portableFiles(manifest: BundleManifest, directory: string): Promise<Map<string, Buffer>> {
+  const replaced = new Map<string, Buffer>();
+  for (const entry of manifest.files) {
+    if (entry.installedSha256 === entry.sha256) continue;
+    const restored = removeFinalPath(entry.path, await readFile(join(directory, ...entry.path.split('/'))), directory, entry.sha256);
+    if (restored === undefined) {
+      throw new DiscoveryError(`bundle ${manifest.id}: ${entry.path} cannot be brought back to the bytes of its sha256 by undoing the replacement for the final path ${directory}, so the bundle cannot be packed; it was built for another final path`);
+    }
+    replaced.set(entry.path, restored);
+  }
+  // `portable` stands before `files` whatever the installed manifest holds, so that the same bundle gives the same bytes.
+  const { portable: _portable, files, ...rest } = manifest;
+  const archived = { ...rest, portable: true, files: files.map((entry) => ({ ...entry, installedSha256: entry.sha256 })) };
+  replaced.set(BUNDLE_MANIFEST, Buffer.from(`${JSON.stringify(archived, null, 2)}\n`, 'utf8'));
+  return replaced;
+}
+
+/**
  * Write the installed bundle `<home>/<id>` as a gzip-compressed ustar archive. The bundle is verified against its manifest
- * first; an id that is not installed, or a bundle that fails the verification, writes nothing. The archive holds directories and
+ * first; an id that is not installed, or a bundle that fails the verification, writes nothing. The archive is portable: it holds
+ * no final path ({@link portableFiles}), and a bundle whose node_modules holds a native file is refused. It holds directories and
  * regular files, in byte order of their names, with names relative to the bundle root, mode 755 for an executable file and
  * 644 for another, and no owner, time or link, so the same bundle always gives the same archive. Symbolic links are not archived and
  * never followed. The archive is written to a temporary file next to `out` and renamed, so a failure leaves no archive.
@@ -145,12 +192,21 @@ export async function packBundle(id: string, out: string, options: { readonly ho
   const stat = await lstat(directory).catch(() => undefined);
   if (stat === undefined || !stat.isDirectory()) throw new DiscoveryError(`bundle ${id} is not installed in ${home}; list the installed bundles with: sdlc bundle list`);
   const verified = await verifyBundleDirectory(directory);
-  if (verified.findings.length > 0 || verified.id !== id) {
+  if (verified.findings.length > 0 || verified.id !== id || verified.manifest === undefined) {
     const findings = verified.findings.length > 0 ? verified.findings : [`the installed directory holds the bundle ${verified.id}`];
     throw new DiscoveryError(`bundle ${id}: ${findings[0]}${findings.length > 1 ? ` (and ${findings.length - 1} more)` : ''}`);
   }
   const parts: Buffer[] = [];
-  await collect(directory, '', parts);
+  // The final path of a build for this home is `<home>/<id>` in its absolute form.
+  const replaced = await portableFiles(verified.manifest, resolve(directory));
+  await collect(directory, '', parts, {
+    replaced,
+    check: (name, content) => {
+      if (name.startsWith('node_modules/') && isNativeFile(name, content)) {
+        throw new DiscoveryError(`bundle ${id}: ${name} is a native file, compiled for one platform, so the bundle cannot be packed`);
+      }
+    },
+  });
   parts.push(Buffer.alloc(2 * BLOCK));
   const bytes = gzipSync(Buffer.concat(parts));
   const archive = resolve(out);
@@ -327,7 +383,7 @@ export async function installArchive(file: string, options: ArchiveInstallOption
       }
       return { printed: true, id: verified.id };
     }
-    return await installBundle(extraction, options.home === undefined ? {} : { home: options.home });
+    return await installBundle(extraction, { home: options.home, afterStaging: options.afterStaging });
   } finally {
     await removeDirectory(extraction);
   }
