@@ -1,0 +1,83 @@
+{
+  "workItemId": "WI-0382",
+  "round": 1,
+  "commit": "0dce3b1a8f0e19e594cd786197e6bcae125d8949",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0382_REQ_006_AC_001 (agent-definitions/sdlc-planner.md)",
+      "problem": "The request says: \"A planner without the upgrade that finds such a change stops and sets the marker.\" The planned text tells a planner to do that only under \"## 1. Scope first (stage `plan`, before you write anything)\". \"## Revise (stage `plan-revise`)\" has no such rule, and \"Only the upgraded planner plans such a work item\" names no action. With the default upgradeAfterFailedRounds 2, the plan-revise planner after round 1 is not upgraded unless the upgrade was requested before (classifyPlanning, src/core/work-item-dispatch-agents.ts). When a finding (for example item 12, \"a changed definition has no planned text\") or a `Reason:` shows that a definition must change, it writes the text itself on the lower model. DOC-1 would still pass.",
+      "fix": "In \"## Revise\" of the planned sdlc-planner.md add: \"Without `Scope: upgraded`, when the revised plan must create or change a file of `.claude/agents/`, run `STATE planning --work-item <ID> --status upgrade-requested --agent-definitions --tier <tier> --reason \"<the definitions it changes, and the Reason your prompt gave, if any>\"`, write and commit nothing, report and stop.\" The classification then starts the upgraded planner in stage `plan` without `Record` or `Reason`, so add to the same text: an upgraded planner that resumes a planning branch with strategy-review records fixes the latest round's required findings, takes a user's send-back reason from `planning.reason` of `STATE status`, and replaces the planning commit as in Revise. Update the `result` digest in agent-definitions.json and add the rule to DOC-1."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0382_REQ_006_AC_001 (agent-definitions/sdlc-implementer.md, \"Agent definitions\" step 3)",
+      "problem": "Following the planned text, a work item sent back to the planner after its implementer applied a text can never finish. (a) After the new plan lands, the rebase replays the commit that applied the old text. When the primary branch changed the definition, its digest file changed too, and the one-line digest file conflicts (checked with `git merge-file` on one-line files, exit 1), and the definition may conflict as well. The text says to take the primary version only of \"a planned text and of `agentDefinitions`\", while step 3 says that \"when a rebase stops on a conflict in a definition\" the work item goes back: abort and `definition-request` again. (b) \"rebase then\" stands only in the report of the agent that made the request. A newly started implementer reads `agentDefinitions` from its not yet rebased branch, whose `base` differs from the primary branch in step 1, and requests again. Rounds that already landed do not count against strategyRounds, so nothing stops the loop.",
+      "fix": "In the planned sdlc-implementer.md: step 1 reads `agentDefinitions` and the planned text from the primary branch (`git show <primary>:.docs/work-items/<ID>/work-item.json`), and an implementer whose branch holds an older `agentDefinitions` than the primary branch rebases first. Step 3 replaces \"when a rebase stops on a conflict in a definition\" with: a conflict in a named definition, its digest file, a planned text or `agentDefinitions` is no reason to send the item back while step 1 holds; take the primary branch's version, continue the rebase, then apply the planned text and write `result` (step 2). Only when step 1 fails, abort and request. Update the `result` digest in agent-definitions.json."
+    },
+    {
+      "id": "SR-3",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0382-10000000_TC-NO-UPGRADE-HELD",
+      "problem": "WI-0382_REQ_002_AC_001 covers a marked work item \"that would be `plan` or `plan-revise`\" (request: \"does not plan the item on the lower model silently\"). The case classifies only marked requests in stage `plan`. An implementation that holds `plan` and definition requests, but starts the `plan-revise` of a marked work item after a strategy round on the normal model, passes it; TC-DEFINITION-REQUEST holds only a definition request.",
+      "fix": "Add to the classified repository of TC-NO-UPGRADE-HELD a marked request whose planning branch has a strategy round 1 with `revise`, and to passCriteria: in each configuration it too is `needs-user` with no start entry and one `ask` entry, and after the correction it is `plan-revise` round 2 with the upgrade model. No new test case is needed."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0382-20000000 step \"The definitions\" and review criterion CRIT-003",
+      "problem": "The step says to \"flag the work item for the upgraded planner with `STATE flag`\" on a conflict. A flag only asks the user: before this work item lands no planner can be started for a work item whose work-item.json is on the primary branch. Also, a merged text gets no strategy review, and CRIT-003 checks only that it contradicts no rule that landed since, not that it loses none.",
+      "fix": "Word the step as a flag that asks the user how to get the text rewritten, naming the conflicting definition and commit, and extend CRIT-003 to \"contradicts and loses no rule that landed since\"."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "agent-definitions/sdlc-planner.md (Agent-definition text, step 4) and sdlc-implementer.md (step 2)",
+      "problem": "Both texts name the digest test `tests/agent-definitions/WI-0382.test.ts` as the check. The definitions are also used in other repositories, where that file does not exist: the planned operational case cannot pass there and no test compares the digests.",
+      "fix": "Say \"the repository's digest test (in sdlc `tests/agent-definitions/WI-0382.test.ts`)\", and that in a repository without one the implementation task adds a test that compares each digest file with its definition. Update the digests."
+    },
+    {
+      "id": "SR-6",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0382-10000000_TC-PLAN-RECORD-REJECTS",
+      "problem": "WI-0382_REQ_003_AC_002 says validation reports the work item invalid \"naming the definition\" for every fault, but passCriteria require the definition's path only for the missing and changed text; the other four findings need name only the property.",
+      "fix": "Require every finding to name the entry's definition path (the given `path` when the path is the fault), and the property at fault for the last four."
+    },
+    {
+      "id": "SR-7",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0382_REQ_005_AC_003 / WI-0382-10000000_TC-REPLAN-ROUNDS-AND-LANDS",
+      "problem": "No case shows that the rounds of a definition request are limited: an implementation that ignores strategyRounds for such a work item passes.",
+      "fix": "In the same case, also classify after a round 4 that returns `revise` (before the accepting one, or on a second branch) and expect `needs-user`."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-2", "SR-3", "SR-6"],
+    "2": ["SR-7"],
+    "3": "pass",
+    "4": ["SR-4", "SR-5"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "No test, typecheck or build was run. The planner reports 3 failing definition tests and tests/agent-definitions/WI-0284.test.ts not loading, both with the current and with the planned definitions; neither was reproduced or examined.",
+    "src/core/model-selection.ts and src/core/model-selection-context.ts do not exist yet (WI-0336 is planned), so the plan's use of the model-selection interface was checked only against the requirements of WI-0333 and WI-0336.",
+    "The advisor was rate-limited, so it was not consulted on these findings.",
+    "No experiment shows how an agent behaves under the planned definition texts; they were judged by reading them and their difference from the current definitions. The base and result digests of all five definitions were checked with sha256sum and match."
+  ]
+}
