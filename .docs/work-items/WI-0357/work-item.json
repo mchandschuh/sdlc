@@ -1,0 +1,322 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0357",
+  "status": "planned",
+  "title": "Release stage runner: run pre, action and post invocations with retries, time limits and logs",
+  "type": "feature",
+  "priority": "high",
+  "authoredBy": "Claude Code session (owner request)",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Add the one runner that executes a release stage as WI-0356 defines it, and the command `sdlc release run <stage>` that starts it by hand. The runner reads the configuration under `.sdlc/release/` from a commit, checks it and the required variables before anything starts, and runs the `pre`, `action` and `post` invocations of the stage and its steps in order, with the failure, `post` and retry rules of the contract. It ends an invocation and its child processes at the time limit, records a cancelled run as cancelled and still runs its `failure` and `always` posts, keeps the output of each attempt in a log without the values of secret variables, and records progress in a run record under a local lock, so that an interrupted run resumes without repeating a completed step. `--dry-run` prints every invocation in order with its layer and runs none; `--skip` and `--config-from` are recorded with their reason. The agent guard refuses the command to every agent role. The work item ships no built-in step action: packaging, publishing, deploying, `sdlc release deliver` and the stage receipts belong to WI-0359 and later, and the configuration commands to WI-0358.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0357-release-stage-runner",
+      "created": false,
+      "rationale": "Isolates the runner, its command, the guard rule and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nEvery stage needs the same execution of pre, action and post invocations. One runner keeps their behavior the same in all of them.\n\nPart of the release delivery design the owner approved on 2026-12-23. The owner requires this set for the ongoing Vector\nintake work.\n\n## Required behavior\n\n- Runs the stages, steps and invocations that WI-0356 defines, in order, with its failure, `post` and retry rules.\n- Checks the configuration and the presence of required variables before the first invocation starts.\n- Ends an invocation and its child processes at its time limit. A cancelled run is recorded as cancelled, and `failure` and\n  `always` posts still run.\n- Keeps the output of each attempt in a log and hides the values of variables marked secret.\n- Records progress durably, so that an interrupted run can be resumed without repeating a completed step.\n- `sdlc release run <stage> --dry-run` prints every invocation in order with its layer, and runs none.\n- `--skip <id> --reason <text>` leaves out one invocation, and `--config-from <commit>` reads the configuration of another\n  commit. Both are recorded.\n- The agent guard refuses these commands to every agent role.\n- Tests cover each failure, retry and `post` combination, a time limit with child processes, an interruption at each point,\n  parallel starts, and secret values in output.\n\n## Scope limits\n\nNo packaging, publishing or deploying. Runs on one machine, with a local lock.\n",
+    "sha256": "6bc109d883aa9d38d89c68847a400edb1f5650122ab256b45cc76b828a6189a2"
+  },
+  "dependsOn": [
+    "WI-0356"
+  ],
+  "scope": [
+    {
+      "name": "runner",
+      "description": "Add the runner under src/core/release-runner/: it reads and checks the release configuration of a commit, combines the layers with the layer of every entry, runs the invocations with their events, failure, `post` and retry rules, time limits, cancellation, attempt logs with masked secret values, the run record, resumption and the local lock, and gives the dry-run listing.",
+      "reason": "Request: every bullet of \"Required behavior\" but the two on the command options and the guard describes the runner."
+    },
+    {
+      "name": "command",
+      "description": "Add `sdlc release run <stage>` (src/cli/commands/release/run.command.ts) with `--release`, `--destination`, `--environment`, `--dry-run`, `--skip`, `--config-from` and `--reason`, its help metadata, golden help file and characterization rows, and the `release` group where no earlier work item has added it.",
+      "reason": "Request: \"`sdlc release run <stage> --dry-run`\", \"`--skip <id> --reason <text>`\" and \"`--config-from <commit>`\"."
+    },
+    {
+      "name": "run-record-schema",
+      "description": "Add the closed schema of the run record, schemas/sdlc-release-run/v1/sdlc-release-run.schema.json.",
+      "reason": "Request: \"Records progress durably\", \"A cancelled run is recorded as cancelled\" and \"Both are recorded.\" Every file sdlc persists has a schema, and the stage work items read this record."
+    },
+    {
+      "name": "agent-guard",
+      "description": "Make .claude/hooks/sdlc-agent-guard.mjs refuse `sdlc release run` to every role and to the calls of other agents.",
+      "reason": "Request: \"The agent guard refuses these commands to every agent role.\""
+    },
+    {
+      "name": "documentation",
+      "description": "Describe the command, where a run keeps its record, logs and lock, and the guard rule in SKILL.md.",
+      "reason": "SKILL.md section 2 lists every command, and the work item that changes the process updates the guide."
+    },
+    {
+      "name": "tests",
+      "description": "Add the marked tests of the runner and the command in tests/release/WI-0357.test.ts and tests/release/WI-0357-process.test.ts, with their helpers in tests/support/release-runner.ts, and the marked guard test in tests/agent-definitions/WI-0357.test.ts.",
+      "reason": "Request: \"Tests cover each failure, retry and `post` combination, a time limit with child processes, an interruption at each point, parallel starts, and secret values in output.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-stage-actions",
+      "description": "Add no built-in step action and nothing that packages, publishes or deploys: no check, creation or push of a release, no build, collection or store of packages, no upload, no deployment and no health check. Add no `sdlc release deliver`, `status`, `promote` or `rollback`, no stage receipt writer and no package store.",
+      "reason": "Scope limit: \"No packaging, publishing or deploying.\" The stages are WI-0359, WI-0360 and WI-0362, release creation and push are WI-0341 and WI-0343, and each writes the receipt of its stage from the run record.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "contract-unchanged",
+      "description": "Do not change the design document or the seven schemas of WI-0356. Where the runner needs something the contract does not give, it is recorded and requested as a work item, not added here.",
+      "reason": "The contract is WI-0356's; the request asks for the runner of what WI-0356 defines.",
+      "forbiddenFileWrites": [
+        ".docs/release-stage-contract.md",
+        "schemas/sdlc-release-config/",
+        "schemas/sdlc-release-stage-config/",
+        "schemas/sdlc-release-environment/",
+        "schemas/sdlc-release-description/",
+        "schemas/sdlc-release-event/",
+        "schemas/sdlc-release-invocation-output/",
+        "schemas/sdlc-release-stage-receipt/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-configuration-commands",
+      "description": "Add no `sdlc release init` and no `sdlc release config` command, do not move or read the `release` settings of WI-0340, do not change the sdlc configuration schema or defaults, and commit no release configuration for the sdlc repository.",
+      "reason": "The configuration commands are WI-0358, which depends on this work item.",
+      "forbiddenFileWrites": [
+        ".sdlc/",
+        "schemas/sdlc-config/",
+        "config/defaults.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-central-layer",
+      "description": "Read, fetch, verify and apply no central layer: a configuration that pins one is refused.",
+      "reason": "WI-0356: \"The central layer is specified but not built\".",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "one-machine",
+      "description": "Add no lock, record store or log store that several machines share, and no network access.",
+      "reason": "Scope limit: \"Runs on one machine, with a local lock.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-other-process-changes",
+      "description": "Do not change an agent definition, an orchestrator script, a Git hook, the installer or .docs/release-methodology.md. The guard refuses the command to every role, so no definition has to name it.",
+      "reason": "The request names the agent guard only. WI-0159, which is active, owns .docs/release-methodology.md and keeps the status of the release work items there.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/scripts/",
+        "scripts/",
+        ".docs/release-methodology.md"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0357_REQ_001",
+        "name": "run-in-order",
+        "description": "The runner must run the stages, steps and invocations that the contract of WI-0356 (.docs/release-stage-contract.md and its seven schemas) defines, in the order and with the failure, `post` and retry rules the contract states. It is one module that `sdlc release run <stage>` and the later stage work items call, so that every stage executes its `pre`, `action` and `post` invocations in the same way. A run is one stage for one release: `release`, `package`, `publish` for one destination, or `deploy` for one environment. The caller gives the release description of the run and may give the built-in layer.",
+        "reason": "Request, \"Required behavior\": \"Runs the stages, steps and invocations that WI-0356 defines, in order, with its failure, `post` and retry rules.\" Observed need: \"Every stage needs the same execution of pre, action and post invocations. One runner keeps their behavior the same in all of them.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0357_REQ_001_AC_001",
+            "description": "The invocations of a run execute one after another in the order the contract states: the invocations of an array in array order, and the steps of a stage whose action is not replaced in the order the contract names them, whatever their order in the file. Where more than one layer configures a phase (the built-in layer the caller gives, the repository layer and, for `deploy`, the environment layer), `pre` runs with the outer layer's entries first, `post` with the outer layer's entries last, and only the most specific `action` runs. A plain string runs as one action invocation. A stage or an environment in its own file runs as it does inside `release.json`."
+          },
+          {
+            "id": "WI-0357_REQ_001_AC_002",
+            "description": "An invocation runs what its `run` gives, a shell line or a program with its list of arguments, in its working directory. Each invocation receives on standard input one JSON event that validates against schemas/sdlc-release-event/v1/sdlc-release-event.schema.json and names its stage, its phase, its `id`, its step when it belongs to one, the number of the attempt, the key of the invocation and the release description the caller gave; an event of a `publish` run names the destination and an event of a `deploy` run the environment. The environment of the invocation holds the basic `SDLC_*` variables the contract lists. JSON that an invocation returns in the way the contract defines arrives in the events of the invocations that run after it, with the mask of WI-0357_REQ_004_AC_002 in place of a secret value."
+          },
+          {
+            "id": "WI-0357_REQ_001_AC_003",
+            "description": "An invocation has failed when its last attempt did not succeed. A failed `pre` or `action` invocation stops the stage: no later `pre` or `action` invocation runs, the run ends as failed and the command exits with status 1. A failed `post` invocation is reported as a warning that names it and does not fail the run. The failure setting of an invocation overrides both defaults: a `pre` or `action` invocation set to warn lets the stage go on, and a `post` invocation set to stop fails the run."
+          },
+          {
+            "id": "WI-0357_REQ_001_AC_004",
+            "description": "A `post` invocation runs according to its condition: with `success` only after what it follows succeeded, with `failure` only after it failed, and with `always` or no condition in both cases. It runs once, however many attempts were made before it, also when a `pre` invocation failed, and its event carries the result, the duration and the number of attempts."
+          },
+          {
+            "id": "WI-0357_REQ_001_AC_005",
+            "description": "An invocation is attempted at most `attempts` times, and once when neither it nor its stage sets `attempts`. A failed attempt is retried while attempts remain and, when `retryOn` is set, only when `retryOn` names its exit code, or `timeout` for an attempt ended at the time limit. Between two attempts the runner waits as `delay` and `backoff` say. The retry default of the stage applies to an invocation that has no retry setting of its own, and an invocation's own setting wins. Every attempt of one invocation receives the same key in its event with a rising attempt number, and two invocations receive different keys."
+          }
+        ]
+      },
+      {
+        "id": "WI-0357_REQ_002",
+        "name": "checks-before-the-first-invocation",
+        "description": "The runner must check the configuration and the presence of the required variables before the first invocation starts, and start nothing when a check fails.",
+        "reason": "Request: \"Checks the configuration and the presence of required variables before the first invocation starts.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0357_REQ_002_AC_001",
+            "description": "The runner reads the configuration under `.sdlc/release/` (`release.json`, `<stage>.stage.json` and `environments/<name>.json`) from a commit, never from the working tree or the index, and validates each file against its schema of WI-0356. A file that does not validate, a stage or an environment defined in two places, a destination or an environment that the configuration does not hold, and a configuration that pins a central layer (which no sdlc program reads yet) each end the run before any invocation starts: exit status 1, a message that names the file or files and the problem, no invocation started, and no run record, log or lock left behind."
+          },
+          {
+            "id": "WI-0357_REQ_002_AC_002",
+            "description": "When a variable that any invocation of the run names as required is not set in the environment of the runner, the run ends before any invocation starts, with exit status 1 and a message that names the invocation and the variable and holds no value of a variable. With every required variable set the run starts."
+          },
+          {
+            "id": "WI-0357_REQ_002_AC_003",
+            "description": "A run of a stage that the configuration leaves out runs nothing: the command says that the stage is not configured, starts no invocation, writes no run record and exits 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0357_REQ_003",
+        "name": "time-limit-and-cancellation",
+        "description": "The runner must end an invocation and its child processes at its time limit. A cancelled run is recorded as cancelled, and its `failure` and `always` posts still run.",
+        "reason": "Request: \"Ends an invocation and its child processes at its time limit. A cancelled run is recorded as cancelled, and `failure` and `always` posts still run.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0357_REQ_003_AC_001",
+            "description": "An attempt that is still running at the time limit of its invocation is ended together with every process it started: none of them is running when the runner goes on. The attempt has failed with an outcome that says it reached the time limit, and it is retried when `retryOn` names `timeout`."
+          },
+          {
+            "id": "WI-0357_REQ_003_AC_002",
+            "description": "When the runner receives SIGINT or SIGTERM it ends the running attempt and its child processes, starts no further `pre` or `action` invocation, runs the `post` invocations that run after a failure at that point (those whose condition is `failure`, `always` or not set) and none whose condition is `success`, records the run as cancelled, releases its lock and exits with a non-zero status."
+          }
+        ]
+      },
+      {
+        "id": "WI-0357_REQ_004",
+        "name": "logs-and-secret-values",
+        "description": "The runner must keep the output of each attempt in a log and hide the values of the variables marked secret.",
+        "reason": "Request: \"Keeps the output of each attempt in a log and hides the values of variables marked secret.\" and \"Tests cover ... secret values in output.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0357_REQ_004_AC_001",
+            "description": "The standard output and the standard error of every attempt are kept in a log file of that attempt in the run directory: two attempts of one invocation have two logs, each with the output of its own attempt only, and the run record names the log of each attempt. No log is written inside the repository."
+          },
+          {
+            "id": "WI-0357_REQ_004_AC_002",
+            "description": "The value of a variable that an invocation of the run marks secret appears in no log, not in the run record and in nothing the command prints: where an attempt writes the value, the log holds a fixed mask in its place. Output that holds no secret value is kept unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0357_REQ_005",
+        "name": "durable-progress-and-resume",
+        "description": "The runner must record progress durably, so that an interrupted run can be resumed without repeating a completed step. The record of a run is one JSON file in the run directory, which lies outside the repository, below the per-user directory of the repository in the sdlc home (`<sdlc home>/repositories/<slug>-<id8>/release/`, with `SDLC_HOME` when it is set and not empty, otherwise `~/.sdlc`). It validates against the new closed schema schemas/sdlc-release-run/v1/sdlc-release-run.schema.json.",
+        "reason": "Request: \"Records progress durably, so that an interrupted run can be resumed without repeating a completed step.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0357_REQ_005_AC_001",
+            "description": "A run writes its record as it proceeds. The record names the release, the stage, the destination or the environment, the commit whose configuration is used, each invocation that started with each of its attempts, the outcome of the attempt and the JSON the invocation returned, and the state of the run: running, succeeded, failed or cancelled. It validates against schemas/sdlc-release-run/v1/sdlc-release-run.schema.json, a closed schema with the `$id` `https://schemas.handschuh.dev/sdlc/release-run/v1` and at least one example, while the run is under way and after it has ended."
+          },
+          {
+            "id": "WI-0357_REQ_005_AC_002",
+            "description": "After the runner process has been killed (SIGKILL) while an invocation of any of these was running: the `pre` of the stage, the `pre`, the `action` or the `post` of a step, the `action` of a later step, and the `post` of the stage; a later start of the same run completes it. No invocation of a step that the record showed as completed before the kill runs again, the interrupted invocation runs again and receives the key of its earlier attempt, the JSON returned by the invocations that do not run again arrives in the events of the invocations that run after the resumption, the configuration is read from the commit the record names unless the start gives `--config-from`, and the record ends as succeeded."
+          },
+          {
+            "id": "WI-0357_REQ_005_AC_003",
+            "description": "A start of a run whose record says succeeded starts no invocation, says that the run is complete and exits 0. A start of a run whose record says failed or cancelled continues it as a resumed run: the steps it completed are not repeated."
+          }
+        ]
+      },
+      {
+        "id": "WI-0357_REQ_006",
+        "name": "local-lock",
+        "description": "A run must hold a local lock on its machine while it executes, so that two starts of the same run (the same release, stage and destination or environment) never execute it twice.",
+        "reason": "Request, \"Scope limits\": \"Runs on one machine, with a local lock.\" and \"Tests cover ... parallel starts\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0357_REQ_006_AC_001",
+            "description": "Of two starts of the same run at the same time exactly one executes: every invocation of the run runs once, and the other start starts no invocation, changes no record and exits with status 2 and one line on standard error that names the process holding the lock. The lock is released when the run ends, however it ends, and a lock whose holder process no longer exists does not block a later start."
+          }
+        ]
+      },
+      {
+        "id": "WI-0357_REQ_007",
+        "name": "dry-run",
+        "description": "`sdlc release run <stage> --dry-run` must print every invocation in order with its layer, and run none.",
+        "reason": "Request: \"`sdlc release run <stage> --dry-run` prints every invocation in order with its layer, and runs none.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0357_REQ_007_AC_001",
+            "description": "`sdlc release run <stage> --dry-run` prints every configured invocation of the run, a `post` invocation of any condition included, in the order of the run, each with its stage, its step when it has one, its phase, its `id` and the layer it comes from, and exits 0. It starts no invocation and writes no run record, log or lock. It needs no release description: without `--release` it reads the configuration at the tip of the primary branch, or of the `--config-from` commit. A configuration that the checks of WI-0357_REQ_002_AC_001 refuse is refused here too, with exit status 1."
+          }
+        ]
+      },
+      {
+        "id": "WI-0357_REQ_008",
+        "name": "skip-and-config-from",
+        "description": "`--skip <id> --reason <text>` must leave out one invocation, and `--config-from <commit>` must read the configuration of another commit. Both are recorded in the run record, each with the reason given.",
+        "reason": "Request: \"`--skip <id> --reason <text>` leaves out one invocation, and `--config-from <commit>` reads the configuration of another commit. Both are recorded.\" WI-0356_REQ_006_AC_001 lets a stage receipt hold an override only with its reason, so `--config-from` takes the same `--reason` (planning commit, Decisions).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0357_REQ_008_AC_001",
+            "description": "`--skip <id> --reason <text>` leaves out the one invocation of the run that `<id>` names, by its `id` or, where the contract lets an `id` repeat in a run, by the qualified name the contract gives the invocation: it is not started, every other invocation runs as it does without the option, and the run record holds the skipped invocation and the reason. `--skip` without `--reason`, and an `<id>` that names no invocation of the run or more than one, are refused before any invocation starts, with exit status 1 and nothing recorded; the message for more than one lists their qualified names."
+          },
+          {
+            "id": "WI-0357_REQ_008_AC_002",
+            "description": "Without `--config-from`, a `package` or `publish` run reads the configuration of the release commit that the release description names, and a `release` or `deploy` run reads the configuration at the tip of the primary branch. `--config-from <commit> --reason <text>` reads the configuration of that commit instead. The run record names the commit whose configuration was used and, when the option was given, the option's commit and the reason. `--config-from` without `--reason`, and a value that names no commit of the repository, are refused before any invocation starts, with exit status 1 and nothing recorded."
+          },
+          {
+            "id": "WI-0357_REQ_008_AC_003",
+            "description": "Both options apply to a start that resumes a run as they apply to a first start: the skipped invocation is not started, `--config-from` wins over the commit the record names, the steps the record shows as completed stay completed, and the run record holds the override with its reason. An override the record holds stays in force when a later start of the run does not repeat the option."
+          }
+        ]
+      },
+      {
+        "id": "WI-0357_REQ_009",
+        "name": "agent-guard",
+        "description": "The agent guard must refuse `sdlc release run`, in every form, to every agent role: for every guard role, and also for a call made by an agent other than the one whose definition declares the hook.",
+        "reason": "Request: \"The agent guard refuses these commands to every agent role.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0357_REQ_009_AC_001",
+            "description": "For every role in ROLES of .claude/hooks/sdlc-agent-guard.mjs, a Bash call that runs `release run` with a stage is blocked (exit status 2) with a reason that says only the user runs a release stage: through `sdlc`, `node ./bin/cli.js` and `sdlc --repository <name>`, with `--dry-run`, with `--skip` and with `--config-from`, and inside an `sh -c` string. For a call whose `agent_type` names an agent other than the one given with `--agent`, `sdlc release run` is blocked too. `sdlc release run --help` and `-h`, which print the help and run nothing, and every other sdlc command keep the decision they have without this rule."
+          }
+        ]
+      },
+      {
+        "id": "WI-0357_REQ_010",
+        "name": "command-and-scope",
+        "description": "`sdlc release run <stage>` must follow the command help standard of SKILL.md section 2. The work item adds no packaging, publishing or deploying, and runs on one machine. Apart from the new command, the new run record schema and the guard rule, existing behavior is unchanged and the gates pass.",
+        "reason": "Request: \"`sdlc release run <stage> --dry-run`\", \"`--skip <id> --reason <text>`\" and \"`--config-from <commit>`\" name the command and its options. Scope limits: \"No packaging, publishing or deploying. Runs on one machine, with a local lock.\" The options `--release`, `--destination` and `--environment` name what the request leaves open: the release, the destination and the environment of a run (planning commit, Decisions). The last sentence of the requirement is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0357_REQ_010_AC_001",
+            "description": "`sdlc release run` takes the stage as its one positional argument (`release`, `package`, `publish` or `deploy`) and the options `--release <file>` (the release description of the run, a JSON file that validates against schemas/sdlc-release-description/v1/sdlc-release-description.schema.json; required unless `--dry-run` is given), `--destination <name>` (required for `publish` and refused for every other stage), `--environment <name>` (required for `deploy` and refused for every other stage), `--dry-run`, `--skip <id>`, `--config-from <commit>` and `--reason <text>`. A missing or unknown stage, a missing or repeated option, an option that does not fit the stage, and a release description that cannot be read or does not validate end the command with a non-zero exit status and one line on standard error, and start nothing."
+          },
+          {
+            "id": "WI-0357_REQ_010_AC_002",
+            "description": "The command declares its help as help metadata in its command module, has a golden help file and characterization rows with a success row, and is listed in the help of the `release` group and of the root. The SKILL.md section 2 command table has a `release run` row, and SKILL.md says where the run record, the logs and the lock of a run are kept and that the agent guard refuses the command to every role."
+          },
+          {
+            "id": "WI-0357_REQ_010_AC_003",
+            "description": "The work item ships no built-in step action: `sdlc release run` starts only invocations that the configuration of the repository holds, and a step for which no layer gives an action runs no action invocation. `git diff --name-only master...HEAD` on the context branch lists no path outside the ownedPaths of the implementation task and the work item's own records."
+          },
+          {
+            "id": "WI-0357_REQ_010_AC_004",
+            "description": "`yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 and `node ./bin/cli.js work-item validate --work-item WI-0357 --json` exit 0 on the final tip."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0357/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the command `sdlc release run`, the run record schema and an agent guard rule. No existing command, option, output or schema changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
