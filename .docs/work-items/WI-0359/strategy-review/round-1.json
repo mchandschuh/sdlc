@@ -1,0 +1,90 @@
+{
+  "workItemId": "WI-0359",
+  "round": 1,
+  "commit": "516eaff37356b4d5e88a3c37b4f2d52c0fdf32eb",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0359-10000000_TC-REPLACED-STORE, WI-0359-10000000_TC-REPLACED-COLLECT (WI-0359_REQ_003_AC_002, WI-0359_REQ_004_AC_002)",
+      "problem": "The implementation step 'Package stage' checks the package report 'after the run' (hashes of the reported files, and names and hashes against the collected files) and gives the stage no way to turn a run that the runner recorded as succeeded into a failed one. The same step and WI-0359_REQ_005 say that a succeeded run without a receipt gets its receipt from its run record on the next delivery and is never run again (WI-0357_REQ_005_AC_003: a succeeded run starts no invocation). So after a replaced `store` or `collect` reports a wrong hash, or a replaced `collect` reports nothing, a second `sdlc release deliver` can write the receipt that both criteria forbid; if it re-checks instead, the stage stays pending for ever, against WI-0359_REQ_007_AC_004. Both cases run each failing release once, so neither sees this. A check after the run is also too late for 'nothing is stored' of WI-0359_REQ_003_AC_002, because the built-in `store` has already run. As a consequence no invocation has failed, so the question of WI-0359_REQ_008 has no trigger.",
+      "fix": "In both cases, after each failing run, run `sdlc release deliver` again unchanged: it exits 1, writes no receipt and shows `package` pending. In the implementation steps say that the report checks decide the outcome of the run: the collect report is checked before `store` runs, a run whose report fails a check does not count as succeeded (so it raises the question and a later delivery can run the stage again once the cause is removed), and the receipt-from-record path applies only to a report that passed the checks. Widen the 'Runner' step's 'Change nothing else there' by what this needs."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0359-10000000_TC-REPLACED-COLLECT (WI-0359_REQ_006_AC_001, second sentence)",
+      "problem": "The request says the receipt records each file's size, and WI-0359_REQ_006_AC_001 requires `size` of every file of a package receipt to equal the byte length. Only TC-RECEIPT asserts `size`, with the built-in `collect`. In TC-REPLACED-COLLECT the script reports no `size` (optional in FileEntry and in the receipt schema), nothing asserts that the receipt has one, and the implementation step computes only the sha256 of a reported file. A receipt without `size` passes every case.",
+      "fix": "In TC-REPLACED-COLLECT add to the pass criteria that the receipt's file entry holds `size` equal to the byte length the test computed, although the script reported none. In the implementation step 'Package stage' say that sdlc computes `size` for every reported file it can read, as it computes `sha256`."
+    },
+    {
+      "id": "SR-3",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0359-10000000_TC-ONE-QUESTION (WI-0359_REQ_008_AC_002)",
+      "problem": "The request raises the question 'once retries are used up'. Both attempts of the failing invocation print the same lines, the inbox is read only after the command has ended, and the only other repository has invocations that all succeed. An implementation that asks at the first failed attempt, with the key preventing a second entry, meets every pass criterion, although the case's purpose says such a question fails it.",
+      "fix": "Let the invocation print `SDLC_ATTEMPT` in its lines and require that the question text holds the lines of attempt 2; and let the invocation of the second repository fail on attempt 1 and succeed on attempt 2 (with `attempts` 2), after which the inbox has no entry."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0359_REQ_004, WI-0359_REQ_002",
+      "problem": "A replaced `store` 'may' write the package report again (.docs/release-stage-contract.md), and a replaced whole `package.action` runs no step, so no built-in `store`. In both cases the receipt can record locations inside the temporary checkout, which is removed after success: the recorded files no longer exist and the release counts as delivered.",
+      "fix": "In the implementation step 'Package stage' say that a final report with a location inside the temporary checkout fails the stage and keeps the checkout, and add one such run of a replaced `store` without a report to TC-REPLACED-STORE."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0359_REQ_003_AC_001, WI-0359-10000000_TC-RECEIPT",
+      "problem": "The plan records the built-in build attempts under the package entry names. The contract's 'What a receipt holds' and the description of `Attempt.id` in the stage receipt schema say that a built-in action is recorded with the name of its step as `id`. The plan neither names this change nor allows one to that schema, and the 'Receipt' step says 'recorded as the contract says', which contradicts TC-RECEIPT.",
+      "fix": "Name the change: in Decisions and in the 'Documents' step say that the sentence of 'What a receipt holds' is reworded so that each command of the built-in `build` is recorded under the name of its entry, and drop 'a built-in action is recorded as the contract says' for these invocations. The `Attempt.id` description is in a forbidden path; say in Decisions that it stays as it is, or allow that one description."
+    },
+    {
+      "id": "SR-6",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0359-20000000 step 'Runner'",
+      "problem": "The built-in `store` must know the files collected before it, which the contract carries in the `files` member of the event. No requirement of WI-0357 has its runner fill `files` or pass a report on (only `values` through `previous`), and the step lists three things needed from the runner and says 'Change nothing else there'.",
+      "fix": "Add a fourth need: the event of each invocation of a package run holds in `files` the files reported so far, added under src/core/release-runner/ when the landed runner lacks it."
+    },
+    {
+      "id": "SR-7",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0359_REQ_009_AC_001, WI-0359-10000000_TC-GUARD-REFUSES-RELEASE-DELIVER",
+      "problem": "WI-0359_REQ_009 names the call forms of WI-0341_REQ_006, but the criterion and the case leave out two of them: the shim file run directly (`/srv/sdlc-home/bin/sdlc.mjs release deliver 1.4.0`) and a bundle's `bin/cli.js` after `node`.",
+      "fix": "Add `/srv/sdlc-home/bin/sdlc.mjs release deliver 1.4.0` and `node /srv/sdlc-home/0.19.1-0123456789ab/bin/cli.js release deliver 1.4.0` to the calls of WI-0359_REQ_009_AC_001 and of the case."
+    },
+    {
+      "id": "SR-8",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0359_REQ_005, WI-0359_REQ_004",
+      "problem": "The built-in `store` keeps each file under its reported `name`, which FileEntry limits only to a non-empty string, and the duplicate-name refusal of WI-0359_REQ_001_AC_003 covers the configuration only. A replaced `collect` that reports a name with a path segment or two equal names can make the store write outside the location of the version, into a stored one, or over its own file.",
+      "fix": "In the implementation step 'Store' say that a reported name that is not a plain file name, or that repeats, fails the step before anything is written."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-2", "SR-3", "SR-7"],
+    "2": ["SR-4", "SR-8"],
+    "3": "pass",
+    "4": ["SR-5", "SR-6"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "The landed code of WI-0338, WI-0341 and WI-0357, which is not on master: the resolver, the release receipt and the runner were judged from their plans, and the WI-0356 contract from branch WI-0356-release-stage-contract at 9faf60adf.",
+    "Whether the run record of WI-0357 will hold the start and finish times and the layer of each attempt that a stage receipt requires. WI-0357_REQ_005_AC_001 does not name them, and WI-0359 may not write schemas/sdlc-release-run/.",
+    "The planner's locale-order measurement for Vector's tree integrity was not run again; the function itself was read and matches the plan's description."
+  ]
+}
