@@ -345,7 +345,7 @@ describe('WI-0060 help accuracy', () => {
   it('WI-0060-10000000_TC-COMMAND-LISTINGS lists exactly the dispatchable command paths in root and group help', async () => {
     const problems: string[] = [];
     const topLevel = [...new Set([...groups, ...paths].map((path) => path.split(' ')[0]!))].sort();
-    expect(topLevel).toEqual(['bind', 'bootstrap', 'bundle', 'completion', 'config', 'doctor', 'guidelines', 'hook', 'launch', 'migrate', 'question', 'ref', 'repository', 'skill', 'stat', 'task', 'unbind', 'uninstall', 'use', 'version', 'work-item']);
+    expect(topLevel).toEqual(['bind', 'bootstrap', 'bundle', 'completion', 'config', 'doctor', 'guidelines', 'hook', 'launch', 'migrate', 'question', 'ref', 'release', 'repository', 'skill', 'stat', 'task', 'unbind', 'uninstall', 'use', 'version', 'work-item']);
     const root = await helpText('root');
     for (const finding of listingFindings('root', listedPaths(root), topLevel)) problems.push(`${finding.rule} ${finding.detail}`);
     // runCli swaps the working directory, environment, and console, so help texts are read one at a time.

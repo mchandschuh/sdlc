@@ -42,7 +42,7 @@ const USAGE_PREFIX = 'Usage: sdlc ';
 /** Facade groups at the implementation base: modules that run no operation and only report usage when run bare. */
 export const FACADE_GROUPS: readonly string[] = ['hook', 'hook precommit'];
 /** Informational groups whose bare invocation changes from printing nothing to printing group help. */
-export const INFORMATIONAL_GROUPS: readonly string[] = ['bundle', 'config', 'guidelines', 'task', 'work-item', 'ref', 'repository', 'question'];
+export const INFORMATIONAL_GROUPS: readonly string[] = ['bundle', 'config', 'guidelines', 'task', 'work-item', 'ref', 'repository', 'question', 'release'];
 
 const WORK_ITEM_SCHEMA = 'https://schemas.handschuh.dev/sdlc/work-item/v3';
 const TASK_ENVELOPE_SCHEMA = 'https://schemas.handschuh.dev/sdlc/task-envelope/v1';
@@ -460,6 +460,29 @@ export async function createAbandonableRepository(fixture: CliFixture): Promise<
   return copy;
 }
 
+/** The completed work item of FIX-RELEASE. */
+export const RELEASED_WORK_ITEM = 'WI-0908';
+
+/**
+ * FIX-RELEASE (added by WI-0216 for `release check`, which exits 0 only for a repository with a release baseline and a
+ * completed work item with an impact, and FIX-CLI-REPO has no tag): a copy with the annotated tag `0.1.0` at its master
+ * tip and WI-0908, a completed work item with impact `minor`, committed after it. Nothing else in the copy changes.
+ */
+export async function createReleaseRepository(fixture: CliFixture): Promise<CliFixture> {
+  const copy = await copyCliRepository(fixture, 'sdlc-wi0216-release-');
+  await fixtureGit(copy, ['tag', '-a', '-m', '0.1.0', '0.1.0']);
+  const id = RELEASED_WORK_ITEM;
+  const path = join('.docs', 'work-items', id, 'work-item.json');
+  await writeWorkItemFromTemplate(copy.root, id, `${id}-fixture`);
+  const record = JSON.parse(await readFile(join(copy.root, path), 'utf8')) as Record<string, any>;
+  record.status = 'complete';
+  record.versionSuggestion = { impact: 'minor', rationale: 'Fixture rationale.', disclaimer: 'Fixture disclaimer.' };
+  await writeFile(join(copy.root, path), `${JSON.stringify(record, null, 2)}\n`);
+  await fixtureGit(copy, ['add', '--', path]);
+  await fixtureGit(copy, ['commit', '--quiet', '-m', 'release fixture']);
+  return copy;
+}
+
 /** Remove a fixture, including any worktree a row created. */
 export async function removeCliFixture(fixture: CliFixture | undefined): Promise<void> {
   if (!fixture) return;
@@ -685,7 +708,7 @@ export function commandGroups(modules: readonly string[]): string[] {
 // Row table
 
 /** Which fixture a row runs in. `fresh` rows get a clean copy of FIX-CLI-REPO. */
-export type RowFixture = 'cli' | 'fresh' | 'staged' | 'staged-undefined' | 'traced' | 'prioritized' | 'abandonable' | 'inbox' | 'inbox-locked' | 'guidelines' | 'bundle' | 'installed';
+export type RowFixture = 'cli' | 'fresh' | 'staged' | 'staged-undefined' | 'traced' | 'prioritized' | 'abandonable' | 'inbox' | 'inbox-locked' | 'guidelines' | 'bundle' | 'installed' | 'release';
 
 export type RowKind =
   | 'success' | 'json' | 'missing' | 'invalid' | 'unknown' | 'bare'
@@ -875,6 +898,7 @@ export async function fixtureForRow(row: CliRow, fixtures: RowFixtures): Promise
   if (row.fixture === 'inbox-locked') return { fixture: await createLockedInboxRepository(fixtures.cli), owned: true };
   if (row.fixture === 'guidelines') return { fixture: await createGuidelinesRepository(fixtures.cli), owned: true };
   if (row.fixture === 'bundle') return { fixture: await createBundleRepository(fixtures.cli), owned: true };
+  if (row.fixture === 'release') return { fixture: await createReleaseRepository(fixtures.cli), owned: true };
   if (row.fixture === 'installed') return { fixture: await createInstalledRepository(fixtures.cli), owned: true };
   if (row.fixture === 'abandonable') return { fixture: await createAbandonableRepository(fixtures.cli), owned: true };
   return { fixture: await createStagedMarkerRepository(fixtures.cli, `${WI_0902_TEST_STRATEGY}_TC-NOT-DEFINED`), owned: true };
