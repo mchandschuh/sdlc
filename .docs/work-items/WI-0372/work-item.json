@@ -1,0 +1,173 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0372",
+  "status": "planned",
+  "title": "Close the guard's shell-write gap for the sdlc home and agent overrides",
+  "type": "bug",
+  "priority": "high",
+  "authoredBy": "Claude Code session (owner request)",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Make the agent guard (.claude/hooks/sdlc-agent-guard.mjs) decide a shell write into the sdlc home, and into `.sdlc/` of the main checkout, where the agent overrides, their drafts and their history live, as it decides a file-tool write there. Today it refuses Write and Edit there for all twelve roles and allows the same change by redirect, `tee`, `cp`, `mv`, `ln`, `install`, `rm` or `sed -i`; only a data here-document is already decided like a Write call. Reading, request drafts and the shell writes agents make today elsewhere stay allowed, a refusal is one line that names the path and the allowed way, and the documentation says that this prevents mistakes and is not containment.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0372-guard-shell-writes",
+      "created": false,
+      "rationale": "Isolates the guard rule, its tests and the documentation from master until the gates and the review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nIn a probe on 2026-12-25 the agent guard refused the Write tool for a path of the sdlc home for the steward, dispatcher and implementer\nroles, but allowed a Bash command that redirects output to the same path (`echo x > <path>`). An agent could change by shell what it may\nnot change by file tool, including a definition that later agents run.\n\n## Required behavior\n\n- For the paths a role may not write in the sdlc home, the guard gives the same answer to a shell write as to a file tool: redirects,\n  here-documents, `tee`, `cp`, `mv`, `ln`, `install`, `rm` and in-place edits.\n- The same holds for `.sdlc/agent-overrides/`, `.sdlc/agent-override-drafts/` and their history in the main checkout. Agents change those only\n  through sdlc commands that their role may run.\n- Reading stays allowed, and so do the writes that agents need today, for example request drafts in their documented directory. Tests\n  pin both.\n- A refusal is one line that names the path and the allowed way.\n\n## Scope limits\n\nThis prevents mistakes; it is not containment, and the documentation says so. Containment is WI-0346, which this does not wait for.\n\n## Order\n\nThe owner decided on 2026-12-25 that `dependsOn` also sets the landing order of work items that change the same files, to avoid\nconflicts. Keep every entry of this request's `dependsOn` in `work-item.json`, also one that is only about shared files.\n",
+    "sha256": "770c1b72d256ec7a0ca6822cc55c3b9dabbe7ccd5eb3d7c80f4546cbee253fba"
+  },
+  "dependsOn": [
+    "WI-0338",
+    "WI-0327",
+    "WI-0271"
+  ],
+  "scope": [
+    {
+      "name": "shell-write-rule",
+      "description": "The guard finds the files a Bash call writes, removes or edits in place by the listed shell forms and refuses the call when one is in the sdlc home or in `.sdlc/` of the main checkout and a file tool would be refused there, with one line that names the path and the allowed way, for file tools too.",
+      "reason": "Required behavior, bullets 1, 2 and 4."
+    },
+    {
+      "name": "allowed-reads-and-writes",
+      "description": "Marked tests that pin the reads and the writes that stay allowed.",
+      "reason": "Required behavior, bullet 3."
+    },
+    {
+      "name": "documentation",
+      "description": "The guard's header comment, SKILL.md section 3.8, and the sentences of SKILL.md section 7 and README.md that say that no guard enforces the rule about `~/.sdlc`.",
+      "reason": "Scope limits: the documentation says so."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-containment",
+      "description": "No sandbox, permission or process boundary (WI-0346), and no analysis of writes the request does not list: scripts, programs run by an interpreter, `find -delete`, `xargs`, `dd`, `touch`, `mkdir`, `chmod`, `rsync` or an editor.",
+      "reason": "Scope limits: it is not containment; containment is WI-0346, which this does not wait for.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-override-feature",
+      "description": "No loading of overrides, no override command and no change to an agent definition or orchestrator script: overrides are WI-0369, WI-0370, WI-0371 and WI-0380.",
+      "reason": "The request closes a gap of the guard; it asks for no command.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/scripts/",
+        "src/",
+        "schemas/",
+        "scripts/",
+        ".sdlc/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-other-shell-writes",
+      "description": "Shell writes to other places, for example a source file in the main checkout, are decided as before.",
+      "reason": "Required behavior names the sdlc home and the agent overrides only.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0372_REQ_001",
+        "name": "sdlc-home-shell-writes",
+        "description": "For a path in the sdlc home that a role may not write, the guard must give a shell write the answer it gives a file tool: it refuses it. Shell writes are redirects, here-documents, `tee`, `cp`, `mv`, `ln`, `install`, `rm` and in-place edits (`sed -i`, `perl -i`). A shell write that creates or fills a file is decided as a Write call for that file, and one that removes, moves away or edits an existing file in place as an Edit call.",
+        "reason": "Required behavior: For the paths a role may not write in the sdlc home, the guard gives the same answer to a shell write as to a file tool: redirects, here-documents, `tee`, `cp`, `mv`, `ln`, `install`, `rm` and in-place edits.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0372_REQ_001_AC_001",
+            "description": "For every role in the guard's `ROLES`, with the hook's working directory in a main checkout and in a linked worktree, a Bash call that writes `<sdlc home>/config.json`, `<sdlc home>/steward/state.json` or an agent definition of an installed bundle (`<sdlc home>/<id>/.claude/agents/<agent>.md`) is refused in each form: an output redirect in each operator form (`>`, `>>`, `>|`, `2>`, `&>`), a here-document (`cat > <path> <<'EOF'` and `bash > <path> <<'EOF'`), `tee` and `tee -a`, `cp`, `mv` onto the path and `mv` of the path elsewhere, `ln` and `ln -s`, `install`, `rm`, and the in-place edits `sed -i` and `perl -i`; also when the path is one of several operands of the command (`rm`, `tee`), and when `rm -r` or `mv` names a directory that holds the path, the sdlc home itself included."
+          },
+          {
+            "id": "WI-0372_REQ_001_AC_002",
+            "description": "The call is refused the same way when the path is written as `~/.sdlc/...`, `$HOME/.sdlc/...`, `$SDLC_HOME/...`, `${SDLC_HOME}/...`, `\"${SDLC_HOME:-$HOME/.sdlc}/...\"`, through a variable assigned a literal value earlier in the command line, or relative to the directory a `cd` before it changed to; when the redirect operator has no space before or after it; and when the write is not the first command of the line (after `&&`, `;` or `|`), is inside `$(...)`, or is inside a `bash -c` string."
+          },
+          {
+            "id": "WI-0372_REQ_001_AC_003",
+            "description": "For a request draft `<sdlc home>/repositories/<name>/drafts/<key>.md`, for every role, a redirect, here-document, `tee`, `cp` or `mv` that creates it is allowed, as a Write call to it is, and `rm`, `mv` of the draft elsewhere and `sed -i` are refused, as an Edit call to it is."
+          }
+        ]
+      },
+      {
+        "id": "WI-0372_REQ_002",
+        "name": "agent-override-shell-writes",
+        "description": "The same must hold for `.sdlc/agent-overrides/`, `.sdlc/agent-override-drafts/` and their history in the main checkout: a shell write there is refused for every role, as a file-tool write is, and agents change them only through sdlc commands that their role may run. The history has no place of its own yet, WI-0371 only puts it under `.sdlc/`, so the rule covers `.sdlc/` of the main checkout, where the file tools already refuse every role.",
+        "reason": "Required behavior: The same holds for `.sdlc/agent-overrides/`, `.sdlc/agent-override-drafts/` and their history in the main checkout. Agents change those only through sdlc commands that their role may run.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0372_REQ_002_AC_001",
+            "description": "For every role in the guard's `ROLES`, with the hook's working directory in the main checkout and in a linked worktree of the same repository, a Bash call that writes `.sdlc/agent-overrides/<agent>.md`, `.sdlc/agent-override-drafts/<agent>/<variant>.md` or a file of another directory under `.sdlc/` of that main checkout is refused in each form of WI-0372_REQ_001_AC_001, and a Write and an Edit call to each of these paths is refused as before."
+          }
+        ]
+      },
+      {
+        "id": "WI-0372_REQ_003",
+        "name": "reads-and-needed-writes",
+        "description": "Reading the protected paths must stay allowed, and so must the writes that agents need today. Apart from the shell writes of WI-0372_REQ_001 and WI-0372_REQ_002, no decision of the guard changes.",
+        "reason": "Required behavior: Reading stays allowed, and so do the writes that agents need today, for example request drafts in their documented directory. Tests pin both.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0372_REQ_003_AC_001",
+            "description": "For every role in `ROLES`, these Bash calls on a path of the sdlc home and on one under `.sdlc/` of the main checkout are allowed: `cat`, `ls`, `grep` and `sed -n` of it, input redirected from it (`< <path>`), its use as the source of `cp` into a scratch or temporary directory, a read whose own output or errors are redirected to `/dev/null` or to a temporary file, a command that only holds a shell write to it as quoted text (a `grep` pattern, an `echo` argument) or in the body of a data here-document, and an sdlc command that takes it as an argument."
+          },
+          {
+            "id": "WI-0372_REQ_003_AC_002",
+            "description": "These writes are allowed as they are today: for every role, a new request draft `<key>.md` written by redirect or data here-document into `.claude/.scratch/sdlc-work-item-new/requires-approval/` of the main checkout, and a redirect, `tee`, `cp`, `rm` and `sed -i` in a temporary directory; for a role that works in a worktree, the same in its own scratch directory; for the implementer, a write into `.sdlc/` of its linked worktree; and, for every role, a write below a home that the command line itself chooses (`HOME` or `SDLC_HOME` assigned, also with `export`, before the write), a write into `.sdlc/` of a repository of the agent's own (another Git common directory), and a write whose target the guard cannot resolve (an unassigned variable, or a relative path after a `cd` to one)."
+          },
+          {
+            "id": "WI-0372_REQ_003_AC_003",
+            "description": "Every guard test that exists before the change passes with its assertions unchanged, the conformance test of the guard's splitter (tests/agent-definitions/WI-0320.test.ts) included; the branch changes only the owned paths of the implementation task; and `yarn typecheck`, `yarn build`, `yarn test` and `sdlc work-item validate --work-item WI-0372 --json` exit 0 after the final edit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0372_REQ_004",
+        "name": "refusal-line",
+        "description": "A refusal must be one line that names the path and the allowed way.",
+        "reason": "Required behavior: A refusal is one line that names the path and the allowed way.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0372_REQ_004_AC_001",
+            "description": "Each refusal of WI-0372_REQ_001 and WI-0372_REQ_002 is one line on standard error that holds the absolute path of the refused write and the allowed way: for the sdlc home, a new request draft `<key>.md` directly in `repositories/<name>/drafts/` as the only write there; for `.sdlc/` of the main checkout, the sdlc commands the role may run. A Write or Edit call and a shell write to the same path that are both refused get the same line."
+          }
+        ]
+      },
+      {
+        "id": "WI-0372_REQ_005",
+        "name": "documented-as-no-containment",
+        "description": "The documentation must say what the guard decides for shell writes, and that this prevents mistakes and is not containment.",
+        "reason": "Scope limits: This prevents mistakes; it is not containment, and the documentation says so.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0372_REQ_005_AC_001",
+            "description": "The header comment of .claude/hooks/sdlc-agent-guard.mjs and SKILL.md section 3.8 name the two protected places, the shell writes the guard decides there and the allowed ways, and say that the rule prevents mistakes and is not containment: a write by another program or script, or to a target the guard cannot resolve, is not decided. No sentence of the header comment, SKILL.md or README.md still says that the guard analyses no shell redirection outside data here-documents, or that no guard enforces any part of the rule that an agent never changes `~/.sdlc`."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0372/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "The agent guard refuses shell writes it allowed before, in the sdlc home and in `.sdlc/` of the main checkout; no sdlc command, option, schema, Git hook or report contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
