@@ -22,6 +22,9 @@
 //                                       handoffs, scope requests, re-review requests,
 //                                       needs-user flags, the outcome of the last pass of the branch refresher)
 //   sdlc-orchestrator/handoffs/<ID>.md  the brief for an implementer a branch was handed to
+//   sdlc-orchestrator/state-locks/      the locks of a change (WI-0345): items/<ID>.lock/ for the item state of one work
+//                                       item, pauses.lock/ for pauses.json. A lock is held while its directory holds a
+//                                       file, named <pid>-<uuid> after its holder; empty directories may stay
 //   sdlc-orchestrator/events.jsonl      append-only event log (evidence for the steward)
 //   sdlc-orchestrator/steward.json      (consumer repositories only) the steward state: { covered: [IDs] },
 //                                       the completed work items a process review already covered
@@ -77,10 +80,11 @@
 // (`filingTarget`).
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
   loadDefaults, MODEL_ALIASES, mergeConfigurations, readIdentitySync, resolveConfiguration, SESSION_SCHEMA, sdlcHome as configuredSdlcHome, validateConfig,
@@ -454,12 +458,220 @@ export function readItemState(root, workItemId) {
   return isObject(state) ? state : {};
 }
 
+/** A change of `updateItemState` or `updatePauses` returns this to leave the file as it is. */
+export const KEEP_STATE = Symbol('keep-state');
+
+// ---- one protected step for a change of item or pause state (WI-0345) --------------------------------------------
+//
+// `updateItemState` and `updatePauses` read, decide, and write or delete while they hold a lock across processes, so two
+// processes never start a change from the same state. They are the only writers of items/<ID>.json and pauses.json;
+// readers take no lock, which the replacement of a file by rename keeps valid.
+//
+// A lock is a directory that is held while it holds a file, named <pid>-<uuid> for one acquisition of one process. It is
+// taken by renaming a directory that already holds the taker's file onto the lock path, which fails while the lock
+// directory is not empty, so a held lock always names its holder. Releasing it, and recovering it from a holder whose
+// process is gone, removes only that one uniquely named file and then the directory when it is empty: neither can remove
+// the lock of a later holder. The lock is the innermost one: a `change` runs while it is held, so it takes no other lock
+// and waits for nothing.
+//
+// Every caller in .claude/scripts that changes an item state or the pause state, with the locks held at that call before
+// WI-0345 (the locks the caller takes itself and, for a state-script command another script runs, the locks that script
+// holds while the command runs).
+//
+// Commands of sdlc-orchestrator-state.mjs, run by an agent or a user; the command itself takes no other lock:
+//   planning              sets the `planning` record                                                    none
+//   handoff               writes the brief handoffs/<ID>.md, sets `handoff`                             none
+//   flag                  sets `needsUser`                                                              none
+//   hold                  sets `hold`                                                                   none
+//   wait-planning         sets or extends `planningWait`                                                none
+//   clear                 removes the records of its --key (all of them, and the brief, for `all`)      none
+//   rereview              sets `reReview`                                                               none
+//   scope-request         sets `scopeRequest`                                                           none
+//   scope-resolve         removes `scopeRequest`, sets `needsUser` when rejected                        none
+//   amend-request         sets `amendment`                                                              none
+//   amend-resolve         removes `amendment`, sets `needsUser` when rejected                           none
+//   merge-as-is           sets `mergeAsIs`                                                              none
+//   escalate              sets `escalation`                                                             none
+//   escalation-decide     moves `escalation` to `escalationDecisions`, sets `needsUser` when rejected   none
+//   primary-gates-admit   sets `primaryGatesAdmission`                                                  none
+//   pause                 adds or replaces a pause in pauses.json                                       none
+//   resume                removes a pause from pauses.json                                              none
+//   land-plan             removes `planning` (cleanup step clear-planning-state)                        integrator lock of the primary branch, which it takes itself
+//
+// Calls of these functions by other scripts:
+//   sdlc-merge-train.mjs, `clearRecord` from `remembered` in `select`: removes `mergeTrainEjection` or `mergeTrainConflict`   none
+//   sdlc-merge-train.mjs, `recordConflict` from `select`: sets `mergeTrainConflict`                                           none
+//   sdlc-merge-train.mjs, `ejectedLine` from `processItem`: sets `mergeTrainEjection`                                         integrator lock
+//   sdlc-branch-refresher.mjs, `record` in `refresh`: sets `refresh`                                                          branch lock of the work item
+//
+// Commands above that other scripts run as child processes, with the locks the running script holds:
+//   sdlc-merge-train.mjs, `processItem`: `clear --key rereview` after a merge                     integrator lock, main-checkout lock
+//   sdlc-merge-train.mjs, `processItem`: `flag` when the train stops after a merge                integrator lock (main-checkout released before)
+//   sdlc-merge-train.mjs, `landPlanLocked`: `clear --key planning` after a plan merge             integrator lock, main-checkout lock
+//   sdlc-merge-train.mjs, `landPlanLocked`: `flag` after a failed step of a plan landing          integrator lock, main-checkout lock
+//   sdlc-branch-refresher.mjs, `handOff` from `refresh`: `handoff` after a failing gate           branch lock of the work item
+
+/** How long a change waits for a lock that a live process holds before it gives up. */
+export const STATE_LOCK_WAIT_MS = 10_000;
+
+/** Whether the process that holds a lock still runs: alive and not a zombie, which only waits to be reaped. */
+function isRunning(pid) {
+  if (!isAlive(pid)) return false;
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return stat.charAt(stat.lastIndexOf(')') + 2) !== 'Z';
+  } catch {
+    return true;
+  }
+}
+
+/** The process id that begins the name of a lock holder's file, or NaN for any other name. */
+function holderPid(name) {
+  return Number(/^([1-9][0-9]*)-/u.exec(name)?.[1]);
+}
+
+/** The process that holds `lock`, or null when it is free. The file of a holder that is gone is removed. */
+function stateLockHolder(lock) {
+  let names;
+  try {
+    names = readdirSync(lock);
+  } catch (error) {
+    if (error?.code === 'ENOENT') return null;
+    throw error;
+  }
+  for (const name of names) {
+    const pid = holderPid(name);
+    // The name is unique to one acquisition, so removing it can never remove the file of another holder.
+    if (pid && !isRunning(pid)) rmSync(join(lock, name), { force: true });
+    else return { pid };
+  }
+  return null;
+}
+
+/** Takes the free `lock` for `token`; false when another process took it first. */
+function takeStateLock(lock, token) {
+  const staging = `${lock}.${token}`;
+  mkdirSync(staging);
+  try {
+    writeFileSync(join(staging, token), '');
+    renameSync(staging, lock);
+    return true;
+  } catch (error) {
+    rmSync(staging, { recursive: true, force: true });
+    if (error?.code === 'ENOTEMPTY' || error?.code === 'EEXIST') return false;
+    throw error;
+  }
+}
+
+/** Removes the holder file `token`, and the lock directory when no later holder is in it. */
+function releaseStateLock(lock, token) {
+  rmSync(join(lock, token), { force: true });
+  try {
+    rmdirSync(lock);
+  } catch {
+    // another process holds it now
+  }
+}
+
+/** Removes what processes that are gone left beside `path`: an entry named `<basename>.<rest>` whose rest names a dead pid. */
+function sweepLeftovers(path, pidOf) {
+  const directory = dirname(path);
+  const prefix = `${basename(path)}.`;
+  let names;
+  try {
+    names = readdirSync(directory);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (!name.startsWith(prefix)) continue;
+    const pid = pidOf(name.slice(prefix.length));
+    if (pid && !isRunning(pid)) rmSync(join(directory, name), { recursive: true, force: true });
+  }
+}
+
+/**
+ * Runs `work`, the change of `file`, while this process holds `lock`. `subject` names what is locked in the error that
+ * is thrown, with nothing changed, when a live process still holds the lock after STATE_LOCK_WAIT_MS. The error does not
+ * name a command: `land-plan` reports it as a failed cleanup step, whose change another command makes.
+ */
+function withStateLock(lock, file, subject, work) {
+  mkdirSync(dirname(lock), { recursive: true });
+  testRendezvous(TEST_BEFORE_LOCK, 'ready', 'go');
+  const token = `${process.pid}-${randomUUID()}`;
+  const wait = stateLockWait();
+  const deadline = Date.now() + wait;
+  for (;;) {
+    const holder = stateLockHolder(lock);
+    if (holder === null && takeStateLock(lock, token)) break;
+    if (Date.now() >= deadline) {
+      const by = holder?.pid ? `process ${holder.pid}` : 'another process';
+      throw new Error(`${subject} is locked by ${by} (${lock}), still after ${wait / 1000} s: the state was not changed, and the command that makes this change can be run again`);
+    }
+    // A short wait of a random length, so that several waiting processes do not try in step.
+    sleep(5 + Math.random() * 20);
+  }
+  try {
+    sweepLeftovers(file, (rest) => Number(/^([1-9][0-9]*)\.tmp$/u.exec(rest)?.[1]));
+    sweepLeftovers(lock, holderPid);
+    return work();
+  } finally {
+    releaseStateLock(lock, token);
+  }
+}
+
+function stateLocksDirectory(root) {
+  return join(stateDirectory(root), 'state-locks');
+}
+
+/**
+ * The protected change of the item state of `workItemId`: reads it, calls `change` with it, and writes what `change`
+ * returns (or the object it changed in place), deletes the file when that is empty, or does neither for KEEP_STATE.
+ * Returns the state as it then is. Throws, with nothing changed, when the lock stays held (see withStateLock).
+ */
 export function updateItemState(root, workItemId, change) {
-  const state = readItemState(root, workItemId);
-  const next = change(state) ?? state;
-  if (Object.keys(next).length === 0) rmSync(itemStatePath(root, workItemId), { force: true });
-  else writeJsonFile(itemStatePath(root, workItemId), next);
-  return next;
+  const file = itemStatePath(root, workItemId);
+  return withStateLock(join(stateLocksDirectory(root), 'items', `${workItemId}.lock`), file, `the state of work item ${workItemId}`, () => {
+    const state = readItemState(root, workItemId);
+    const next = change(state) ?? state;
+    testRendezvous(TEST_WHILE_HELD, 'held', 'finish');
+    if (next === KEEP_STATE) return state;
+    if (Object.keys(next).length === 0) rmSync(file, { force: true });
+    else writeJsonFile(file, next);
+    return next;
+  });
+}
+
+// TEST ONLY. Both variables name a directory and are inert unless a test sets them. A process announces itself there as
+// <pid>.<announced> and waits until the test writes <pid>.<awaited>.
+//   SDLC_STATE_LOCK_TEST_BEFORE  before the lock of a change is taken: <pid>.ready, waits for <pid>.go
+//   SDLC_STATE_LOCK_TEST_HELD    with the lock held, after the change is computed and before it is written:
+//                                <pid>.held, waits for <pid>.finish
+const TEST_BEFORE_LOCK = 'SDLC_STATE_LOCK_TEST_BEFORE';
+const TEST_WHILE_HELD = 'SDLC_STATE_LOCK_TEST_HELD';
+// SDLC_STATE_LOCK_TEST_WAIT_MS, also test only, replaces STATE_LOCK_WAIT_MS with a positive whole number.
+const TEST_WAIT = 'SDLC_STATE_LOCK_TEST_WAIT_MS';
+// A test that dies leaves no process waiting for ever.
+const TEST_RENDEZVOUS_LIMIT_MS = 120_000;
+
+function sleep(milliseconds) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+}
+
+function stateLockWait() {
+  const test = Number(process.env[TEST_WAIT]);
+  return Number.isInteger(test) && test > 0 ? test : STATE_LOCK_WAIT_MS;
+}
+
+function testRendezvous(variable, announced, awaited) {
+  const directory = process.env[variable];
+  if (!directory) return;
+  writeFileSync(join(directory, `${process.pid}.${announced}`), '');
+  const deadline = Date.now() + TEST_RENDEZVOUS_LIMIT_MS;
+  while (!existsSync(join(directory, `${process.pid}.${awaited}`))) {
+    if (Date.now() > deadline) throw new Error(`the test seam ${variable} was not released`);
+    sleep(5);
+  }
 }
 
 /**
@@ -725,8 +937,18 @@ export function readPauses(root) {
   return pauses.length === recorded.pauses.length ? { pauses } : { pauses, invalid: file };
 }
 
-export function writePauses(root, pauses) {
-  writeJsonFile(pausesPath(root), { pauses });
+/**
+ * The protected change of the pause file (WI-0345): calls `change`, which reads the pauses (`readPauses`) and returns
+ * the list to write, or KEEP_STATE, while the lock of the pause file is held. Throws, with nothing changed, when the lock
+ * stays held (see withStateLock) or when `change` throws.
+ */
+export function updatePauses(root, change) {
+  const file = pausesPath(root);
+  withStateLock(join(stateLocksDirectory(root), 'pauses.lock'), file, `the pause file ${file}`, () => {
+    const next = change();
+    testRendezvous(TEST_WHILE_HELD, 'held', 'finish');
+    if (next !== KEEP_STATE) writeJsonFile(file, { pauses: next });
+  });
 }
 
 export const SCRATCH_DIRECTORY = '.claude/.scratch';

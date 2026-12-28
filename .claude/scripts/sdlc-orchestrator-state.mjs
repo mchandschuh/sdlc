@@ -211,6 +211,15 @@
 //            start entry for it, before the caps apply, and reports every pause in `pauses`; no item's stage, claim,
 //            lock or state changes and no running agent is touched. A missing or unknown --stage exits 1 before
 //            anything is written or logged.
+//   Changes of item and pause state (WI-0345). Every command that changes an item state or the pause file reads,
+//            decides and writes in one step under a lock of that work item (or of the pause file) across processes, so
+//            changes made at once all survive, and a command that records or resolves an open record decides on the
+//            state read in that step. A command waits for a lock a live process holds for 10 s; then it exits 1 with
+//            one line on standard error that names the work item (or the pause file) and the holding process, the state
+//            is not changed, no event is logged and the command can be run again. land-plan is the exception: it
+//            clears the planning record after it merged the plan, so it reports the line as its failed cleanup step
+//            clear-planning-state (exit 3, the merge stays), and the change is then made with
+//            `clear --work-item <ID> --key planning`, not with another land-plan.
 //   rereview --work-item <ID> --tip <sha> --by <agent> --file <path> [--file <path> ...]
 //            Records a rebase of a reviewed branch onto the primary branch that stopped on a conflict, unless
 //            `rebase-compare` reports the rebased change `identical` to the accepted change, which is merged without
@@ -449,7 +458,7 @@ import {
   readPrimaryGatesPassed, readRefresh, readStabilityCoverage, refreshCoversTip, releaseLock, sessionConfiguration,
   filingTarget, readPauses, repositoryRoot, REQUEST_DRAFT_KEY, requestDraftDirectory, SDLC_ROOT, sdlcStewardStateFile, sourceRepository, stabilityCoveragePath, stateDirectory,
   stewardStateFile,
-  updateItemState, withCommonDirectoryMemo, writeJsonFile, writePauses, writeStabilityCoverage,
+  KEEP_STATE, updateItemState, updatePauses, withCommonDirectoryMemo, writeJsonFile, writeStabilityCoverage,
 } from './sdlc-orchestrator-lib.mjs';
 
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
@@ -1807,9 +1816,12 @@ const commands = {
     const brief = stdin().trim();
     if (brief.length === 0) throw new UsageError('the brief for the implementer must be given on standard input');
     const briefPath = join(stateDirectory(root), 'handoffs', `${id}.md`);
-    mkdirSync(resolve(briefPath, '..'), { recursive: true });
-    writeFileSync(briefPath, `${brief}\n`);
-    const state = updateItemState(root, id, (current) => ({ ...current, handoff: { reason, briefPath, at: new Date().toISOString() } }));
+    // Inside the step, so the record and its brief change together and a refused change leaves the earlier brief.
+    const state = updateItemState(root, id, (current) => {
+      mkdirSync(resolve(briefPath, '..'), { recursive: true });
+      writeFileSync(briefPath, `${brief}\n`);
+      return { ...current, handoff: { reason, briefPath, at: new Date().toISOString() } };
+    });
     logEvent(root, { type: 'handoff', workItemId: id, reason });
     print(state.handoff);
   },
@@ -1874,19 +1886,24 @@ const commands = {
 
   pause(root, options) {
     const stage = pausableStage(options);
-    const current = recordedPauses(root);
     const pause = { stage, reason: options.reason === undefined || options.reason.length === 0 ? null : options.reason, at: new Date().toISOString() };
-    const index = current.findIndex((entry) => entry.stage === stage);
-    writePauses(root, index < 0 ? [...current, pause] : current.map((entry, position) => (position === index ? pause : entry)));
+    updatePauses(root, () => {
+      const current = recordedPauses(root);
+      const index = current.findIndex((entry) => entry.stage === stage);
+      return index < 0 ? [...current, pause] : current.map((entry, position) => (position === index ? pause : entry));
+    });
     logEvent(root, { type: 'pause', ...pause });
     print(pause);
   },
 
   resume(root, options) {
     const stage = pausableStage(options);
-    const current = recordedPauses(root);
-    const pause = current.find((entry) => entry.stage === stage) ?? null;
-    if (pause !== null) writePauses(root, current.filter((entry) => entry !== pause));
+    let pause = null;
+    updatePauses(root, () => {
+      const current = recordedPauses(root);
+      pause = current.find((entry) => entry.stage === stage) ?? null;
+      return pause === null ? KEEP_STATE : current.filter((entry) => entry !== pause);
+    });
     logEvent(root, { type: 'resume', stage });
     print({ resumed: pause !== null, stage, pause });
   },
@@ -1918,6 +1935,7 @@ const commands = {
     // A merged work item has no integration left to hold, so its kept tip goes (WI-0213); read from the primary branch.
     const merged = key === 'rereview' && mergedOnPrimary(root, id, fallbackPrimaryBranch(root));
     const state = updateItemState(root, id, (current) => {
+      if (key === 'handoff' || key === 'all') rmSync(join(stateDirectory(root), 'handoffs', `${id}.md`), { force: true });
       if (keys[key] === null) return {};
       const next = { ...current };
       if (merged) delete next.clearedReReview;
@@ -1928,7 +1946,6 @@ const commands = {
       for (const name of keys[key]) delete next[name];
       return next;
     });
-    if (key === 'handoff' || key === 'all') rmSync(join(stateDirectory(root), 'handoffs', `${id}.md`), { force: true });
     logEvent(root, { type: 'clear', workItemId: id, key });
     print({ cleared: key, state, path: itemStatePath(root, id) });
   },
@@ -1952,11 +1969,12 @@ const commands = {
     const by = required(options, 'by');
     const paths = options.path ?? [];
     if (paths.length === 0) throw new UsageError('missing --path; give every path the work needs, each with its own --path');
-    const open = readItemState(root, id).scopeRequest;
-    if (open?.status === 'requested') {
+    const refuseOpen = (open) => {
       print({ requested: false, reason: 'a scope request is already open for this work item; wait for its review', open });
       return 2;
-    }
+    };
+    const earlier = readItemState(root, id).scopeRequest;
+    if (earlier?.status === 'requested') return refuseOpen(earlier);
     const primary = primaryBranch(root, options);
     const check = scopeRequestCheck(root, primary, id, task, paths);
     // `forbidden` is written only when a requested path overlaps a forbiddenFileWrites entry.
@@ -1970,7 +1988,13 @@ const commands = {
       status: 'requested', task, taskPath: check.taskPath, branch: check.branch, paths: check.paths, overlaps: check.overlaps, ...forbidden, reason, by,
       at: new Date().toISOString(),
     };
-    updateItemState(root, id, (current) => ({ ...current, scopeRequest }));
+    let open;
+    updateItemState(root, id, (current) => {
+      if (current.scopeRequest?.status !== 'requested') return { ...current, scopeRequest };
+      open = current.scopeRequest;
+      return KEEP_STATE;
+    });
+    if (open !== undefined) return refuseOpen(open);
     logEvent(root, { type: 'scope-request', workItemId: id, ...scopeRequest });
     print({ requested: true, scopeRequest });
     return 0;
@@ -1991,10 +2015,15 @@ const commands = {
     if (!SCOPE_DECISIONS.includes(decision)) throw new UsageError(`--decision must be one of ${SCOPE_DECISIONS.join(', ')}`);
     const by = required(options, 'by');
     if (decision === 'rejected') required(options, 'reason');
-    const open = readItemState(root, id).scopeRequest;
-    if (open?.status !== 'requested') throw new UsageError(`${id} has no open scope request`);
+    const requireOpen = (record) => {
+      if (record?.status !== 'requested') throw new UsageError(`${id} has no open scope request`);
+    };
+    requireOpen(readItemState(root, id).scopeRequest);
     const resolution = { decision, by, ...(options.reason ? { reason: options.reason } : {}), at: new Date().toISOString() };
+    let open;
     updateItemState(root, id, (current) => {
+      open = current.scopeRequest;
+      if (open?.status !== 'requested') return KEEP_STATE;
       const next = { ...current };
       delete next.scopeRequest;
       if (decision === 'rejected') {
@@ -2002,6 +2031,7 @@ const commands = {
       }
       return next;
     });
+    requireOpen(open);
     logEvent(root, { type: 'scope-resolve', workItemId: id, task: open.task, paths: open.paths, ...resolution });
     print({ resolved: true, request: open, ...resolution });
   },
@@ -2014,11 +2044,12 @@ const commands = {
     const texts = options.text ?? [];
     if (targets.length === 0) throw new UsageError('missing --target; give every amendment the work needs, each --target with its own --text');
     if (targets.length !== texts.length) throw new UsageError(`${targets.length} --target option(s) and ${texts.length} --text option(s); give each --target its own --text`);
-    const open = readItemState(root, id).amendment;
-    if (open?.status === 'requested') {
+    const refuseOpen = (open) => {
       print({ requested: false, reason: 'an amendment request is already open for this work item; wait for its review', open });
       return 2;
-    }
+    };
+    const earlier = readItemState(root, id).amendment;
+    if (earlier?.status === 'requested') return refuseOpen(earlier);
     const conflictsWith = options['conflicts-with'] ?? [];
     const check = amendmentRequestCheck(root, primaryBranch(root, options), id, targets.map((target, index) => ({ target, text: texts[index] })), conflictsWith);
     if (check.problems.length > 0) {
@@ -2027,7 +2058,13 @@ const commands = {
       return 3;
     }
     const amendment = { status: 'requested', branch: check.branch, amendments: check.amendments, conflictsWith: check.conflictsWith, reason, by, at: new Date().toISOString() };
-    updateItemState(root, id, (current) => ({ ...current, amendment }));
+    let open;
+    updateItemState(root, id, (current) => {
+      if (current.amendment?.status !== 'requested') return { ...current, amendment };
+      open = current.amendment;
+      return KEEP_STATE;
+    });
+    if (open !== undefined) return refuseOpen(open);
     logEvent(root, { type: 'amend-request', workItemId: id, ...amendment });
     print({ requested: true, amendment });
     return 0;
@@ -2039,11 +2076,17 @@ const commands = {
     if (!SCOPE_DECISIONS.includes(decision)) throw new UsageError(`--decision must be one of ${SCOPE_DECISIONS.join(', ')}`);
     const by = required(options, 'by');
     if (decision === 'rejected') required(options, 'reason');
-    const open = readItemState(root, id).amendment;
-    if (open?.status !== 'requested') throw new UsageError(`${id} has no open amendment request`);
-    const targets = open.amendments.map((entry) => entry.target);
+    const requireOpen = (record) => {
+      if (record?.status !== 'requested') throw new UsageError(`${id} has no open amendment request`);
+    };
+    requireOpen(readItemState(root, id).amendment);
     const resolution = { decision, by, ...(options.reason ? { reason: options.reason } : {}), at: new Date().toISOString() };
+    let open;
+    let targets;
     updateItemState(root, id, (current) => {
+      open = current.amendment;
+      if (open?.status !== 'requested') return KEEP_STATE;
+      targets = open.amendments.map((entry) => entry.target);
       const next = { ...current };
       delete next.amendment;
       if (decision === 'rejected') {
@@ -2051,6 +2094,7 @@ const commands = {
       }
       return next;
     });
+    requireOpen(open);
     logEvent(root, { type: 'amend-resolve', workItemId: id, targets, ...resolution });
     print({ resolved: true, request: open, ...resolution });
   },
@@ -2092,13 +2136,20 @@ const commands = {
     const by = required(options, 'by');
     const reason = required(options, 'reason').trim();
     if (reason.length === 0) throw new UsageError('--reason must say why the work item touches the areas');
-    const open = readItemState(root, id).escalation;
-    if (open) {
+    const refuseOpen = (open) => {
       print({ escalated: false, reason: 'an escalation is already open for this work item; wait for the user\'s decision', open });
       return 2;
-    }
+    };
+    const earlier = readItemState(root, id).escalation;
+    if (earlier) return refuseOpen(earlier);
     const escalation = { point, areas, by, reason, at: new Date().toISOString() };
-    updateItemState(root, id, (current) => ({ ...current, escalation }));
+    let open;
+    updateItemState(root, id, (current) => {
+      if (!current.escalation) return { ...current, escalation };
+      open = current.escalation;
+      return KEEP_STATE;
+    });
+    if (open !== undefined) return refuseOpen(open);
     logEvent(root, { type: 'escalate', workItemId: id, ...escalation });
     print(escalation);
   },
@@ -2110,15 +2161,19 @@ const commands = {
     const decidedBy = required(options, 'by');
     const reason = required(options, 'reason').trim();
     if (reason.length === 0) throw new UsageError('--reason must give the user\'s reason');
-    const open = readItemState(root, id).escalation;
-    if (!open) throw new UsageError(`${id} has no open escalation to decide`);
-    const at = new Date().toISOString();
-    const record = {
-      workItemId: id, point: open.point, areas: open.areas, escalatedBy: open.by, escalationReason: open.reason, escalatedAt: open.at,
-      decision, decidedBy, reason, at,
+    const requireOpen = (escalation) => {
+      if (!escalation) throw new UsageError(`${id} has no open escalation to decide`);
     };
+    requireOpen(readItemState(root, id).escalation);
+    const at = new Date().toISOString();
+    let record;
     updateItemState(root, id, (current) => {
-      const { escalation: _open, ...rest } = current;
+      const { escalation: open, ...rest } = current;
+      if (!open) return KEEP_STATE;
+      record = {
+        workItemId: id, point: open.point, areas: open.areas, escalatedBy: open.by, escalationReason: open.reason, escalatedAt: open.at,
+        decision, decidedBy, reason, at,
+      };
       const next = { ...rest, escalationDecisions: [...(Array.isArray(current.escalationDecisions) ? current.escalationDecisions : []), record] };
       // A rejection keeps the work item stopped until the user clears the flag.
       if (decision === 'rejected') {
@@ -2126,6 +2181,7 @@ const commands = {
       }
       return next;
     });
+    requireOpen(record);
     logEvent(root, { type: 'escalation-decide', ...record });
     print(record);
   },
