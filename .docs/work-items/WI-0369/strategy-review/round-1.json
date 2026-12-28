@@ -1,0 +1,92 @@
+{
+  "workItemId": "WI-0369",
+  "round": 1,
+  "commit": "ec9908c9d634191e42cbc66a2e69ef70b91ea7ed",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 4,
+      "subject": "WI-0369-20000000 ownedPaths (WI-0369_REQ_012_AC_002, TC-SCOPE-AND-GATES)",
+      "problem": "Adding `--stock-agents` to LAUNCHER_OPTIONS of src/cli/commands/launch.command.ts changes the parser configuration of `launch`. tests/support/cli-command-fixtures/launch.json pins it (`parser.launch.keys` and `types`, which list `take-over` and `trust`), and tests/cli-command-behavior.test.ts:137 (TC-PARSER-CONFIG-UNCHANGED) compares them with toEqual. That file is in neither ownedPaths list of the implementation task and the help step names only the golden help file, so `yarn test` cannot pass within the owned paths.",
+      "fix": "Add tests/support/cli-command-fixtures/launch.json to governance.ownedPaths and task.intent.ownedPaths of WI-0369-20000000, and say in the help step that `stock-agents` (boolean) is added to `parser.launch.keys` and `types` there. It is a re-pin: no marker and no new test case."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 8,
+      "subject": "WI-0369-10000000_TC-COMMITTED-PRIMARY-ONLY, WI-0369-10000000_TC-STOCK-AGENTS",
+      "problem": "Both assert that `<SDLC_HOME>/agent-snapshots` does not exist (\"does not exist\", \"never exists\"). FIX-INSTALLED-BUNDLES has one SDLC_HOME for each test file, and cases of the same files launch with an override before them (TC-OVERRIDE-LOADED in WI-0369-snapshot.test.ts, TC-OUTDATED in WI-0369.test.ts). No requirement says that the parent directory is removed with a snapshot, so the result of both cases depends on whether another test ran first.",
+      "fix": "In the steps of both cases, delete `<SDLC_HOME>/agent-snapshots` (making it writable first) before the launches for which the pass criteria assert that it does not exist, and keep the assertion."
+    },
+    {
+      "id": "SR-3",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0369_REQ_004_AC_002 (WI-0369-10000000_TC-REFUSED-DIFFERENCES)",
+      "problem": "The two `tools` cases do not tell a correct comparison from one that widens `tools`. \"An added tool\" raises the number of entries, so an implementation that compares `tools` by count (which the case's purpose says it fails) refuses it, yet accepts one tool swapped for another. `Agent(general-purpose)` names no bundle agent at all, so an implementation that accepts an `Agent(...)` with at least one bundle agent refuses it, yet accepts `Agent(sdlc-planner, general-purpose)`. Both violate \"`tools` may only be reduced, except that `Agent(...)` may name any agent of the bundle\" and pass every case.",
+      "fix": "In TC-REFUSED-DIFFERENCES, make the added-tool case replace one tool of the bundle's list with a tool it does not have (the same number of entries), and make the `Agent(general-purpose)` case `Agent(sdlc-planner, general-purpose)` in `sdlc-claude-entry`. In WI-0369_REQ_004_AC_002, and its copy in the strategy, word the item as an `Agent(...)` that names anything that is not an agent of the bundle."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0369_REQ_010_AC_001 (WI-0369-10000000_TC-CHECKOUT-REFUSED)",
+      "problem": "WI-0369_REQ_010 says the line names three ways on, among them binding the repository to a bundle, and the case asserts only `--stock-agents`. For the checkout's own repository that way does not exist: WI-0367_REQ_003 keeps binding the sdlc repository to a bundle refused.",
+      "fix": "Say in WI-0369_REQ_010 that the line for the checkout's own repository does not offer binding to a bundle, and let the case assert the ways on that each of the two lines names."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0369-20000000 steps (WI-0369_REQ_002_AC_002, review CRIT-001)",
+      "problem": "The resolver step describes one exported function that takes a bundle's root. A launch from a source checkout has no bundle.json, yet must find whether the primary branch has an entry in `.sdlc/agent-overrides/`, while WI-0369_REQ_002_AC_002 and CRIT-001 say that launch.mjs reads no override itself. The plan does not say which code does that listing.",
+      "fix": "In the checkout step, say that src/core/agent-definitions.ts also exports the listing of the override entries of the primary branch and that launch.mjs calls it."
+    },
+    {
+      "id": "SR-6",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0369-10000000_TC-OVERRIDE-LOADED",
+      "problem": "`--allowedTools <tools...>` takes several values (`claude --help`, 2.1.358). If the Read rule is the last option before the user's arguments, a positional prompt after `--` is read as another tool rule. The implementation step asks to keep those arguments working, but no case with an override in force passes one.",
+      "fix": "In TC-OVERRIDE-LOADED, pass a positional argument after `--` and assert that it reaches claude last and that the argument after the Read rule is an option, not that positional."
+    },
+    {
+      "id": "SR-7",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0369-10000000_TC-OVERRIDE-LOADED, WI-0369-10000000_TC-REFUSED-DIFFERENCES",
+      "problem": "Both name `sdlc-advisor` (as the added `Agent(...)` name and as the definition with `disallowedTools`), while scripts/launch.mjs:644-646 warns that .claude/agents/sdlc-advisor.md was replaced and should be removed. Its removal would break both tests.",
+      "fix": "Name `sdlc-claude-entry` itself as the added `Agent(...)` entry (the other agent of the bundle that the entry list does not name), and use `sdlc-strategy-reviewer`, which has `disallowedTools`, for the two `disallowedTools` cases."
+    }
+  ],
+  "checklist": {
+    "1": [
+      "SR-3",
+      "SR-4",
+      "SR-6"
+    ],
+    "2": "pass",
+    "3": "pass",
+    "4": [
+      "SR-1",
+      "SR-5",
+      "SR-7"
+    ],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": [
+      "SR-2"
+    ],
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "The planning probe with Claude Code 2.1.358 (the front matter ends at the first `---`; a Read rule restores access to the bundle) was not repeated, and whether Claude Code's front matter parser differs from the `yaml` package in other ways was not probed.",
+    "WI-0338 and WI-0367 are not on master. What the plan takes from them was checked against the WI-0338 context branch and, for WI-0367, whose context branch has no commit beyond master, against its plan.",
+    "Whether a folder above the temporary SDLC_HOME of TC-REAL-CLAUDE is trusted in the user's ~/.claude.json was not checked."
+  ]
+}
