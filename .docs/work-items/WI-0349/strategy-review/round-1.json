@@ -1,0 +1,66 @@
+{
+  "workItemId": "WI-0349",
+  "round": 1,
+  "commit": "8d7908532fc47404a2b644638a661cdd5ff955af",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0349_REQ_004_AC_002, WI-0349-10000000_TC-EVENT-GAP",
+      "problem": "The planned event-gap rule reports none of the silences the request cites as its evidence ('nothing in sdlc reported either'). It reports an interval only when the event that opens it is release, release-ended or agent-finished, and AC_002 requires that a longer interval after any other event yields none. Replayed on .git/sdlc-orchestrator/events.jsonl (2026-11-29, UTC): the 3.4 minute silence is one interval over 3 minutes, 16:40:31 unlock -> 16:43:32 release (180.5 s); the 8 minute silence holds two, 20:24:04 unlock -> 20:28:16 guard-block (251.6 s) and 20:28:36 guard-block -> 20:32:16 release (220.6 s). None opens with a run end. An agent ends while the dispatcher is silent and its release and agent-finished events close the interval, so the request's 'while an agent had ended' is exactly the case excluded. So AC_002 can pass while the request's event-gap behavior is violated. Replay output: .claude/.scratch/WI-0349/sdlc-strategy-reviewer-rules-output.txt in the planning worktree.",
+      "fix": "In REQ_004, AC_002, TC-EVENT-GAP and the implementation task's INPUT-REQ-004: report an interval longer than G when the event that opens it or the event that closes it is a release, release-ended or agent-finished event. The log records no time at which an agent ended, so when only the closing event is a run end the report gives that time as \"unknown\", as the request's scope limits ask. In TC-EVENT-GAP add one long interval opened by an unlock and closed by a release (a finding, so four in the first run), and close the 'after a claim' negative with an event that is not a run end. No new test case. On the current log, 55 intervals over 3 minutes close with a run end and 28 open with one."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0349_REQ_005_AC_002, WI-0349-10000000_TC-STALE-LOCKS",
+      "problem": "AC_002 requires a finding for each held lock the classification reports as stale-lock, and the request says 'a lock is held by a holder that is gone'. The classification reports four kinds: integrator, main-checkout, steward and branch (the 'Locks' section of src/core/work-item-dispatch-agents.ts). TC-STALE-LOCKS holds only the integrator and main-checkout locks, so a command that checks only those two passes while a stale branch or steward lock goes unreported.",
+      "fix": "In TC-STALE-LOCKS also hold a stale branch lock and a stale steward lock (the latter in the test's sdlc home, with the owner's repository the one the classification runs in), and require one finding for each of the four with its name and owner record, the branch lock's finding also naming its work item. No new test case."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0349_REQ_003_AC_001, WI-0349-10000000_TC-REREVIEWS-COUNTED",
+      "problem": "REQ_003 does not say which commit date places a rereview event between two review commits, and the test has no rebased commit; only an implementation step says author dates. In the request's example WI-0165, all four review commits on master have committer date 20:08Z, after all three rereview events (19:16, 19:54 and 20:03Z), so an implementation that uses committer dates would report nothing there and still pass.",
+      "fix": "Say 'author date' in REQ_003, and in TC-REREVIEWS-COUNTED give the review commits committer dates later than both rereview events, as after a rebase."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0349_REQ_002, WI-0349-10000000_TC-RUNS-COMMITS",
+      "problem": "REQ_002 counts commits reachable from the primary branch, but no case has a run whose commit is left only there because the work item was landed after the run and its branches were deleted. That is the state of every finished work item; an implementation that misses these commits would report their runs as without progress and still pass.",
+      "fix": "In TC-RUNS-COMMITS add a work item whose commit inside a run was merged into the primary branch after the run and whose branches were then deleted; no finding is expected."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0349_REQ_001_AC_001, WI-0349-10000000_TC-REPORT-CONTRACT",
+      "problem": "REQ_001, AC_001 and the test's pass criteria say each finding names its work item or events and the threshold it crossed, but a main-checkout finding for the branch or for modified files has no work item, no event and no threshold. The closed schema and the test need the plan's choice.",
+      "fix": "State in REQ_001 that a main-checkout finding has no work item or event and a null threshold, its evidence being the branch, the porcelain lines, or the lock name and owner record."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-2", "SR-3", "SR-4"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": ["SR-5"],
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "Whether TC-CHANGES-NOTHING, with only a modified tracked file, would detect an index refresh by git status. My understanding is that it needs a tracked file whose stat data changed while its content did not; the agent guard blocked the experiment (git init in the scratch directory).",
+    "No test suite, typecheck or build was run. 'sdlc work-item validate --work-item WI-0349 --json' against the planning worktree, run with the main checkout's build, reports valid.",
+    "dependsOn was checked against the request, the behavior the plan uses (all on master) and the planner's candidate list, not by reading every open request."
+  ]
+}
