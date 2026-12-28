@@ -295,11 +295,16 @@ describe('WI-0115 hostile guard failure message', () => {
 });
 
 describe('WI-0211 hostile guard child temporary directory', () => {
-  /** Run a Node process with `environment` that prints its `os.tmpdir()` and the entries of that directory. */
-  function childTemporaryDirectory(environment: NodeJS.ProcessEnv): Promise<{ readonly tmpdir: string; readonly entries: readonly string[] }> {
-    const program = "const os = require('node:os'); const fs = require('node:fs'); console.log(JSON.stringify({ tmpdir: os.tmpdir(), entries: fs.readdirSync(os.tmpdir()) }));";
+  /**
+   * Run a Node process with `environment` that prints its `os.tmpdir()` and the entries of that directory, or,
+   * with `onlyName`, just the entry of that name. Pass `onlyName` for a directory of unbounded size, such as the
+   * shared one, whose whole listing would pass `execFile`'s output limit.
+   */
+  function childTemporaryDirectory(environment: NodeJS.ProcessEnv, onlyName?: string): Promise<{ readonly tmpdir: string; readonly entries: readonly string[] }> {
+    const program = "const os = require('node:os'); const fs = require('node:fs'); const only = process.argv[1]; const entries = fs.readdirSync(os.tmpdir()).filter((entry) => only === undefined || entry === only); console.log(JSON.stringify({ tmpdir: os.tmpdir(), entries }));";
+    const programArguments = onlyName === undefined ? ['-e', program] : ['-e', program, onlyName];
     return new Promise((resolvePromise, reject) => {
-      execFile(process.execPath, ['-e', program], { cwd: scratch, env: environment, encoding: 'utf8' }, (error, stdout, stderr) => {
+      execFile(process.execPath, programArguments, { cwd: scratch, env: environment, encoding: 'utf8' }, (error, stdout, stderr) => {
         if (error) reject(new Error(`child process failed: ${error.message}\n${stderr}`));
         else resolvePromise(JSON.parse(stdout));
       });
@@ -325,7 +330,7 @@ describe('WI-0211 hostile guard child temporary directory', () => {
       expect(child.entries).not.toContain(parentEntryName);
 
       // Negative control: a child process that keeps the parent's temporary directory does see the entry.
-      const shared = await childTemporaryDirectory({ ...hostileEnvironment, TMPDIR: tmpdir() });
+      const shared = await childTemporaryDirectory({ ...hostileEnvironment, TMPDIR: tmpdir() }, parentEntryName);
       expect(shared.tmpdir).toBe(tmpdir());
       expect(shared.entries).toContain(parentEntryName);
     } finally {
