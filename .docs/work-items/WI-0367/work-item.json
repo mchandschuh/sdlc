@@ -1,0 +1,526 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0367",
+  "status": "active",
+  "title": "Bind a repository to a local sdlc checkout, and bind the sdlc repository to itself",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "Claude Code session (owner request)",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Let `.sdlc/binding.json` name a local sdlc checkout in place of an installed bundle, so that the sdlc repository always runs its own main checkout without `sdlc use`, and another repository on the machine can point to a local copy of sdlc. Add `sdlc bind --checkout [<directory>]`, make the shim, the Git hooks, `sdlc launch`, the agents, the linked skill, `sdlc version` and `sdlc doctor` follow such a binding, run a checkout only after it was approved on the machine, say when a branch is behind the primary branch, and correct the help and the documentation. Repositories bound to a bundle keep running exactly that bundle. This work item does not commit the sdlc repository's own binding: the owner runs `sdlc bind --checkout` there as the documented last step, after the new shim is installed.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0367-checkout-binding",
+      "created": true,
+      "rationale": "Isolates the checkout form of the binding, the shim, the bind, the approval, the launcher, the schemas, the help files, the tests and the documentation from master until the gates and the review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nThe owner, on 2026-12-23: \"the sdlc repository should ALWAYS be using the version of ~/src/github/sdlc\", without \"a manual sdlc use\ninvocation\". The owner then chose a binding that names a checkout, \"so other repositories on a local machine can point to their own\nmachine local copy of sdlc\", with `.sdlc/binding.json` \"as authoritative\".\n\nObserved that day: `sdlc version` in the sdlc main checkout and a linked worktree printed a warning and ran bundle 0.18.0 from\n`<home>/current.json`, while `package.json` was at 0.19.1. `sdlc doctor` failed because `.sdlc/binding.json` does not exist.\n`sdlc-binding/v1` can only name an installed bundle, and `sdlc bind` refuses the sdlc repository. In bound repositories the shim\nalready runs the bundle of the nearest binding without `sdlc use`; that stays as it is.\n\nThis reverses one decision of WI-0295, that the sdlc repository never has a committed binding, and one rule of the shim, that it \"never\nresolves into an sdlc source checkout\" (README.md).\n\n## Required behavior\n\n**Binding**\n\n- `.sdlc/binding.json` can name a checkout in place of a bundle: `\"sdlc\": { \"kind\": \"checkout\" }`, with an optional\n  `\"directory\": \"../sdlc\"`. It stays the only binding file. Existing bundle bindings stay valid unchanged.\n- Without `directory` it means the main checkout of the repository itself, also from a linked worktree. Only the sdlc repository may\n  use this.\n- `directory` is relative to the repository's main checkout, or starts with `~/`. An absolute path is accepted with a warning that it\n  works on one machine only.\n- A commit, tag or version next to `kind: checkout` is an error that names `sdlc install <version>`.\n\n**Commands**\n\n- `sdlc bind --checkout [<directory>]` writes the binding and commits it, as `sdlc bind <id>` does. `--no-commit` leaves the change\n  in the working tree. It is allowed in the sdlc repository, where binding to a bundle stays refused.\n- With a directory it prints one warning on standard error, without asking: the repository's behavior changes whenever that checkout\n  changes; it may write records an installed version cannot read later; machines without that checkout, such as CI, cannot run sdlc\n  there; and how to return to a fixed version. The sdlc repository's own binding prints none.\n- `sdlc bind <id>`, and `sdlc install <version>` (WI-0354), replace a checkout binding, and print one line that records the checkout wrote\n  may not validate. `sdlc unbind` removes it.\n\n**Resolution**\n\n- Every part follows the binding: the shim, the Git hooks, `sdlc launch`, the agents and the linked skill. The shim's order does not\n  change, and a conflicting `SDLC_BUNDLE` is refused as for a bundle binding. `sdlc use` does not affect a bound repository.\n- A checkout runs only when it was approved on this machine. `sdlc bind --checkout` approves it. A binding that arrived another way,\n  for example in a clone, is refused with one line that names the command to approve it.\n- A directory that is missing, is not sdlc or has no working build stops with one line that names it and the fix. No other version runs\n  instead.\n- `sdlc version` names the directory, its commit, uncommitted changes and the source, with no warning. Its JSON form gets a new schema\n  version. `sdlc doctor` accepts the binding and says in one line that a live checkout is used.\n\n**Worktrees**\n\n- Each worktree reads the binding of its own branch. A branch from before the binding gets it by rebasing, or for a planning branch by\n  merging the primary branch into it.\n- When records or schemas of an older branch do not fit the newer code, the command says that the branch is behind the primary branch\n  and names that fix.\n- Tests and gates of a branch keep running that worktree's own code. The documentation says which command runs which code.\n\n**Order of the change**\n\n- The installed shim must read the new form before the sdlc repository's binding is committed, because an older shim refuses it. The\n  documentation gives the steps, and the sdlc repository is bound as the last one.\n\n**Documentation**\n\n- `sdlc --help` says how the version is chosen and lists `sdlc version`, which gets real help. `sdlc bind --help` says that no\n  `sdlc use` is needed afterwards, and `sdlc use --help` that it does not affect bound repositories.\n- README.md gets a short section \"Which version runs?\" near the top, linked from the task index. The opening of \"Version-independent\n  shim\", which still says that a later item installs the shim, is corrected. SKILL.md, \"Developing sdlc itself\" and the release\n  methodology, which say that the sdlc repository is never bound, match.\n\n**Tests** use temporary homes and repositories and cover: the sdlc repository, a subdirectory and a worktree; another repository bound to\n`../sdlc`, also from its worktree; moving between repositories with different bindings in one terminal; each form of path; an\nunapproved, missing, foreign and unbuilt checkout; extra fields; `--no-commit`; the warning; and `current.json` naming another version.\n\nRelated: WI-0295 (complete), WI-0354, and WI-0368, which rebuilds the sdlc checkout after each release. This item does not wait for it:\nuntil it is done, the checkout runs its last build.\n\n## Scope limits\n\n- Repositories bound to a bundle keep running exactly that bundle.\n- No second binding file, and no binding to a commit or tag.\n- This item does not build the checkout.\n",
+    "sha256": "17b176bfb81dc3ead0cd95283affa8477c50a07125fd842f8d3a8f9f14055ca2"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "checkout-binding-form",
+      "description": "The checkout form of `.sdlc/binding.json` in the schema sdlc-binding/v1 and the binding library, with the resolution of `directory`, the self binding of the sdlc repository and the refusal of extra fields.",
+      "reason": "Request, \"Binding\"."
+    },
+    {
+      "name": "bind-commands",
+      "description": "`sdlc bind --checkout [<directory>]` with `--no-commit` and its warning, the replacement of a checkout binding by `sdlc bind <id>` and `install.mjs --bind`, and `sdlc unbind`.",
+      "reason": "Request, \"Commands\"."
+    },
+    {
+      "name": "resolution-and-approval",
+      "description": "The shim running an approved checkout, the approval kept in the sdlc home, the refusals of an unapproved or unusable checkout, and the Git hooks, `sdlc launch`, the agents, the linked skill, `sdlc version` and `sdlc doctor` following the binding.",
+      "reason": "Request, \"Resolution\"."
+    },
+    {
+      "name": "worktrees",
+      "description": "The line of `work-item validate` and `task validate` that says that a branch is behind the primary branch, and the statement of which command runs which code.",
+      "reason": "Request, \"Worktrees\"."
+    },
+    {
+      "name": "other-binding-readers",
+      "description": "The other readers of the binding (the installer, `bundle prune`, the init and setup scripts, `sdlc use <path>`, the binding-change notice), which follow the checkout form or say that the binding names a checkout.",
+      "reason": "Request, \"Every part follows the binding\" and \"It stays the only binding file\": a reader that calls the new form invalid would break the repository the request binds."
+    },
+    {
+      "name": "help-and-documentation",
+      "description": "The help of the root, `version`, `bind` and `use`, the README section \"Which version runs?\", the order of the change, and the corrected statements of README.md, SKILL.md, the release methodology and the steward's definition.",
+      "reason": "Request, \"Order of the change\" and \"Documentation\"."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "sdlc-repository-own-binding",
+      "description": "Do not commit `.sdlc/binding.json` in the sdlc repository, do not install the shim into the user's sdlc home and do not approve a checkout on the user's machine. The owner binds the sdlc repository with `sdlc bind --checkout` as the last documented step, after this version's shim is installed.",
+      "reason": "Request, \"The installed shim must read the new form before the sdlc repository's binding is committed, because an older shim refuses it. The documentation gives the steps, and the sdlc repository is bound as the last one.\" The approval is a decision of the machine's user, and agents never write the main checkout or the user's sdlc home.",
+      "forbiddenFileWrites": [
+        ".sdlc/binding.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-second-binding-file-commit-or-tag",
+      "description": "Do not add a second binding file, a binding to a commit, tag or version of a checkout, or a new version of the binding schema: the checkout form is added to sdlc-binding/v1 in place.",
+      "reason": "Request, scope limits: \"No second binding file, and no binding to a commit or tag.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "install-command-and-checkout-build",
+      "description": "Do not add `sdlc install <version>` (WI-0354), do not build the checkout, do not rebuild it after a release (WI-0368), and do not check whether a checkout's build is older than its sources: a checkout runs its last build.",
+      "reason": "Request, scope limits: \"This item does not build the checkout.\"; and \"This item does not wait for it: until it is done, the checkout runs its last build.\"",
+      "forbiddenFileWrites": [
+        "scripts/build-bundle.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "bundle-bound-repositories",
+      "description": "Do not change how a bundle is chosen, verified, built, installed or pruned for a repository bound to a bundle or for an unbound directory, the bundle format, the schema file of cli-version/v1, or the configuration layers and `<home>/config.json`.",
+      "reason": "Request, scope limits: \"Repositories bound to a bundle keep running exactly that bundle.\"; an installed older bundle refuses an unknown key of `<home>/config.json`, so the approval is not kept there.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-cli-version/v1/",
+        "schemas/sdlc-bundle/",
+        "schemas/sdlc-config/",
+        "config/defaults.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agent-guard-and-orchestrator",
+      "description": "Do not change the agent guard, the orchestrator scripts, the dispatch classification or any agent definition other than the one sentence of the steward's definition that says that the sdlc repository has no binding.",
+      "reason": "The request asks for none of these.",
+      "forbiddenFileWrites": [
+        ".claude/hooks/",
+        ".claude/scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "real-machine-state",
+      "description": "Tests never read or write the user's HOME, sdlc home or configuration, a real `~/.claude`, the network, a real `claude`, or the repository's own `.docs` data or `.sdlc` directory.",
+      "reason": "Request, \"Tests use temporary homes and repositories\"; repository test rules.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0367_REQ_001",
+        "name": "checkout-binding-form",
+        "description": "`.sdlc/binding.json` (sdlc-binding/v1, extended in place) can name a checkout in place of a bundle: its `sdlc` member is either the bundle form as today or the closed checkout form `{ \"kind\": \"checkout\" }` with an optional string `directory`. `schema` and `repositoryId` stay as they are, it stays the only binding file, and every existing bundle binding stays valid and is written with the bytes it had before. `directory` is relative to the repository's main checkout (also when it is read from a linked worktree), or starts with `~/` (the user's home directory), or is absolute. A `commit`, `tag` or `version` member next to `kind: checkout` is an error that names `sdlc install <version>`.",
+        "reason": "Request, Binding: \"`.sdlc/binding.json` can name a checkout in place of a bundle: `\"sdlc\": { \"kind\": \"checkout\" }`, with an optional `\"directory\": \"../sdlc\"`. It stays the only binding file. Existing bundle bindings stay valid unchanged.\"; \"`directory` is relative to the repository's main checkout, or starts with `~/`. An absolute path is accepted\"; \"A commit, tag or version next to `kind: checkout` is an error that names `sdlc install <version>`.\"",
+        "amends": [
+          {
+            "ref": "WI-0281_REQ_001",
+            "kind": "amends",
+            "reason": "The `sdlc` member of sdlc-binding/v1 gains a second closed form, `kind: checkout` with an optional `directory`, beside the bundle form WI-0281_REQ_001 lists, and that form may hold a path of the machine (`~/...` or an absolute path), which WI-0281_REQ_001 excludes. The bundle form, `schema`, `repositoryId`, the library's reading and writing of a bundle binding and the legacy reading stay as WI-0281_REQ_001 states."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0367_REQ_001_AC_001",
+            "description": "The schema `schemas/sdlc-binding/v1/sdlc-binding.schema.json` and the binding library (`parseBinding`, `readBinding` and `writeBinding` of src/core/repository-binding.ts) accept a binding whose `sdlc` is `{ \"kind\": \"checkout\" }` or `{ \"kind\": \"checkout\", \"directory\": \"<non-empty string>\" }`, and accept every bundle binding they accepted before; a bundle binding is written without a `kind` member, with the bytes it had before. They reject every other shape of `sdlc`: an empty or non-string `directory`, a `kind` other than `checkout`, and any member besides `kind` and `directory` next to `kind`."
+          },
+          {
+            "id": "WI-0367_REQ_001_AC_002",
+            "description": "A relative `directory` resolves against the repository's main checkout, a `directory` that starts with `~/` against the user's home directory, and an absolute one as it is. From the main checkout, from a subdirectory of it and from a linked worktree of the repository, wherever that worktree is, the same binding resolves to the same checkout."
+          },
+          {
+            "id": "WI-0367_REQ_001_AC_003",
+            "description": "A binding whose `sdlc` has `kind: checkout` and a `commit`, `tag` or `version` member is refused by the shim and by the binding library with one line that names the member and `sdlc install <version>`; the shim exits 1 and runs nothing."
+          }
+        ]
+      },
+      {
+        "id": "WI-0367_REQ_002",
+        "name": "self-binding-of-the-sdlc-repository",
+        "description": "A checkout binding without `directory` means the main checkout of the repository itself, also when it is read from a linked worktree. Only the sdlc repository may use it.",
+        "reason": "Request, Binding: \"Without `directory` it means the main checkout of the repository itself, also from a linked worktree. Only the sdlc repository may use this.\"; observed need: \"the sdlc repository should ALWAYS be using the version of ~/src/github/sdlc\". This reverses the non-goal of WI-0295 that no `.sdlc/binding.json` is committed in the sdlc repository; the requirement of WI-0295 that states it in the documentation is amended by WI-0367_REQ_013.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0367_REQ_002_AC_001",
+            "description": "In the sdlc repository with the approved binding `{ \"kind\": \"checkout\" }`, `sdlc` run in the main checkout, in a subdirectory of it and in a linked worktree runs the `bin/cli.js` of the main checkout, never the worktree's own."
+          },
+          {
+            "id": "WI-0367_REQ_002_AC_002",
+            "description": "In a repository that is not the sdlc repository, `sdlc bind --checkout` without a directory writes nothing, makes no commit, approves nothing and exits 1 with one line that names `sdlc bind --checkout <directory>`; a binding `{ \"kind\": \"checkout\" }` that was committed there another way is refused by the shim with exit status 1 and one line that says that the repository is not an sdlc checkout, and nothing runs."
+          }
+        ]
+      },
+      {
+        "id": "WI-0367_REQ_003",
+        "name": "bind-checkout-command",
+        "description": "`sdlc bind --checkout [<directory>]` writes the checkout binding into `.sdlc/binding.json` and commits it on the primary branch as `sdlc bind <id>` commits a binding: one commit, the same refusals of the commit (another branch, a detached HEAD, uncommitted changes to `.sdlc/binding.json`), the `repositoryId` of the binding it replaces kept, and the registry entry. Without a binding to replace, the `repositoryId` is the id of the identity the repository has without a binding, so that its per-user files in the sdlc home stay its own. The commit changes only `.sdlc/binding.json`, and `directory` is written as the user gave it. With `--no-commit`, an option of `--checkout` only, the change stays in the working tree. The command is allowed in the sdlc repository, where binding to a bundle stays refused. With a directory it prints one warning on standard error and does not ask; the sdlc repository's own binding prints none. The refusals of the commit apply only to a run that writes the binding: where the working tree's binding already names the checkout, the command only approves it (WI-0367_REQ_006).",
+        "reason": "Request, Commands: \"`sdlc bind --checkout [<directory>]` writes the binding and commits it, as `sdlc bind <id>` does. `--no-commit` leaves the change in the working tree. It is allowed in the sdlc repository, where binding to a bundle stays refused.\"; \"With a directory it prints one warning on standard error, without asking: ... The sdlc repository's own binding prints none.\"; Binding: \"An absolute path is accepted with a warning that it works on one machine only.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0367_REQ_003_AC_001",
+            "description": "In a repository on its primary branch, `sdlc bind --checkout <directory>` exits 0 and makes exactly one commit whose only path is `.sdlc/binding.json`. The file holds `schema`, a `repositoryId` and `sdlc` equal to `{ \"kind\": \"checkout\", \"directory\": \"<the directory as given>\" }`, and the registry lists the repository under that `repositoryId`. The `repositoryId` is the one of the binding it replaced; without one it is the id of the identity the repository had before the bind, so that a setting in its per-user repository file `<home>/repositories/<slug>-<id8>/config.json` stays in effect. A second run with the same directory makes no commit."
+          },
+          {
+            "id": "WI-0367_REQ_003_AC_002",
+            "description": "`sdlc bind --checkout [<directory>] --no-commit` writes the same file in the working tree, makes no commit and leaves HEAD and the index as they were. `--no-commit` together with `<id>`, and `<id>` together with `--checkout`, are refused as usage errors that change nothing."
+          },
+          {
+            "id": "WI-0367_REQ_003_AC_003",
+            "description": "When the run would write the binding, that is, when the working tree's `.sdlc/binding.json` does not already name that checkout: on a branch other than the primary branch, on a detached HEAD, and with uncommitted changes to `.sdlc/binding.json`, `sdlc bind --checkout <directory>` without `--no-commit` exits 1 with one line on standard error and changes nothing: no file, no commit, no approval. A run that only approves (WI-0367_REQ_006_AC_002) is not refused in any of these three states."
+          },
+          {
+            "id": "WI-0367_REQ_003_AC_004",
+            "description": "In the sdlc repository, `sdlc bind --checkout` without a directory commits the binding `{ \"kind\": \"checkout\" }`, while `sdlc bind <id>` and `node scripts/install.mjs --bind` stay refused there and change nothing."
+          },
+          {
+            "id": "WI-0367_REQ_003_AC_005",
+            "description": "With a directory, the command prints exactly one warning line on standard error that says all four things: the repository's behavior changes whenever that checkout changes; the checkout may write records that an installed version cannot read later; machines without that checkout, such as CI, cannot run sdlc in the repository; and how to return to a fixed version (`sdlc bind <id>`). It reads nothing from standard input or a terminal. For an absolute directory it prints one more line that says that the binding works on this machine only; for a relative or `~/` directory it does not. `sdlc bind --checkout` without a directory prints nothing on standard error."
+          }
+        ]
+      },
+      {
+        "id": "WI-0367_REQ_004",
+        "name": "replace-and-remove-a-checkout-binding",
+        "description": "`sdlc bind <id>` and `node scripts/install.mjs --bind`, the bind that `sdlc install <version>` of WI-0354 is to reuse, replace a checkout binding with the bundle binding and print one line that says that records the checkout wrote may not validate with the bound version. `sdlc unbind` removes a checkout binding.",
+        "reason": "Request, Commands: \"`sdlc bind <id>`, and `sdlc install <version>` (WI-0354), replace a checkout binding, and print one line that records the checkout wrote may not validate. `sdlc unbind` removes it.\"",
+        "amends": [
+          {
+            "ref": "WI-0287_REQ_004",
+            "kind": "amends",
+            "reason": "WI-0287_REQ_004 refuses a `--bind` of a bundle of a lower version than the bound one, and refuses a run without `--bind` in a repository whose committed binding names another bundle than the one the checkout builds. A checkout binding names no bundle and no version: a bind that replaces it makes no version comparison and prints the one line of WI-0367_REQ_004, and a run without `--bind` in such a repository is not refused (WI-0367_REQ_014). Every refusal of WI-0287_REQ_004 for a bundle binding, the refusal in the sdlc repository included, stays as it is."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0367_REQ_004_AC_001",
+            "description": "In a repository whose committed binding names a checkout, `sdlc bind <id>` and `node scripts/install.mjs --bind` each replace it in their one binding commit with the bundle binding, keeping the `repositoryId` and without comparing versions (no `--allow-downgrade` is needed), and print exactly one line that says that records the checkout wrote may not validate with the bound version. Neither prints that line when the binding it replaces names a bundle or when there was none."
+          },
+          {
+            "id": "WI-0367_REQ_004_AC_002",
+            "description": "`sdlc unbind` removes a checkout binding in one commit, as it removes a bundle binding; afterwards the repository resolves as an unbound one."
+          }
+        ]
+      },
+      {
+        "id": "WI-0367_REQ_005",
+        "name": "shim-follows-a-checkout-binding",
+        "description": "The shim follows a checkout binding without changing its order (`SDLC_BUNDLE`, a leading `--repository <name>`, the nearest binding, `<home>/current.json`): when the binding that applies names a checkout that is approved (WI-0367_REQ_006) and usable (WI-0367_REQ_007), the shim runs that checkout's `bin/cli.js` with the arguments, the working directory, the streams, the signals and the exit status forwarded as for a bundle. `<home>/current.json`, and so `sdlc use`, plays no part for a bound repository. An `SDLC_BUNDLE` that is set while a checkout binding applies conflicts with it and is refused as for a bundle binding. A repository bound to a bundle keeps running exactly that bundle.",
+        "reason": "Request, Resolution: \"Every part follows the binding: the shim, ... The shim's order does not change, and a conflicting `SDLC_BUNDLE` is refused as for a bundle binding. `sdlc use` does not affect a bound repository.\"; scope limits: \"Repositories bound to a bundle keep running exactly that bundle.\"; observed need: the shim \"ran bundle 0.18.0 from `<home>/current.json`, while `package.json` was at 0.19.1\".",
+        "amends": [
+          {
+            "ref": "WI-0282_REQ_001",
+            "kind": "amends",
+            "reason": "WI-0282_REQ_001 says that the shim runs the `bin/cli.js` of an installed bundle and never resolves into an sdlc source checkout. With a checkout binding that is approved on the machine, the shim runs the `bin/cli.js` of that checkout, and it reads the approvals and, for `sdlc version`, the checkout's `package.json` and Git state. It stays a single script of Node.js built-in modules that writes nothing and never resolves a checkout from the place of its own file."
+          },
+          {
+            "ref": "WI-0301_REQ_003",
+            "kind": "amends",
+            "reason": "WI-0301_REQ_003 defines the conflict by two bundle ids that differ. A checkout binding has no bundle id: any `SDLC_BUNDLE` that is set while a checkout binding applies is the conflict, and the refusal line names the bundle id and the checkout in place of two ids. The conflict with a bundle binding stays as stated."
+          },
+          {
+            "ref": "WI-0301_REQ_004",
+            "kind": "amends",
+            "reason": "With a checkout binding, the warning of `--force-binding-override` names the bundle id of `SDLC_BUNDLE` and the checkout in place of two bundle ids. The flag, its position and its effect stay as stated."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0367_REQ_005_AC_001",
+            "description": "In a repository bound to an approved, built checkout, `sdlc <command> <arguments>` runs `<checkout>/bin/cli.js` with those arguments in the working directory and returns its exit status. `<home>/current.json` naming an installed bundle of another version, also after `sdlc use <id>` rewrote it, is not consulted: that bundle does not run, and standard error carries no warning."
+          },
+          {
+            "id": "WI-0367_REQ_005_AC_002",
+            "description": "With `SDLC_BUNDLE` naming an installed bundle while a checkout binding applies, the shim exits 1 with one line on standard error that names the bundle id, the checkout and `--force-binding-override`, and runs nothing; with `--force-binding-override` it runs the `SDLC_BUNDLE` bundle with one warning line. `sdlc --repository <name> <command>`, `<name>` being a registered repository bound to a checkout, runs that checkout, its relative `directory` resolved against that repository's main checkout."
+          },
+          {
+            "id": "WI-0367_REQ_005_AC_003",
+            "description": "Resolution is per run: in one environment, commands run one after the other in a repository bound to bundle A, a repository bound to a checkout, a repository bound to bundle B and an unbound directory run bundle A, the checkout, bundle B and the bundle of `current.json` (with its existing warning), and again when the directories are visited in another order. A repository bound to a bundle runs exactly that bundle, also when the sdlc home holds checkout approvals."
+          }
+        ]
+      },
+      {
+        "id": "WI-0367_REQ_006",
+        "name": "checkout-approval",
+        "description": "A checkout runs only when it was approved on this machine for the repository that names it. `sdlc bind --checkout [<directory>]` approves it, and the approval is kept in the sdlc home, never in the repository. A binding that arrived another way, for example in a clone, is refused with one line that names the command to approve it, and that command works from the refused state. The refusal holds for every way sdlc starts a checkout that a binding names: the shim, and `sdlc launch` with its own `--repository <path>`.",
+        "reason": "Request, Resolution: \"A checkout runs only when it was approved on this machine. `sdlc bind --checkout` approves it. A binding that arrived another way, for example in a clone, is refused with one line that names the command to approve it.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0367_REQ_006_AC_001",
+            "description": "With a checkout binding that is not approved, every command through the shim, `sdlc version` included, exits 1 with exactly one line on standard error that names the repository, the checkout directory and the command that approves it (`sdlc bind --checkout <directory as the binding gives it>`, or `sdlc bind --checkout` for a self binding). Standard output is empty and nothing runs: not the checkout, and not the bundle of `current.json`. `sdlc launch` checks the approval itself for the binding it reads, also when its own `--repository <path>` names a repository other than the one of the working directory: for a checkout that is not approved for the repository at that path (its main checkout) it exits 1 with the same one line and starts nothing from the checkout."
+          },
+          {
+            "id": "WI-0367_REQ_006_AC_002",
+            "description": "The shim runs `sdlc bind --checkout [<directory>]` with the `bin/cli.js` of the checkout the command names (the directory argument resolved as a binding's `directory`; without one, the repository's main checkout), whatever the repository is bound to at that moment and whether or not that checkout is approved. Run where the working tree's `.sdlc/binding.json` already names that checkout (the resolved directories are compared, so that a `~/` directory that the shell expanded names the same checkout), the command records the approval and changes nothing else: no file of the repository, no commit. It does so on the primary branch, on any other branch and on a detached HEAD, and commands run afterwards."
+          },
+          {
+            "id": "WI-0367_REQ_006_AC_003",
+            "description": "An approval is for one repository (its main checkout) and one checkout directory, both as resolved paths. It covers the repository's linked worktrees. It does not cover another clone of the repository in another directory, nor the same repository once its binding names another directory. Approvals are stored in `<home>/checkout-approvals.json`, which has the closed schema sdlc-checkout-approvals/v1; nothing is written to the repository or to `<home>/config.json`. `sdlc bind --checkout --no-commit` approves as well."
+          }
+        ]
+      },
+      {
+        "id": "WI-0367_REQ_007",
+        "name": "unusable-checkout",
+        "description": "A checkout directory that is missing, is not an sdlc checkout or has no working build stops the run with one line that names the directory and the fix. No other version runs instead.",
+        "reason": "Request, Resolution: \"A directory that is missing, is not sdlc or has no working build stops with one line that names it and the fix. No other version runs instead.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0367_REQ_007_AC_001",
+            "description": "For a binding whose checkout directory (a) does not exist, (b) is not an sdlc checkout or (c) has no build (the built entry that `bin/cli.js` loads is missing), every command through the shim exits 1 with exactly one line on standard error that names the resolved directory and a fix for that case. Standard output is empty, and neither the bundle of `current.json` nor any other sdlc runs. These three checks come before the check of the approval, so an unusable checkout that is not approved either gets the line of its case, not the line of WI-0367_REQ_006. `sdlc launch` makes the same three checks for the binding it reads, also with its own `--repository <path>`, before it starts the checkout's launcher, and refuses with the same line."
+          },
+          {
+            "id": "WI-0367_REQ_007_AC_002",
+            "description": "`sdlc bind --checkout <directory>` for a directory in one of these three states is refused with one line that names the directory and the fix, and writes nothing: no binding, no commit, no approval."
+          }
+        ]
+      },
+      {
+        "id": "WI-0367_REQ_008",
+        "name": "hooks-launch-agents-and-skill-follow-the-binding",
+        "description": "Every part follows the binding: besides the shim, the Git hooks, `sdlc launch`, the agents and the linked skill of a repository bound to a checkout use that checkout.",
+        "reason": "Request, Resolution: \"Every part follows the binding: the shim, the Git hooks, `sdlc launch`, the agents and the linked skill.\"",
+        "amends": [
+          {
+            "ref": "WI-0295_REQ_006",
+            "kind": "amends",
+            "reason": "WI-0295_REQ_006 keeps every launch of another repository from a source checkout as it was: it requires the `~/.claude/agents` link, writes no agent copy and leaves PATH as it was. A repository whose binding names that checkout is now launched as the checkout's own repository is. A repository that is not bound to the checkout stays as WI-0295_REQ_006 states."
+          },
+          {
+            "ref": "WI-0331_REQ_003",
+            "kind": "amends",
+            "reason": "WI-0331_REQ_003 runs `<home>/<id>/scripts/launch.mjs` of the bundle the binding names. For a checkout binding `sdlc launch` runs `<checkout>/scripts/launch.mjs`, and before that it refuses, with exit status 1 and one line, a checkout that is unusable (WI-0367_REQ_007) or not approved for the repository whose binding it read (WI-0367_REQ_006), also with its own `--repository <path>`. Everything else of WI-0331_REQ_003 (the arguments, the streams, the signals, the exit status, the refusal without a binding) stays as stated."
+          },
+          {
+            "ref": "WI-0331_REQ_011",
+            "kind": "amends",
+            "reason": "WI-0331_REQ_011 links `<dir>/SKILL.md` to `<home>/<id>/SKILL.md` of the bundle the binding names. For a checkout binding the link goes to `<checkout>/SKILL.md`."
+          },
+          {
+            "ref": "WI-0331_REQ_012",
+            "kind": "amends",
+            "reason": "WI-0331_REQ_012 compares each remembered directory with the `SKILL.md` of the bundle that `sdlc` runs for the working directory. For a checkout binding it compares with `<checkout>/SKILL.md`."
+          },
+          {
+            "ref": "WI-0331_REQ_013",
+            "kind": "amends",
+            "reason": "WI-0331_REQ_013 re-links the remembered directories on `use`, `bind <id>` and `bundle install`. `sdlc bind --checkout` re-links them to `<checkout>/SKILL.md` in the same way."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0367_REQ_008_AC_001",
+            "description": "In a repository bound to an approved checkout, whose hooks `node <checkout>/scripts/install.mjs` installed, the Git hooks run the checkout's handler through the shim. When the checkout is not approved or is unusable, the hook fails closed: the commit it guards fails with the one line of WI-0367_REQ_006 or WI-0367_REQ_007, and no commit is made. The sdlc repository keeps its own hooks, which run its main checkout, the checkout its self binding names."
+          },
+          {
+            "id": "WI-0367_REQ_008_AC_002",
+            "description": "`sdlc launch` in a repository bound to an approved, usable checkout runs `<checkout>/scripts/launch.mjs`; a checkout that is not approved or not usable is refused as WI-0367_REQ_006_AC_001 and WI-0367_REQ_007_AC_001 state. That launcher treats a repository whose binding names its own checkout as it treats the checkout's own repository (the development launch of WI-0295): it needs no `~/.claude/agents` link, the session uses the checkout's agent definitions, and the session's `sdlc` runs the checkout."
+          },
+          {
+            "id": "WI-0367_REQ_008_AC_003",
+            "description": "A launch from a source checkout of a repository that is not bound to that checkout (unbound, bound to a bundle, or bound to another checkout) stays as it is today."
+          },
+          {
+            "id": "WI-0367_REQ_008_AC_004",
+            "description": "In a repository bound to a checkout, `sdlc skill install` links `<dir>/SKILL.md` to `<checkout>/SKILL.md` and `sdlc skill status` compares with that file, and `sdlc bind --checkout` re-links the remembered directories to it. In a repository bound to a bundle both commands keep using the bundle's `SKILL.md`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0367_REQ_009",
+        "name": "version-and-doctor",
+        "description": "`sdlc version` names, for a checkout binding, the directory, its version, its commit, whether it has uncommitted changes, and the source, with no warning. Its JSON form gets the new schema version cli-version/v2 for every answer. `sdlc doctor` accepts the binding and says in one line that a live checkout is used.",
+        "reason": "Request, Resolution: \"`sdlc version` names the directory, its commit, uncommitted changes and the source, with no warning. Its JSON form gets a new schema version. `sdlc doctor` accepts the binding and says in one line that a live checkout is used.\"; observed need: \"`sdlc doctor` failed because `.sdlc/binding.json` does not exist.\"",
+        "amends": [
+          {
+            "ref": "WI-0301_REQ_004",
+            "kind": "amends",
+            "reason": "WI-0301_REQ_004, which amends the `version` answer of WI-0282_REQ_005, keeps `version [--json]` \"as before\": one object `{ schema, id, version, source }` of cli-version/v1, and a refusal of every other argument. The JSON answer now has the schema cli-version/v2 with a `kind` member, for a bundle with the same `id`, `version` and `source` and for a checkout with `directory`, `version`, `commit`, `dirty` and `source`; the text line names the checkout for a checkout binding; and `sdlc version --help` prints the help of the `version` command (WI-0367_REQ_012). The text line for a bundle and the place of `version` after the leading arguments stay as stated."
+          },
+          {
+            "ref": "WI-0331_REQ_014",
+            "kind": "amends",
+            "reason": "WI-0331_REQ_014 keeps the doctor lines in their form, each about the bound bundle. For a checkout binding the `binding` line says that a live checkout is used and names its directory, the lines that report the bound bundle report the checkout or that they do not apply, and the `hooks` line accepts the sdlc repository's own hooks. The order and form of the lines, `--json` and the lines for a bundle binding stay as stated."
+          },
+          {
+            "ref": "WI-0331_REQ_010",
+            "kind": "amends",
+            "reason": "WI-0331_REQ_010 amends the doctor lines of WI-0299_REQ_005: the `init` line is ok only when the repository tracks `scripts/init.mjs` and `scripts/init.sh`, and the `source` line of WI-0299_REQ_005 fails when the binding lists no archive and no source URL. A checkout binding has neither init scripts that install a bundle nor a source record: both lines are ok for it and say that the binding names a checkout. What WI-0331_REQ_010 states about the binding commit of a bundle stays as it is."
+          },
+          {
+            "ref": "WI-0300_REQ_006",
+            "kind": "amends",
+            "reason": "WI-0300_REQ_006 reports whether the bound bundle's agent definitions are present. For a checkout binding the `agents` line reports the checkout's agent definitions."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0367_REQ_009_AC_001",
+            "description": "In a repository bound to an approved, usable checkout, `sdlc version` exits 0 with an empty standard error and one line that names the resolved checkout directory, the version of its `package.json`, the commit of its HEAD, whether its working tree has uncommitted changes, and the source (`pin`)."
+          },
+          {
+            "id": "WI-0367_REQ_009_AC_002",
+            "description": "`sdlc version --json` prints one object of the closed schema `schemas/sdlc-cli-version/v2/`: for a checkout `schema`, `kind: \"checkout\"`, `directory`, `version`, `commit`, `dirty` and `source`; for a bundle `schema`, `kind: \"bundle\"`, `id`, `version` and `source`, with the values these three have today. The text line for a bundle is unchanged."
+          },
+          {
+            "id": "WI-0367_REQ_009_AC_003",
+            "description": "`sdlc doctor` in a repository bound to an approved, usable checkout reports the `binding` check as ok in one line that says that a live checkout is used and names its directory, and no check fails because the binding names a checkout in place of a bundle: in a repository set up from the checkout (installed with its `scripts/install.mjs`, bound with `sdlc bind --checkout`), and in the sdlc repository bound to itself with its own hooks, `sdlc doctor` exits 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0367_REQ_010",
+        "name": "worktrees-and-branches-behind",
+        "description": "Each worktree reads the binding of its own branch: a branch from before the binding gets it by rebasing onto the primary branch, or, for a planning branch, by merging the primary branch into it. When `sdlc work-item validate` or `sdlc task validate`, run by an sdlc checkout and not by an installed bundle, reports findings in a working tree whose branch does not contain the tip of the primary branch, it says that the branch is behind the primary branch and names that fix. Tests and gates of a branch keep running that worktree's own code.",
+        "reason": "Request, Worktrees: \"Each worktree reads the binding of its own branch. A branch from before the binding gets it by rebasing, or for a planning branch by merging the primary branch into it.\"; \"When records or schemas of an older branch do not fit the newer code, the command says that the branch is behind the primary branch and names that fix.\"; \"Tests and gates of a branch keep running that worktree's own code.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0367_REQ_010_AC_001",
+            "description": "In a linked worktree whose branch does not hold the binding committed on the primary branch, `sdlc` resolves as that branch's own tree says (unbound, or its older binding), while the main checkout follows the new binding. After `git rebase <primary>` in the worktree, or `git merge <primary>` on a planning branch, the worktree follows the new binding too."
+          },
+          {
+            "id": "WI-0367_REQ_010_AC_002",
+            "description": "`sdlc work-item validate` and `sdlc task validate`, run by a checkout in a working tree whose current branch does not contain the tip of the repository's primary branch, add, when they report at least one finding, exactly one line on standard error that says that the branch is behind the primary branch and names the fix: `git rebase <primary>`, or `git merge <primary>` for a branch named `<ID>-planning`. Standard output and the exit status are as without the line. The line is not printed when the branch contains the tip, when the validation reports no finding, or when an installed bundle runs the command."
+          },
+          {
+            "id": "WI-0367_REQ_010_AC_003",
+            "description": "`node ./bin/cli.js` run in a linked worktree of the sdlc repository runs that worktree's own code, whatever the binding names, while `sdlc` there runs the checkout the binding names."
+          }
+        ]
+      },
+      {
+        "id": "WI-0367_REQ_011",
+        "name": "order-of-the-change",
+        "description": "The installed shim must read the new form before the sdlc repository's binding is committed, because an older shim refuses it. The documentation gives the steps, with binding the sdlc repository as the last one, and this work item does not commit that binding.",
+        "reason": "Request, Order of the change: \"The installed shim must read the new form before the sdlc repository's binding is committed, because an older shim refuses it. The documentation gives the steps, and the sdlc repository is bound as the last one.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0367_REQ_011_AC_001",
+            "description": "README.md gives the steps in order under \"Developing sdlc itself\": merge and build this version, install its shim into the sdlc home with `node scripts/install.mjs`, and, as the last step, run `sdlc bind --checkout` in the sdlc repository's main checkout. It says that an older installed shim refuses the new form."
+          },
+          {
+            "id": "WI-0367_REQ_011_AC_002",
+            "description": "The commits of this work item do not add `.sdlc/binding.json` to the sdlc repository."
+          }
+        ]
+      },
+      {
+        "id": "WI-0367_REQ_012",
+        "name": "help-of-root-version-bind-and-use",
+        "description": "`sdlc --help` says how the version that runs is chosen and lists `sdlc version`, which becomes a command with help of its own. `sdlc bind --help` says that no `sdlc use` is needed afterwards, and `sdlc use --help` that it does not affect bound repositories.",
+        "reason": "Request, Documentation: \"`sdlc --help` says how the version is chosen and lists `sdlc version`, which gets real help. `sdlc bind --help` says that no `sdlc use` is needed afterwards, and `sdlc use --help` that it does not affect bound repositories.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0367_REQ_012_AC_001",
+            "description": "`sdlc --help` states how the sdlc that runs is chosen (the binding of the repository, otherwise the bundle that `sdlc use` selected) and lists `sdlc version` among its commands. `sdlc version --help`, through the shim and as `node bin/cli.js version --help`, exits 0 with help in the form of the help standard (usage, description, `--json` and its schema, exit status), not with the shim's usage refusal. Run without the shim, `version` reports the sdlc that runs it in the same two forms, with the source `direct`."
+          },
+          {
+            "id": "WI-0367_REQ_012_AC_002",
+            "description": "`sdlc bind --help` documents `--checkout [<directory>]` and `--no-commit` and says that no `sdlc use` is needed after a bind. `sdlc use --help` says that `sdlc use` does not affect bound repositories."
+          }
+        ]
+      },
+      {
+        "id": "WI-0367_REQ_013",
+        "name": "documentation",
+        "description": "README.md gets a short section \"Which version runs?\" near the top, linked from the task index, which also says which command runs which code. The opening of \"Version-independent shim\" is corrected, and README.md, SKILL.md, the release methodology and the steward's definition no longer say that the sdlc repository is never bound.",
+        "reason": "Request, Documentation: \"README.md gets a short section \"Which version runs?\" near the top, linked from the task index. The opening of \"Version-independent shim\", which still says that a later item installs the shim, is corrected. SKILL.md, \"Developing sdlc itself\" and the release methodology, which say that the sdlc repository is never bound, match.\"; Worktrees: \"The documentation says which command runs which code.\"",
+        "amends": [
+          {
+            "ref": "WI-0295_REQ_005",
+            "kind": "amends",
+            "reason": "WI-0295_REQ_005 has SKILL.md section 7 and README.md say that the sdlc repository runs from its own main checkout and is never bound to a bundle. They now say that it runs from its own main checkout because its committed binding names that checkout (`sdlc bind --checkout`), and that it is still never bound to a bundle. The other items of WI-0295_REQ_005 stay as stated."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0367_REQ_013_AC_001",
+            "description": "README.md has a level-two section \"Which version runs?\" of at most 40 lines, after `## Quick start`, which stays the first level-two heading, and before `## The installed model`; the task index links to it. The section says how the version is chosen for a bound and for an unbound repository, and which command runs which code: `sdlc` runs what the binding names, and `node ./bin/cli.js`, the tests and the gates of a worktree run that worktree's own code."
+          },
+          {
+            "id": "WI-0367_REQ_013_AC_002",
+            "description": "The opening of \"Version-independent shim\" in README.md no longer says that a later item installs the shim or that the shim never resolves into a source checkout. README.md (\"Developing sdlc itself\"), SKILL.md, `.docs/release-methodology.md` and the steward's definition no longer say that the sdlc repository is never bound or has no binding: they say that it is bound to its own checkout (that it is never bound to a bundle stays true and may stay). README.md and SKILL.md describe the checkout binding, its approval, `sdlc bind --checkout` and the branch-behind line as implemented."
+          }
+        ]
+      },
+      {
+        "id": "WI-0367_REQ_014",
+        "name": "other-readers-of-the-binding",
+        "description": "Every other reader of `.sdlc/binding.json` follows the checkout form or says that the binding names a checkout; none reports it as an invalid or damaged file.",
+        "reason": "Request, Resolution: \"Every part follows the binding\"; Binding: \"It stays the only binding file.\" The installer refuses today a committed binding without the bundle fields (\"is not a valid sdlc binding\"), also in the sdlc repository (`committedBinding` of scripts/install.mjs), and `sdlc bundle prune` stops with an error for a committed binding its library cannot parse (`committedBindingId` of src/core/bundle-prune.ts); both would break in the repository the request binds.",
+        "amends": [
+          {
+            "ref": "WI-0287_REQ_010",
+            "kind": "amends",
+            "reason": "WI-0287_REQ_010 registers `<home>/bin` on the PATH only when the nearest binding names an installed bundle. For a checkout binding `<home>/bin/init.mjs` registers it as well and names the checkout in its line."
+          },
+          {
+            "ref": "WI-0285_REQ_004",
+            "kind": "amends",
+            "reason": "WI-0285_REQ_004 has the binding-change notice name the bundle ids before and after. Where a side of the change is a checkout binding, the notice names the checkout in place of a bundle id."
+          },
+          {
+            "ref": "WI-0289_REQ_001",
+            "kind": "amends",
+            "reason": "WI-0289_REQ_001 counts a bundle as referenced by the `sdlc.id` of a committed binding. A checkout binding has no `sdlc.id`: it references no bundle, and `sdlc bundle prune` does not fail because of it."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0367_REQ_014_AC_001",
+            "description": "`node scripts/install.mjs` without `--bind`, run in a repository whose committed binding names a checkout (the sdlc repository bound to itself included), exits 0, registers the repository under the binding's `repositoryId` and leaves the binding as it is."
+          },
+          {
+            "id": "WI-0367_REQ_014_AC_002",
+            "description": "`sdlc bundle prune` treats a registered repository bound to a checkout as referencing no bundle and does not fail because of it."
+          },
+          {
+            "id": "WI-0367_REQ_014_AC_003",
+            "description": "`<home>/bin/init.mjs`, the terminal registration, puts `<home>/bin` on the PATH in a repository bound to a checkout as it does for a bundle binding, and names the checkout. The repository init script (`scripts/init-template.mjs`), the setup script of `sdlc bootstrap` (`scripts/bootstrap-template.mjs`) and `sdlc use <path>` stop with one line that says that the binding names a checkout, and the binding-change notice of the post-merge and post-checkout hooks names the checkout where a side of the change is one. None of them calls the binding invalid, damaged or unreadable."
+          }
+        ]
+      },
+      {
+        "id": "WI-0367_REQ_015",
+        "name": "existing-behavior-and-test-conditions",
+        "description": "Repositories bound to a bundle and unbound directories behave as before, the tests of this work item use temporary homes and repositories, and the gates pass.",
+        "reason": "Request, scope limits: \"Repositories bound to a bundle keep running exactly that bundle.\"; Tests: \"use temporary homes and repositories\"; repository gates.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0367_REQ_015_AC_001",
+            "description": "The existing tests pass, changed only by the re-pins the implementation task names: the `schema` and `kind` of `sdlc version --json`, the golden help of the root, `bind`, `use` and of each command whose help text changes, and the pinned command lists that gain `version`."
+          },
+          {
+            "id": "WI-0367_REQ_015_AC_002",
+            "description": "No test of this work item reads or writes the user's HOME, sdlc home or configuration, a real `~/.claude`, the network, a real `claude`, or the repository's own `.docs` data or `.sdlc` directory."
+          },
+          {
+            "id": "WI-0367_REQ_015_AC_003",
+            "description": "`yarn typecheck`, `yarn build`, `yarn test`, the schema gate and `node ./bin/cli.js work-item validate --work-item WI-0367 --json` exit 0 on the final tip, and every changed path is an owned path that no non-goal forbids."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0367/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the checkout form of `.sdlc/binding.json`, `sdlc bind --checkout` with `--no-commit`, the per-machine approval of a checkout, the `sdlc version` command with help and the schema `cli-version/v2`, and one line of `work-item validate` and `task validate`; bundle bindings, their commands and the text output of `sdlc version` for a bundle stay as they are. The JSON form of `sdlc version` changes its schema version, which is the reason the request asks for a new one.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

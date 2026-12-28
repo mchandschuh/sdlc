@@ -12,7 +12,7 @@ by the operator, locally, after every gate has passed.
 
 ## Required behavior
 
-Must be complete before this work item starts: WI-0159, WI-0215 and WI-0216.
+Must be complete before this work item starts: WI-0159 and WI-0216.
 
 Add `sdlc release create` (with `--json`), run by a person in the sdlc repository's checkout on `master`:
 

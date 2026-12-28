@@ -155,9 +155,9 @@ Each step names the one work item that implements it. The order respects every `
 | # | Step | Work item | Status | Depends on |
 | --- | --- | --- | --- | --- |
 | 1 | Push strategy and the release remote rule | WI-0172 | planned | WI-0159 |
-| 2 | sdlc builds from any directory | WI-0215 | planned | WI-0159 |
+| 2 | sdlc builds from any directory | WI-0278 | complete | - |
 | 3 | `sdlc release check`: version rule, R1 to R4 | WI-0216 | planned | WI-0159 |
-| 4 | `sdlc release create`: R5, R6, commit and tag | WI-0217 | planned | WI-0159, WI-0215, WI-0216 |
+| 4 | `sdlc release create`: R5, R6, commit and tag | WI-0217 | planned | WI-0159, WI-0216 |
 | 5 | `pre-push` checks several releases in one push | WI-0218 | planned | WI-0159, WI-0172, WI-0216, WI-0217 |
 | 6 | Release check in any repository, first baseline | WI-0340 | planned | WI-0216, WI-0338 |
 | 7 | Release creation in any repository, receipt and recovery | WI-0341 | request | WI-0217, WI-0340 |
@@ -179,8 +179,7 @@ Each step names the one work item that implements it. The order respects every `
 
 - Steps that do not depend on each other can run at the same time. Steps 20 to 22 are not needed for sdlc's own automatic release.
 - WI-0338 (the primary-branch resolver) is active. WI-0331 (`sdlc launch`) is complete.
-- Step 2 needs a check before it starts: WI-0278 has already removed the `file:../nodejs-common` dependency that WI-0215 was filed to
-  remove.
+- Step 2 was filed as WI-0215, which is withdrawn: WI-0278 removed the `file:../nodejs-common` dependency.
 - Related: WI-0344 proves an adopted bundle from a clean installation, with upgrade and rollback. WI-0346, separate identities for
   agents and controllers, comes before any unattended production deploy.
 - WI-0219 to WI-0223, the later steps of the first version of this document, are withdrawn. The bundles and bindings above replaced
