@@ -308,6 +308,9 @@ Merge sends you back to step 1), the record does not apply and steps 1 to 5 appl
    `STATE gate-run --work-item <ID> --agent sdlc-integrator --command "<gate>"`, then
    `STATE validate --work-item <ID>`, which validates the work item against the schemas of the worktree's
    own tree, and `sdlc hook precommit testCase` with no findings.
+   A record validation (`STATE validate`, or `work-item validate`, `task validate` or `work-item trace` of the
+   sdlc CLI) that is the whole `--command` of a `STATE gate-run` call, written in plain words (no quote, `$`,
+   redirection or further command), takes no turn and starts at once.
 5. Run `sdlc work-item merge-check --work-item <ID>` if this build registers it, and record its full
    result whether it passes or not. If it fails while every other gate passes, stop and report: it is
    either a real problem or a merge-check defect.

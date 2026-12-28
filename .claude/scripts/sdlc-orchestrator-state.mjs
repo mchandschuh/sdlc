@@ -22,6 +22,17 @@
 //            the signal number when a signal ended it); gate-run adds no output of its own, never retries,
 //            and logs a `gate-start` event before it waits and a `gate-end` event when the command ends.
 //            A turn is held only while its gate-run process is alive, so a killed run frees it.
+//            A record validation (WI-0352) takes no turn: it starts its command at once, waits for no other run, is
+//            counted by none and holds none back, and both of its events carry `turn: false` (the events of a run that
+//            takes a turn have no `turn` property). No option says so; gate-run knows it from the command line alone, which
+//            holds only words separated by spaces, of the ASCII letters and digits and `_ - . / : = @ , +`, and is
+//            `<sdlc> work-item validate`, `<sdlc> task validate`, `<sdlc> work-item trace` or `node <state script> validate`,
+//            each with any further words. <sdlc> is `sdlc`, `node <path>`, or a path that holds a `/`, no `=` and no `..`
+//            segment, and may be followed by `--repository <name>`; the path is the `bin/cli.js`, and <state script> the
+//            `.claude/scripts/sdlc-orchestrator-state.mjs`, of an sdlc package directory (a directory whose package.json has
+//            the name of this installation's), resolved from the current directory; a path after `node` does not begin with
+//            `-`. A command that `gates --work-item <ID>` prints (compared word by word) and every other command line, so
+//            every test runner and the schema gate, take a turn.
 //            SIGINT, SIGTERM and SIGHUP that gate-run receives while the command runs are delivered to every
 //            process of the command (the shell and all its descendants, found with `ps` when the signal
 //            arrives), not only to the shell: dash does not exec the last command of `sh -c`, so the gate
@@ -443,7 +454,7 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
-  closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync,
+  closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { constants as osConstants, tmpdir } from 'node:os';
@@ -953,6 +964,58 @@ async function takeGateTurn(directory, own, limit) {
   }
 }
 
+// The only command lines a record validation can be: plain words separated by spaces, so that the shell runs one program
+// with the words as they are written (WI-0352).
+const PLAIN_COMMAND_LINE = /^[A-Za-z0-9_./:=@,+ -]+$/u;
+
+/**
+ * Whether `path`, resolved against the current directory with `.` and `..` segments resolved in its text (as node resolves
+ * the path of its program), is the file `file` of an sdlc package directory: a directory whose package.json has the name of
+ * this installation's.
+ */
+function isSdlcPackageFile(path, file) {
+  const absolute = resolve(process.cwd(), path);
+  if (!absolute.endsWith(`/${file}`) || !statSync(absolute).isFile()) return false;
+  const name = readJsonFile(join(SDLC_ROOT, 'package.json'))?.name;
+  return typeof name === 'string' && readJsonFile(join(absolute.slice(0, -file.length), 'package.json'))?.name === name;
+}
+
+/** Whether `words` are those of a `work-item validate`, `work-item trace` or `task validate` of the sdlc CLI or of `STATE validate`. */
+function validationWords(words) {
+  const [program, path] = words;
+  let rest;
+  if (program === 'sdlc') {
+    rest = words.slice(1);
+  } else if (program === 'node') {
+    // A path that begins with `-` is an option of node, which then runs a later word.
+    if (path === undefined || path.startsWith('-')) return false;
+    if (isSdlcPackageFile(path, 'bin/cli.js')) rest = words.slice(2);
+    else return words[2] === 'validate' && isSdlcPackageFile(path, '.claude/scripts/sdlc-orchestrator-state.mjs');
+  } else {
+    // The shell searches PATH for a word without `/` and takes one with `=` as an assignment; the operating system resolves
+    // `..` through a symbolic link, unlike the check of the file.
+    if (!program.includes('/') || program.includes('=') || program.split('/').includes('..') || !isSdlcPackageFile(program, 'bin/cli.js')) return false;
+    rest = words.slice(1);
+  }
+  const [group, action] = rest[0] === '--repository' ? rest.slice(2) : rest;
+  return (group === 'work-item' && (action === 'validate' || action === 'trace')) || (group === 'task' && action === 'validate');
+}
+
+/**
+ * Whether the command line of a gate-run of `workItemId` is a record validation, which takes no turn (see gate-run above).
+ * A command that `gates --work-item <workItemId>` prints is none, and neither is anything that cannot be decided.
+ */
+function isRecordValidation(root, workItemId, command) {
+  if (!PLAIN_COMMAND_LINE.test(command)) return false;
+  const words = (line) => line.split(/\s+/u).filter(Boolean);
+  const called = words(command);
+  try {
+    return validationWords(called) && !loadConfig(root, workItemId).gates.some((gate) => isDeepStrictEqual(words(gate), called));
+  } catch {
+    return false;
+  }
+}
+
 /** The exit status a shell reports: the exit code, or 128 plus the number of the signal that ended it. */
 function exitStatus(code, signal) {
   if (code !== null) return code;
@@ -963,15 +1026,16 @@ function exitStatus(code, signal) {
 /**
  * gate-run and load-run: log `<kind>-start`, wait for the turn of the run (see takeGateTurn), run `command`
  * once through the shell in the current directory with the output of this process, log `<kind>-end` and
- * return the status of the command (128 plus the signal number when a signal ended it). A signal that
+ * return the status of the command (128 plus the signal number when a signal ended it). With `takesTurn`
+ * false (a record validation) the run has no turn file and does not wait, and its events carry `turn: false`. A signal that
  * arrives while the command runs is delivered to every process of the command, and to no process outside it;
  * before that, the run ends without starting it.
  */
-async function runCounted(root, { kind, workItemId, agent, command, limit }) {
+async function runCounted(root, { kind, workItemId, agent, command, limit, takesTurn = true }) {
   const directory = join(stateDirectory(root), 'gate-turns');
   const runId = randomUUID();
   const own = turnFileName(runId, kind, workItemId);
-  const run = { runId, workItemId, agent, command };
+  const run = { runId, workItemId, agent, command, ...(takesTurn ? {} : { turn: false }) };
   const startedAt = Date.now();
   logEvent(root, { type: `${kind}-start`, ...run });
 
@@ -995,7 +1059,7 @@ async function runCounted(root, { kind, workItemId, agent, command, limit }) {
   };
   for (const signal of FORWARDED_SIGNALS) process.on(signal, onSignal);
   try {
-    const turnPath = await takeGateTurn(directory, own, limit);
+    if (takesTurn) await takeGateTurn(directory, own, limit);
     const commandStart = Date.now();
     const ended = await new Promise((resolveRun) => {
       child = spawn(command, { shell: true, stdio: 'inherit', cwd: process.cwd() });
@@ -1003,7 +1067,7 @@ async function runCounted(root, { kind, workItemId, agent, command, limit }) {
       child.on('exit', (code, signal) => resolveRun({ code, signal }));
     });
     const commandEnd = Date.now();
-    rmSync(turnPath, { force: true });
+    rmSync(join(directory, own), { force: true });
     if (ended.error) {
       console.error(`sdlc-orchestrator-state: could not start the command: ${ended.error.message}`);
     }
@@ -1567,7 +1631,7 @@ const commands = {
     if (preparation?.state === 'failed') {
       throw new UsageError(`no gate runs in ${worktree}: its preparation failed, the command "${preparation.command}" exited with status ${preparation.exitCode}; run prepare-worktree --work-item ${workItemId} there first`);
     }
-    return runCounted(root, { kind: 'gate', workItemId, agent, command, limit });
+    return runCounted(root, { kind: 'gate', workItemId, agent, command, limit, takesTurn: !isRecordValidation(root, workItemId, command) });
   },
 
   // As gate-run, with its own events and its own place in the turns (see takeGateTurn); no limit applies to it.
