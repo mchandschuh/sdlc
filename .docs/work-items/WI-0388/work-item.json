@@ -1,0 +1,217 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0388",
+  "status": "planned",
+  "title": "work-item trace: recognize tests in C# test files",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "personalcb session",
+  "fromRepository": "personalcb",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "dependsOn": [],
+  "objective": "Make `sdlc work-item trace` find test declarations in `.cs` files, so a work item whose executable tests are C# tests (NUnit, xUnit or MSTest) can trace clean: a method with a test attribute is a test, its method name or a `TestName` string selects it, the test-case id may stand in a `TestName` or `DisplayName` string and is not required where the method has no such string, and the marker stands directly above the first attribute line. Comments and string literals are not read as tests, nothing is compiled or run, and JavaScript and TypeScript files, the marker scanner, the pre-commit testCase check and proof-check behave as before. Releasing a version that contains the change is the release a person makes by .docs/release-methodology.md, not part of this work item.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0388-trace-csharp-tests",
+      "created": false,
+      "rationale": "Isolates the C# test reading and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nA consumer repository with a C# (NUnit) test suite cannot merge a work item on the user's `merge-as-is` decision,\nbecause `sdlc work-item trace` cannot read C# test files. Observed with sdlc 0.20.0; the finder on `master`\n(`src/core/test-declarations.ts`) still reads JavaScript and TypeScript only: `it(...)` and `test(...)` calls.\n\nA work item whose executable tests were all in `*.cs` files had 43 gaps, every one `TEST_SELECTOR_UNMATCHED`, so\n`work-item trace` exited 1. The tests existed, carried their markers and passed. No selector value can close these\ngaps. `sdlc-integrator.md`, \"A user decision\", requires `sdlc work-item trace` to exit 0 before the merge, so the\nwork item cannot be merged that way. The same gaps also make `work-item evidence-check` report `trace-gap`.\n\nThe shape of one affected test (names replaced):\n\n```csharp\n[TestFixture]\npublic sealed class ExampleTests\n{\n    // SDLC-TEST-CASE: WI-0001-10000000_TC-EXAMPLE\n    [TestCase(TestName = \"WI-0001-10000000_TC-EXAMPLE: the example holds\")]\n    public void test_example()\n    {\n    }\n}\n```\n\nIts `testImplementations` entry has the path of the `.cs` file and the selector `test_example`, the method name. The\nmarker is directly above the attribute line. The test-case id is in the `TestName` string, since a C# identifier\ncannot hold it.\n\n## Required behavior\n\n- `work-item trace` finds test declarations in `.cs` files: a method with an NUnit `[Test]`, `[TestCase(...)]` or\n  `[TestCaseSource(...)]`, an xUnit `[Fact]` or `[Theory]`, or an MSTest `[TestMethod]` attribute.\n- A selector that is the method name selects that method. A `TestName` string of the method selects it too.\n- `TEST_TITLE_ID_MISSING` is not reported when the test-case id is in a `TestName` (or `DisplayName`) string of the\n  selected method. Where a framework gives the method no such string, the marker directly above the method is enough.\n- `MARKER_NOT_ABOVE_TEST` accepts a marker directly above the first attribute line of the method.\n- Comments and string literals that only look like a test are not read as one.\n- JavaScript and TypeScript files are handled as today.\n- A released version contains this, so that rebinding a repository to it is enough.\n\n## Acceptance check\n\nWith the example above committed and its records in place, `sdlc work-item trace` reports no gap for the case and\nexits 0. Removing the method, or moving the marker away from it, still reports a gap.\n\n## Scope limits\n\n- Only the test-declaration finder of `work-item trace` and the gaps that depend on it. The marker scanner and the\n  pre-commit `testCase` check are unchanged.\n- No C# compilation or execution: the finder reads file text.\n- Other languages are out of scope.\n- The sdlc repository has no guidelines file (`.docs/repository-guidelines.md`), so no scope clause can be named. The\n  request should be accepted because test-case traceability is meant to work in consumer repositories.\n",
+    "sha256": "a76bae7d2c9086113674e79343c219824730f30fa356b3221f2d660436e501c4"
+  },
+  "scope": [
+    {
+      "name": "csharp-test-reading",
+      "description": "Read the test methods of a `.cs` file from its text, in a new module src/core/csharp-test-declarations.ts or beside the existing finder in src/core/test-declarations.ts, and use it in src/core/work-item-trace.ts for a recorded path that ends in `.cs`.",
+      "reason": "Request: \"`work-item trace` finds test declarations in `.cs` files\"."
+    },
+    {
+      "name": "csharp-gaps",
+      "description": "Apply the selector, test-case id and marker-position gaps to C# tests as WI-0388_REQ_002 to REQ_004 state, and describe the C# rules in the gap-code description text of the cli-work-item-trace/v2 schema.",
+      "reason": "Request, Scope limits: \"Only the test-declaration finder of `work-item trace` and the gaps that depend on it.\""
+    },
+    {
+      "name": "csharp-trace-tests",
+      "description": "Add the marked tests in tests/work-item-trace-csharp.test.ts.",
+      "reason": "Request, Acceptance check."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "marker-scanner-and-hooks-unchanged",
+      "description": "Do not change the marker scanner, the pre-commit testCase check, any Git hook or `sdlc hook` command.",
+      "reason": "Request, Scope limits: \"The marker scanner and the pre-commit `testCase` check are unchanged.\"",
+      "forbiddenFileWrites": [
+        "scripts/",
+        "src/cli/commands/hook.command.ts",
+        "src/cli/commands/hook/",
+        "src/core/staged-test-case-markers.ts",
+        "src/core/test-case-correlation.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "only-the-trace",
+      "description": "Do not teach proof-check or any other command to read or run C# tests, and leave the existing trace and proof-check tests and the v1 response schema as they are.",
+      "reason": "Request, Scope limits: \"Only the test-declaration finder of `work-item trace` and the gaps that depend on it.\" and Required behavior: \"JavaScript and TypeScript files are handled as today.\"",
+      "forbiddenFileWrites": [
+        "src/core/work-item-proof-check.ts",
+        "schemas/sdlc-cli-work-item-trace/v1/",
+        "tests/work-item-trace.test.ts",
+        "tests/work-item-proof-check.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-compilation-and-no-other-language",
+      "description": "Do not compile or run C#, and add no support for another language.",
+      "reason": "Request, Scope limits: \"No C# compilation or execution: the finder reads file text.\" and \"Other languages are out of scope.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-release",
+      "description": "Do not change the package version, create a tag, or publish anything. The request's \"A released version contains this\" is met by the next release, which a person makes.",
+      "reason": ".docs/release-methodology.md: a person makes each release by hand, and agents never tag or release.",
+      "forbiddenFileWrites": [
+        "package.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agents-and-process",
+      "description": "Do not edit agent definitions, agent hooks or orchestrator scripts.",
+      "reason": "The request asks only for the trace command.",
+      "forbiddenFileWrites": [
+        ".claude/",
+        ".cline/"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0388_REQ_001",
+        "name": "csharp-tests-found",
+        "description": "For a testImplementations entry whose path ends in `.cs`, `sdlc work-item trace` must find as tests the methods that carry an NUnit `[Test]`, `[TestCase(...)]` or `[TestCaseSource(...)]`, an xUnit `[Fact]` or `[Theory]`, or an MSTest `[TestMethod]` attribute, reading the text of the HEAD blob without compiling or running it. A method without one of these attributes is not a test, and text inside a comment or a string literal that only looks like a test is not read as one.",
+        "reason": "Request, Required behavior: \"`work-item trace` finds test declarations in `.cs` files: a method with an NUnit `[Test]`, `[TestCase(...)]` or `[TestCaseSource(...)]`, an xUnit `[Fact]` or `[Theory]`, or an MSTest `[TestMethod]` attribute.\" and \"Comments and string literals that only look like a test are not read as one.\"; Scope limits: \"No C# compilation or execution: the finder reads file text.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0388_REQ_001_AC_001",
+            "description": "In a committed `.cs` file, a method that carries any one of the six attributes is selected by its method name: with its records in place and its marker on the line directly above its first attribute line, its test case has no gap. The request's example (a `[TestFixture]` class, the marker above `[TestCase(TestName = \"<id>: the example holds\")]`, the method `test_example` recorded with the selector `test_example`) gives no gap and the command exits 0."
+          },
+          {
+            "id": "WI-0388_REQ_001_AC_002",
+            "description": "A name that stands only on a method without one of the six attributes, or only in what looks like an attributed test method inside a line comment, a block comment or a string literal (regular, verbatim or raw), selects no test: the row has TEST_SELECTOR_UNMATCHED and the command exits 1. A real test method that follows a string literal holding comment-opening text is still found."
+          }
+        ]
+      },
+      {
+        "id": "WI-0388_REQ_002",
+        "name": "csharp-selector",
+        "description": "For a `.cs` entry, a selector must select a test method when it equals the method's name or a `TestName` string of the method.",
+        "reason": "Request, Required behavior: \"A selector that is the method name selects that method. A `TestName` string of the method selects it too.\"; Acceptance check: \"Removing the method, or moving the marker away from it, still reports a gap.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0388_REQ_002_AC_001",
+            "description": "A selector equal to the method name, and a selector equal to a `TestName` string of the method, including the one of the second of two `[TestCase(...)]` attributes, each select the method, so the correctly marked test case has no gap."
+          },
+          {
+            "id": "WI-0388_REQ_002_AC_002",
+            "description": "A selector that names a method that is not in the file, that is only a proper prefix of a method name or of a `TestName` string, or that equals the string of a `[Category]` attribute of the method, selects no test: the row has TEST_SELECTOR_UNMATCHED and the command exits 1."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0155_REQ_002",
+            "kind": "amends",
+            "reason": "WI-0155_REQ_002 defines a test as an `it` or `test` call and a selector as equal to its title or full name. That stays for every other path; for a `.cs` path a test is an attributed method (WI-0388_REQ_001) and a selector equals its method name or a `TestName` string."
+          }
+        ]
+      },
+      {
+        "id": "WI-0388_REQ_003",
+        "name": "csharp-test-case-id",
+        "description": "For a `.cs` entry, TEST_TITLE_ID_MISSING must not be reported when the test-case id is in a `TestName` or `DisplayName` string of the selected method, nor when the selected method has no such string, for which the marker directly above the method is enough. It is reported when the selected method has such strings and none of them contains the id.",
+        "reason": "Request, Required behavior: \"`TEST_TITLE_ID_MISSING` is not reported when the test-case id is in a `TestName` (or `DisplayName`) string of the selected method. Where a framework gives the method no such string, the marker directly above the method is enough.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0388_REQ_003_AC_001",
+            "description": "A correctly marked test method selected by its method name has no gap when the id is only in a `DisplayName` string (of `[Fact]`, or of a `[DataRow]` of a `[TestMethod]`), when it is only in the `TestName` string of the second of two `[TestCase(...)]` attributes, and when the method has no `TestName` or `DisplayName` string."
+          },
+          {
+            "id": "WI-0388_REQ_003_AC_002",
+            "description": "A selected method that has a `TestName` or a `DisplayName` string, none of which contains the test-case id, gives the row TEST_TITLE_ID_MISSING and the command exits 1, also when another attribute string of the method, such as a category, contains the id."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0155_REQ_003",
+            "kind": "amends",
+            "reason": "WI-0155_REQ_003 reports TEST_TITLE_ID_MISSING when no selected title contains the id. For a `.cs` path the id is looked for in the `TestName` and `DisplayName` strings, and a method without such a string is not reported."
+          }
+        ]
+      },
+      {
+        "id": "WI-0388_REQ_004",
+        "name": "csharp-marker-above-attributes",
+        "description": "For a `.cs` entry, MARKER_NOT_ABOVE_TEST must accept the marker only on the line directly above the first attribute line of the selected method.",
+        "reason": "Request, Required behavior: \"`MARKER_NOT_ABOVE_TEST` accepts a marker directly above the first attribute line of the method.\"; Acceptance check: \"Removing the method, or moving the marker away from it, still reports a gap.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0388_REQ_004_AC_001",
+            "description": "A marker on the line directly above the first attribute line of the selected method gives no MARKER_NOT_ABOVE_TEST gap, also when that first attribute is not one of the six test attributes, such as `[Category]` above `[Test]`."
+          },
+          {
+            "id": "WI-0388_REQ_004_AC_002",
+            "description": "A marker between two attribute lines of the method, between its attributes and its declaration, separated from its first attribute line by a blank line, or above another method gives the row MARKER_NOT_ABOVE_TEST and the command exits 1."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0155_REQ_004",
+            "kind": "amends",
+            "reason": "WI-0155_REQ_004 puts the marker on the line directly before the line of the `it` or `test` call. For a `.cs` path the line is the one before the first attribute line of the selected method."
+          }
+        ]
+      },
+      {
+        "id": "WI-0388_REQ_005",
+        "name": "otherwise-unchanged",
+        "description": "JavaScript and TypeScript files must be handled as today, and the marker scanner, the pre-commit testCase check, `sdlc work-item proof-check`, the gap codes and the shape of the cli-work-item-trace/v2 response must not change.",
+        "reason": "Request, Required behavior: \"JavaScript and TypeScript files are handled as today.\"; Scope limits: \"Only the test-declaration finder of `work-item trace` and the gaps that depend on it. The marker scanner and the pre-commit `testCase` check are unchanged.\" and \"No C# compilation or execution: the finder reads file text.\" proof-check uses the same finder, so it is named: it must not start running C# files with the JavaScript test runner.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0388_REQ_005_AC_001",
+            "description": "The tests of tests/work-item-trace.test.ts pass with the file unchanged; the diff changes no file of the marker scanner, of the pre-commit testCase check or of proof-check, and in schemas/ only description text of the cli-work-item-trace/v2 schema; and the quality gates pass after the final edit."
+          },
+          {
+            "id": "WI-0388_REQ_005_AC_002",
+            "description": "`sdlc work-item proof-check` reports a recorded C# test as before: `not-run` because its selector selects no test, and runs no test command for it."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0388/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "`sdlc work-item trace` gains recognition of C# tests, so records that showed gaps can now trace clean; no record schema, response shape, hook or other command changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract beyond this."
+  }
+}
