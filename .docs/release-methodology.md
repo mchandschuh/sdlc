@@ -104,7 +104,10 @@ the first version of this document proposed. README.md describes them in full ("
 - **One version for each repository.** The committed `.sdlc/binding.json` names the bundle id and hash and its source. The `sdlc` shim,
   the Git hooks and the orchestrator run that bundle.
 - **Worktrees.** The shim uses the nearest `.sdlc/binding.json`, so a worktree uses the binding committed on its own branch. A
-  worktree cut before a rebind keeps the earlier bundle until its branch gets the new binding.
+  worktree cut before a rebind keeps the earlier bundle until its branch gets the new binding. The exception is a worktree
+  of a branch cut before the repository's first binding, which has no binding file: the sdlc Git hooks do nothing there, and
+  `sdlc` takes the binding of a directory above the worktree when one has it, and otherwise the bundle that `current.json`
+  names, with a warning (under `SDLC_STRICT=1` it refuses instead).
 - **Install and bind.** Today: `node <sdlc>/scripts/install.mjs --bind` builds the checkout's `HEAD`, or `sdlc bind <id>` binds an
   installed bundle. Neither requires that the commit is a release.
 - **The sdlc repository** is never bound. It and its worktrees run the development checkout.
