@@ -1,0 +1,113 @@
+{
+  "workItemId": "WI-0342",
+  "round": 1,
+  "commit": "940d449faeda909fcd11d0499b14f58a495d88b0",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0342_REQ_004_AC_003",
+      "problem": "A paused stage is a reason work does not proceed and the status never reports it. The classification leaves the entries of a paused stage, or of every stage under `all`, out of `start` while the items keep their `stage` and `reason`, and lists the pauses in its `pauses` property (src/core/work-item-dispatch-agents.ts, `const { pauses } = readPauses(root)` and `startable = candidates.filter((item) => !paused(item.stage))`). WI-0342_REQ_004 builds `blocked` from stage `needs-user` or `blocked`, `needs-user` attention entries and stages outside the five, and no other property of the status carries a pause. With `all` or `plan` paused and a plannable request, the dispatcher exits idle and `status` reports `not-running`, `startable` 0 and nothing blocked: the same as no work. The request asks for 'why work is blocked' and for 'idle, waiting or not running' to be told apart.",
+      "fix": "In WI-0342_REQ_004 add the classification's `pauses` (each `stage`, `reason`, `at`; empty when none) to cli-dispatcher-status/v1. In WI-0342_REQ_004_AC_003 and TC-STATUS-REPORT (or TC-STATUS-STATES) add: with the `plan` stage paused and a plannable request, `progress.startable` is 0 and `pauses` holds that pause with its reason. No new test case."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0342_REQ_002_AC_001 / TC-DISPATCH",
+      "problem": "Nothing requires an unattended agent to be started with the definitions and options an attended session gets. scripts/launch.mjs (lines 745-746) passes `--add-dir <bundle root>` from an installed bundle and `--advisor <model>` unless `advisor` is off (the shipped default is `fable`, config/defaults.json), and the development launch of the sdlc checkout starts suffixed agent names (ENTRY_INSTRUCTION, agentCopies). The plan's requirements, criteria, test cases and dispatcher step mention none of `--add-dir`, the suffix or `--advisor`; the step names only configuration, session record, PATH and environment. AC_001 asks for agent name, prompt, model and permission mode, and every test runs the CLI of this checkout. A dispatcher that runs `claude --agent sdlc-planner` with only those passes all cases, yet in a repository bound to a bundle (what `sdlc launch` of WI-0331, which the request extends, starts) claude is not given the bundle's definitions and their guard, and `--advisor` of `dispatcher start` has no effect, against WI-0342_REQ_001 ('with the meaning they have there').",
+      "fix": "In WI-0342_REQ_002 and AC_001 state that an agent is started with what the attended launch gives `claude` for its definitions: `--add-dir <bundle root>` (with SDLC_HOME) from an installed bundle, the suffixed agent name and its written copies in the development launch, and `--advisor <model>` unless off. In TC-DISPATCH assert `--advisor` and add one run from an installed bundle (installBundle of tests/support/launch-bundle.ts) whose stub arguments hold `--add-dir <that bundle>`. Say the same in the dispatcher step, and in the probe step that the probed command line includes `--add-dir`."
+    },
+    {
+      "id": "SR-3",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0342_REQ_004_AC_002 / TC-STATUS-REPORT",
+      "problem": "In a repository where no session was ever recorded, the planned status reports the wrong limits and acceptance setting. The implementation step has `status` read through the core of the classification, whose `currentConfiguration` calls `sessionConfiguration`; without session.json that returns `loadConfig`, the stored config.json or the shipped defaults, and reads no repository layer (.claude/scripts/sdlc-orchestrator-lib.mjs, sessionConfiguration). The default `acceptance` is `off`. Decisions says the status 'resolves the configuration as the classification does'; before a first start that is not the configuration a dispatcher applies. So before the first start, a repository whose committed .sdlc/config.json sets `acceptance` `on` is reported `off`, with default limits, and `startable` counts a request as `plan` that a start would classify `accept`. TC-STATUS-REPORT checks `on` only while a dispatcher (which has recorded a session) runs, so the criterion passes while violated; the request asks the status to show 'whether request acceptance is in force' and the effective limits.",
+      "fix": "In WI-0342_REQ_004 state that without a recorded session `limits`, `acceptance`, `progress` and `blocked` come from the configuration resolved from the repository's layers (`resolveRepositoryConfiguration`, which writes nothing), passed to the classification as its `config` option, so src/core/work-item-dispatch-agents.ts stays unchanged and WI-0258 is not needed; say so in the Commands step and correct the WI-0258 line of Decisions. In TC-STATUS-REPORT also run `status` before any start in the repository that sets `acceptance` `on` and `reviewRounds`, expecting `on` and the committed value."
+    },
+    {
+      "id": "SR-4",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0342_REQ_007_AC_002 / TC-STOP-FORCE",
+      "problem": "The request says 'A forced stop leaves no running child process'. TC-STOP-FORCE and AC_002 start the extra child from a stub agent that is still running, so the child is still found by walking parent process ids. A process whose parent has already exited (a background command whose shell ended) is reparented and no longer found that way. An implementation that walks the parent tree at stop time passes every case and leaves that process running, although WI-0342_REQ_007 says every process the dispatcher started, with their descendants.",
+      "fix": "In AC_002 and TC-STOP-FORCE have the stub agent also start a process through an intermediate that exits at once (in a session of its own, so that its parent is no longer the agent), record its process id, and require that it is not running when `stop --force` returns. Say in the holder-record step that descendants must be identifiable after their parent has exited (for example by a marker inherited in their environment). No new test case."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0342_REQ_006",
+      "problem": "No case runs `dispatcher start` over a lost attended holder, and the plan records no child of an attended session, so 'ends ... every process that holder started' cannot be done for one: a launch.mjs killed with SIGKILL can leave its `claude` session dispatching while the new dispatcher takes the repository.",
+      "fix": "State in WI-0342_REQ_006 what `dispatcher start` does with a lost attended holder (either record the `claude` child's identity in the attended record and end it, or refuse and name `sdlc launch --take-over`), and assert it in TC-ATTENDED-HOLDER."
+    },
+    {
+      "id": "SR-6",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "TC-DISPATCH",
+      "problem": "The case asserts the model 'exactly when the entry has one' but does not require an entry that has one; with a `plan` entry without a model, a dispatcher that never passes `--model` passes.",
+      "fix": "Require one of the started entries to carry a model (a score record that rates complexity and levelOfEffort `routine` gives `haiku`)."
+    },
+    {
+      "id": "SR-7",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "TC-REPLACE-FOREIGN-PID",
+      "problem": "In the first state the killed dispatcher's `pid` is changed to a live process, so by WI-0342_REQ_004 the holder is `running` until `heartbeatAt` is older than `leaseSeconds`; the steps run the start without waiting and expect exit 0.",
+      "fix": "Add to the steps: wait until the lease has passed and `status` reports `lost`, then run the start."
+    },
+    {
+      "id": "SR-8",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "implementation ownedPaths",
+      "problem": "The summary of a command group that is not a command module comes from GROUP_SUMMARIES in src/cli/help.ts, which is not in ownedPaths; without an entry the root help says 'The dispatcher command group of sdlc.'",
+      "fix": "Add src/cli/help.ts to the implementation task's ownedPaths and name the group summary in the Commands step."
+    },
+    {
+      "id": "SR-9",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "TC-HEARTBEAT, TC-SUPERSEDED-HOLDER",
+      "problem": "Both assert hard bounds on elapsed time with a lease of 'a few seconds'; under a loaded full suite a very short lease can fail a correct dispatcher.",
+      "fix": "State a smallest lease for these two cases (for example at least 6 seconds) in their steps."
+    }
+  ],
+  "checklist": {
+    "1": [
+      "SR-1",
+      "SR-2",
+      "SR-3",
+      "SR-4",
+      "SR-5",
+      "SR-6"
+    ],
+    "2": "pass",
+    "3": "pass",
+    "4": [
+      "SR-8"
+    ],
+    "5": "pass",
+    "6": [
+      "SR-7"
+    ],
+    "7": "pass",
+    "8": [
+      "SR-9"
+    ],
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "The roadmap items S01, S05, S08 and S09 and V19 of Vector's intake roadmap were not read; their mapping to work items is taken from the request and the plan.",
+    "How the real Claude Code runs an agent definition without a terminal was not tried.",
+    "SR-3 rests on reading the code; it was not reproduced in a temporary repository.",
+    "WI-0338 and WI-0345 are not complete, so the helpers the plan expects from them were not checked.",
+    "No test suite, typecheck or build was run; `work-item validate` was run and reports the planning records valid (.claude/.scratch/WI-0342/strategy-reviewer-validate.json)."
+  ]
+}
