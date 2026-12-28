@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -104,4 +104,225 @@ task:
         ref: .docs/work-items/WI-0388/steps/WI-0388-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1, branch tip cfd7e7075. No high finding. `work-item trace` reads the C# test methods of a `.cs` path and applies
+      the selector, test-case id and marker-line rules of WI-0388_REQ_001 to REQ_004; other paths, proof-check, the marker
+      scanner, the testCase check and the response shape are unchanged. All 11 new tests passed, and proof-check reports 10
+      fails, 1 passes-without-change (TC-PROOF-CHECK, which pins behavior that stays) and 0 not-run. `yarn test` in the
+      worktree exited 1 with two failures that this change does not cause (FIND-007); the same tip passed the whole suite in
+      a clone whose master predates the landing behind one of them. The other findings are advisory or not pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: >-
+          Read the whole reader and the trace change. WI-0388_REQ_001_AC_001: each of the six attributes makes a test, and the
+          request's example traces with 0 gaps and exit 0. WI-0388_REQ_001_AC_002: unattributed methods and look-alikes in
+          line comments, block comments and regular, verbatim and raw strings select nothing. WI-0388_REQ_002_AC_001: the
+          method name and each TestName string select. WI-0388_REQ_002_AC_002: a removed method, a prefix and a Category
+          string select nothing. WI-0388_REQ_003_AC_001: the id is accepted in a DisplayName or a later TestName string, and a
+          method without a name string needs none. WI-0388_REQ_003_AC_002: name strings without the id report
+          TEST_TITLE_ID_MISSING. WI-0388_REQ_004_AC_001: the marker above the first attribute line is accepted.
+          WI-0388_REQ_004_AC_002: a marker between attributes, before the declaration, above a blank line or above another
+          method is reported. A probe of further shapes (attribute on the declaration line, members after properties,
+          initializers and collection expressions, brackets and quotes inside arguments, nested and repeated classes,
+          parameter attributes, documentation comments) gave the right name and line. Nothing is compiled or run.
+        evidenceRefs:
+          - WI-0388-20000000#result/implementation
+        findingRefs:
+          - '#finding/WI-0388-30000000_FIND-001'
+          - '#finding/WI-0388-30000000_FIND-002'
+          - '#finding/WI-0388-30000000_FIND-004'
+          - '#finding/WI-0388-30000000_FIND-005'
+          - '#finding/WI-0388-30000000_FIND-006'
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: >-
+          WI-0388_REQ_005_AC_001: for a path that does not end in `.cs` the selectors are still the title and full name, the
+          name looked through is the title, and the three gap messages and remediations are the same strings as before.
+          tests/work-item-trace.test.ts is unchanged and passed. No file of the marker scanner, the testCase check, the hooks
+          or proof-check changed. Comparing the parsed v2 trace schema with the merge base, only /$defs/GapCode/description
+          differs. WI-0388_REQ_005_AC_002: TC-PROOF-CHECK passed (not-run, no test command). The declared amends of
+          WI-0155_REQ_002, REQ_003 and REQ_004 narrow those requirements for `.cs` paths only.
+        evidenceRefs:
+          - WI-0388-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-003'
+        status: satisfied
+        summary: >-
+          paths-check reports six changed paths, each owned or a WI-0388 record, and no finding; no forbiddenFileWrites entry is
+          touched. Before this review record, trace reported 13 rows, 0 gaps and 0 unresolved references, and each of the 11
+          executable cases has one marker. TC-GATES has a verification entry. The case added during implementation,
+          TC-CSHARP-SYNTAX, is justified by C# forms the planned cases do not write, stays in the requirement, is covered by
+          COV-001 and is within the case budget; no existing case changed. The strategy review's SR-1 and SR-2 are taken up in
+          the fixtures. The tests use temporary repositories, a temporary HOME and isolated Git configuration. Gates through
+          STATE gate-run: typecheck and build exit 0; the suite as FIND-007 records it; schema-validate 124 PASS, 0 FAIL.
+        evidenceRefs:
+          - WI-0388-20000000#result/implementation
+        findingRefs:
+          - '#finding/WI-0388-30000000_FIND-007'
+          - '#finding/WI-0388-30000000_FIND-008'
+    findings:
+      - id: WI-0388-30000000_FIND-001
+        severity: advisory
+        status: waived
+        message: >-
+          Lesser. The escaped-quote handling of regular string literals is not pinned by a test. With the backslash branch of the
+          reader disabled in a scratch copy, all 11 new tests passed. The regular-string row of TC-NOT-TESTS selects
+          `after_escape`, whose `[` follows a quote and so is rejected either way; the row still fails for a reader that searches
+          raw text. The code handles the escape correctly. Drafted as
+          WI-0388-sdlc-reviewer-csharp-trace-mstest-and-escape-test.
+        criterionRefs:
+          - '#criterion/CRIT-001'
+        affectedRefs:
+          - tests/work-item-trace-csharp.test.ts
+        evidenceRefs: []
+      - id: WI-0388-30000000_FIND-002
+        severity: advisory
+        status: waived
+        message: >-
+          Lesser, beyond the requirement's six attributes and named arguments. A method whose only test attribute is
+          [DataTestMethod] is not found, and a positional display name, [TestMethod("name")], is not read as a DisplayName
+          string, so the id check is skipped for it. Both are recorded as limitations by the implementer. What MSTest versions
+          do with these forms was not verified. Same draft as FIND-001.
+        criterionRefs:
+          - '#criterion/CRIT-001'
+        affectedRefs:
+          - src/core/csharp-test-declarations.ts
+        evidenceRefs:
+          - WI-0388-20000000#result/implementation
+      - id: WI-0388-30000000_FIND-003
+        severity: advisory
+        status: waived
+        message: >-
+          Lesser, outside this work item, which may not write .claude/. sdlc-implementer.md and sdlc-reviewer.md require the
+          test-case id in a test's title without exception, while WI-0388_REQ_003 lets a C# method without a TestName or
+          DisplayName string carry none. Drafted as WI-0388-sdlc-reviewer-agent-title-id-rule-csharp.
+        criterionRefs: []
+        affectedRefs:
+          - .claude/agents/sdlc-reviewer.md
+          - .claude/agents/sdlc-implementer.md
+        evidenceRefs: []
+      - id: WI-0388-30000000_FIND-004
+        severity: informational
+        status: not-applicable
+        message: >-
+          Not pursued. A TestName or DisplayName that is a constant, nameof or an interpolated string with holes counts as no
+          name string, so TEST_TITLE_ID_MISSING is not reported for a method with only such values; the CONSTANT row of
+          TC-CSHARP-SYNTAX pins this. Decided as meeting WI-0388_REQ_003: whether such a value holds the id cannot be told
+          from the text without evaluating C#, and the marker is still required. The reverse edge, one literal name without
+          the id beside an interpolated one whose text holds it, reports a gap that a literal string removes.
+        criterionRefs:
+          - '#criterion/CRIT-001'
+        affectedRefs:
+          - src/core/csharp-test-declarations.ts
+        evidenceRefs: []
+      - id: WI-0388-30000000_FIND-005
+        severity: informational
+        status: not-applicable
+        message: >-
+          Not pursued. A contextual modifier that is not in the reader's modifier list, directly before a tuple return type, is
+          read as the method name (probed: `public partial (int, int) a();` gives `partial`). A test method declared that way
+          is not realistic.
+        criterionRefs:
+          - '#criterion/CRIT-001'
+        affectedRefs:
+          - src/core/csharp-test-declarations.ts
+        evidenceRefs: []
+      - id: WI-0388-30000000_FIND-006
+        severity: informational
+        status: not-applicable
+        message: >-
+          Not pursued, inherent in reading text and recorded as limitations. A method in a disabled #if branch or an attributed
+          local function is read as a test, and methods of one name in several classes of a file are all selected, so the id
+          check passes if any of them passes.
+        criterionRefs:
+          - '#criterion/CRIT-001'
+        affectedRefs:
+          - src/core/csharp-test-declarations.ts
+        evidenceRefs:
+          - WI-0388-20000000#result/implementation
+      - id: WI-0388-30000000_FIND-007
+        severity: informational
+        status: not-applicable
+        message: >-
+          Not caused by this change. The worktree run of `yarn test` had 2017 passed, 2 failed, 1 skipped.
+          WI-0149-10000000_TC-WITHOUT-REPOSITORY-FILE reads the team file committed on master, which gained the key testRunners
+          when WI-0327 landed during the review and which this branch's code does not know; the draft
+          WI-0160-reviewer-config-test-reads-live-master already asks for the fix. WI-0068-10000000_TC-HOSTILE-CONTROL counted 8
+          tests instead of 4 while this reviewer had a copy of tests/ in the worktree's scratch directory for a mutation run;
+          the cause, that the control config collects scratch copies, is an inference, and the file passed (5 of 5) after the
+          copy was removed. Drafted as WI-0388-sdlc-reviewer-canary-control-collects-scratch. A clone of the same tip with
+          master at 016649775, before WI-0327, passed the whole suite (163 files, 2019 passed, 1 skipped).
+        criterionRefs:
+          - '#criterion/CRIT-003'
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+          - tests/git-config-isolation.test.ts
+        evidenceRefs: []
+      - id: WI-0388-30000000_FIND-008
+        severity: informational
+        status: not-applicable
+        message: >-
+          Not pursued. The strategy summary and the implementation intent still say ten marked tests; there are eleven, and the
+          implementation result says so.
+        criterionRefs:
+          - '#criterion/CRIT-003'
+        affectedRefs:
+          - WI-0388-20000000#result/implementation
+        evidenceRefs: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0388-20000000#result/implementation
+        claim: >-
+          git diff master...HEAD at tip cfd7e7075 was read: the new reader, src/core/work-item-trace.ts, the v2 schema, the new
+          test file and the two records. paths-check reports no finding.
+        tier: static
+        source: agent
+      - id: EVID-002
+        kind: validation
+        ref: WI-0388-20000000#result/implementation
+        claim: >-
+          Worktree, through STATE gate-run: typecheck and build exit 0, test exit 1 with the two failures of FIND-007 and all 11
+          new tests passed (.claude/.scratch/WI-0388/reviewer-gates.log, reviewer-test.json). Clone of the tip with master at
+          016649775: build and test exit 0 (reviewer-clone-gates.log, reviewer-clone-test.json). schema-validate exit 0
+          (reviewer-schema.log).
+        tier: integration
+        source: agent
+      - id: EVID-003
+        kind: test
+        ref: WI-0388-20000000#result/implementation
+        claim: >-
+          Fail-without-change reproduced with work-item proof-check through STATE gate-run: 10 fails, 1 passes-without-change
+          (TC-PROOF-CHECK, whose reason the strategy records), 0 not-run (reviewer-proof.log).
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: WI-0388-20000000#result/implementation
+        claim: >-
+          Reader probe and mutation in scratch: further C# shapes (reviewer-probe.mjs), and the escape-handling mutant that the
+          11 new tests do not catch (reviewer-mutant-escape.log).
+        tier: unit
+        source: agent
+    limitations:
+      - >-
+        No C# was compiled and no consumer repository was traced; the fixtures and probes are C# written as text.
+      - >-
+        The branch was not rebased. Master moved from 22ca847c0 to 24e356ebf during the review; plan-currency reports no landing
+        that touches the plan and git merge-tree reports no conflict. The gates on the rebased tip are the integrator's.
+      - >-
+        sdlc work-item merge-check is not registered in this build. The repository has no .docs/repository-guidelines.md, so it
+        declares no escalation area and nothing escalated.
+    nonClaims:
+      - This decision does not approve a release, deployment, remote publication or production readiness.
+    executionReceipt:
+      executionId: WI-0388-30000000_EXEC-REVIEW-001
+      status: succeeded
