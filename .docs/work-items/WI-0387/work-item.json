@@ -1,0 +1,152 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0387",
+  "status": "planned",
+  "title": "Remove requirement that push hook requires version tag 1.0.0",
+  "type": "bugfix",
+  "priority": "medium",
+  "authoredBy": "michael",
+  "fromRepository": "llm",
+  "complexity": {
+    "planning": "high",
+    "implementation": "routine",
+    "testing": "routine"
+  },
+  "objective": "Remove the demand for version 1.0.0 from the primary-branch release check of pre-push in scripts/git_hooks.mjs. The hook has no fixed floor of 1.0.0; the demand comes from nextVersion, which raises a 0.x baseline to 1.0.0 when the pushed range completes a work item with impact `major`. That refused the push of llm 0.7.0 on 2026-12-25 with \"completed work items require 1.0.0, but package.json contains 0.7.0\". After the change a repository whose baseline is 0.x can release a completed `major` work item as a 0.x version of at least the next minor version, or as 1.0.0, with the annotated tag of the version it chose. Every other version rule of the check stays, and SKILL.md and the release methodology describe the changed rule.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0387-pre-push-zero-major",
+      "created": false,
+      "rationale": "Isolates the hook change, its tests and the two documents from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n# Details\n\nThe current push hook requires the tag to be at least 1.0.0 which is too restrictive. Remove that check.",
+    "sha256": "a0c81826df70fc1809cb6fb142bb324f7d081d7da73b6ca90c94a0a35c5f212a"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "zero-major-release-check",
+      "description": "In scripts/git_hooks.mjs, the version comparison of prePush for a 0.x baseline and a completed `major` impact accepts a range of versions instead of 1.0.0 alone, and the tag check and the finding texts follow the accepted package.json version.",
+      "reason": "Title: \"Remove requirement that push hook requires version tag 1.0.0\"; body: \"The current push hook requires the tag to be at least 1.0.0 which is too restrictive. Remove that check.\""
+    },
+    {
+      "name": "documents",
+      "description": "The pre-push bullet of SKILL.md section 7 and \"How the version is chosen\" in .docs/release-methodology.md.",
+      "reason": "Both state the rule that changes; .docs/release-methodology.md says that a work item that changes the release process updates it in the same change."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in the new file tests/git-hooks/WI-0387.test.ts.",
+      "reason": "Repository test policy: every work item adds its own test file."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "other-release-rules",
+      "description": "Do not change how the baseline is chosen (the highest annotated SemVer tag, otherwise package.json at the base commit; lightweight tags are never the baseline), how completed work items and their impact are detected, the rule for a minor or revision impact or for a baseline of 1.0.0 and above, the annotated-tag requirement, sdlc.releasePolicy, or what pre-push does on other branches.",
+      "reason": "The request asks to remove one check, the demand for 1.0.0.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "planned-release-commands",
+      "description": "Do not change the version that the planned commands sdlc release check and sdlc release create compute, or the records of the work items that plan them (WI-0216, WI-0217, WI-0218, WI-0340, WI-0341).",
+      "reason": "The request concerns the push hook. A version of 1.0.0 that those commands compute stays accepted by the hook.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        ".docs/work-items/WI-0216/",
+        ".docs/work-items/WI-0217/",
+        ".docs/work-items/WI-0218/",
+        ".docs/work-items/WI-0340/",
+        ".docs/work-items/WI-0341/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, release or publish in a real repository; tests use temporary repositories.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0387_REQ_001",
+        "name": "no-one-zero-zero-demand",
+        "description": "While the major version of the baseline is `0` and the highest impact the pushed range completes is `major`, the primary-branch release check of pre-push must not require 1.0.0: it accepts the version of package.json when it is a `0.x` version of at least the baseline raised by a minor impact (`0.(Y+1).0`), or 1.0.0. The annotated tag it then requires at the primary branch tip, included in the push, is the tag of that package.json version.",
+        "reason": "Title: \"Remove requirement that push hook requires version tag 1.0.0\"; body: \"The current push hook requires the tag to be at least 1.0.0 which is too restrictive. Remove that check.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0387_REQ_001_AC_001",
+            "description": "In a repository on main whose base commit holds package.json 0.3.1 and that no annotated SemVer tag reaches, a push whose range completes a work item with impact `major` and whose tip carries, included in the push, the annotated tag of its package.json version exits 0 and prints nothing for each of the versions 0.7.0, 0.4.0 and 1.0.0; with an annotated tag 0.7.0 on the base commit, whose package.json is 0.7.0, the same push for version 0.8.0 exits 0 and prints nothing."
+          },
+          {
+            "id": "WI-0387_REQ_001_AC_002",
+            "description": "From the same 0.3.1 base with a completed `major` work item, package.json 0.3.2 and package.json 1.1.0 each make the push exit 1 with one finding that names the package.json version and 0.4.0 as the lowest version accepted; package.json 0.7.0 without the annotated tag 0.7.0 in the push exits 1 with one finding that requires the annotated tag 0.7.0, not 1.0.0."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0024_REQ_004",
+            "kind": "amends",
+            "reason": "WI-0024 requires package.json and the tag to have exactly the version the impact gives, which for a `major` impact on a 0.x baseline is 1.0.0. In that one case pre-push now accepts 0.x versions from the next minor version on as well; every other part of WI-0024_REQ_004 stays."
+          },
+          {
+            "ref": "WI-0218_REQ_001",
+            "kind": "amends",
+            "reason": "WI-0218 plans that each pushed tag is the previous release raised by the highest impact, which demands 1.0.0 after a 0.x release with a `major` work item. In that one case the tag may also be a 0.x version from the next minor version on."
+          }
+        ]
+      },
+      {
+        "id": "WI-0387_REQ_002",
+        "name": "documents-state-the-rule",
+        "description": "The documents that state the version rule must state the rule pre-push now applies: the pre-push bullet of SKILL.md section 7 and \"How the version is chosen\" in .docs/release-methodology.md.",
+        "reason": "Request: \"Remove that check.\" The guide and the methodology describe the check that is removed.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0387_REQ_002_AC_001",
+            "description": "The pre-push bullet of SKILL.md section 7 states that, while the baseline is `0.Y.Z` and the highest completed impact is `major`, any 0.x version from `0.(Y+1).0` on, or 1.0.0, is accepted, and that the required annotated tag is the one of the package.json version. \"How the version is chosen\" in .docs/release-methodology.md states that pre-push does not require 1.0.0 in that case and names the accepted versions, while the version the release rule computes there is unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0387_REQ_003",
+        "name": "otherwise-unchanged",
+        "description": "Apart from this, pre-push must behave as before.",
+        "reason": "Request: \"Remove that check\", which names one check only.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0387_REQ_003_AC_001",
+            "description": "From a base package.json of 0.3.1, a completed `minor` work item with package.json 0.7.0 is refused with a finding that requires 0.4.0, and a completed `revision` work item with package.json 0.4.0 with one that requires 0.3.2; from a base of 1.2.0, a completed `major` work item with package.json 1.3.0 is refused with a finding that requires 2.0.0, and with package.json 2.0.0 and its annotated tag at the tip and in the push it exits 0. The gates pass."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0387/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "The installed pre-push hook accepts releases it refused before; every push it accepted stays accepted, and no command, schema or output format of the CLI changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract beyond this."
+  }
+}
