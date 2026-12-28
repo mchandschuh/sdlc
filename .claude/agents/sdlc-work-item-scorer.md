@@ -61,6 +61,11 @@ It gives the repository, the primary branch, the work item, the stage, and the p
 From the main checkout, without switching its branch:
 `git worktree add -b <ID>-planning ../<repo>-<ID>-planning <primary>`. If the branch already exists, add
 the worktree for it instead, or reuse the worktree that exists. Do all further work in that worktree.
+Run `git worktree add` in a Bash call of its own, before any call that writes or commits in the new
+worktree: your guard checks where a call writes before the call runs, finds no worktree there yet, and blocks
+the whole call. In every later call, name the worktree by its literal path (`cd <path> && ...` or
+`git -C <path> ...`), never through a shell variable such as `W=<path>; cd $W`: the guard blocks a commit
+whose directory it reads through a variable.
 
 ## 3. Score
 Follow the sdlc guide, `<sdlc-repo-root>/SKILL.md`, and score by the criteria of
