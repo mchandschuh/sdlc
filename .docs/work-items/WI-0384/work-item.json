@@ -1,0 +1,365 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0384",
+  "status": "planned",
+  "title": "Let a request's dependsOn name work items in other repositories, and hold planning until they are planned",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "Claude Code session (owner request)",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Let the front-matter `dependsOn` of a request name work items of other registered repositories by the global reference that work-item.json accepts, written with `work-item new` and `work-item new edit` also as `<name>/<WI>`. Hold the planning of such a request, in `work-item next`, `work-item dispatch` and the dispatch classification of the agents, until each named work item has a work-item.json on its repository's primary branch, also for a wait that `STATE wait-planning` records; report waits that cannot end; show such dependencies in readable form; and store a reference that keeps resolving when a repository without a remote gets one. Bare identifiers keep their behavior.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0384-cross-repository-request-dependencies",
+      "created": false,
+      "rationale": "Isolates the request rule, its schema, the commands, the two dispatch classifications, the state script, the agent definitions, the documentation and the tests from master until the gates and the review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\n`dependsOn` in `work-item.json` can name a work item of another registered repository (WI-0142, WI-0151, WI-0152, WI-0153). The `dependsOn` of\na request cannot: WI-0156 added it for bare identifiers only (`REQUEST_DEPENDENCY_ID` in `src/core/work-item-request.ts`). The owner, on\n2026-12-25: this was an oversight in the original `dependsOn` work, and cross-repository work is increasing.\n\nWhat it causes:\n\n- Dispatch does not see a dependency that stands only in the request's text, so it starts a planner too early.\n- That planner cannot finish. `work-item validate` rejects a `dependsOn` entry whose work item is request-only in its own repository, and\n  `STATE wait-planning --on` refuses a global reference. The wait cannot be recorded, so the next cycle can start another planner.\n- It happened in genadv on 2026-12-24 (WI-0006 there, which needs langgraph-exec WI-0014): two planner runs, one of them on the upgraded model,\n  ended without a plan. Source: the unfiled draft `WI-0006-sdlc-planner-planning-wait-on-other-repository`.\n- On 2026-12-25 four requests were filed that can state such dependencies only in prose: WI-0378 here, and WI-0002, WI-0004 and WI-0005 of\n  `vector-module-sdlc-metrics`.\n\n## Required behavior\n\n**Declaring**\n\n- The front-matter `dependsOn` of a request accepts, beside bare identifiers, the global work-item reference that `work-item.json` accepts. A bare\n  identifier still always means the request's own repository.\n- `work-item new --depends-on`, `work-item new --file`, and `work-item new edit --add-dependency` and `--remove-dependency` accept it.\n- On the command line a registered repository can also be named by its registry name with the work-item identifier, so that nobody has to write the\n  encoded reference by hand. The global reference is what is stored. An ambiguous or unknown name is refused with one line that lists the\n  candidates. The planner chooses the notation.\n- The named work item must exist, as a request or planned, on the primary branch of its registered checkout. Otherwise the command refuses with one\n  line and commits nothing. A global reference to the own repository counts as the bare identifier, also for duplicates.\n- Requests with bare identifiers stay valid and keep their bytes and meaning.\n\n**Waiting**\n\n- Dispatch and `work-item next` hold a request-only work item `blocked` while a declared work item of another repository has no `work-item.json` on\n  that repository's primary branch, as they do for the own repository. The reason names the repository, the work item and the cause: not planned,\n  missing or repository unavailable. It returns to `plan` without a user action.\n- `STATE wait-planning --on` accepts the same references, with the same effect. This covers the draft named above.\n- A declared work item that was withdrawn, rejected or abandoned is reported as such, so that nobody waits for it silently.\n- A cycle of requests across repositories that wait for each other is reported, not waited on forever.\n\n**Planning and display**\n\n- The planner confirms, extends or corrects these entries as it does bare ones, and copies the kept ones to `work-item.json` unchanged.\n- `work-item summary`, `list`, `next` and `dispatch` show the repository and the work item in readable form, and `--json` gives the stored\n  reference. Schemas that change get a new version where the schema rules require one.\n- The agent definitions, SKILL.md and command help describe the form and say that such a dependency is declared, not only written as prose.\n\n**Repositories without a remote**\n\n- `repositoryIdentifier` returns `local/<directory name>` for a repository without `origin`, and another value once a remote is added. So a stored\n  reference stops resolving when a local repository is published, or its directory is renamed. `vector-module-sdlc-metrics` is in this state now.\n- A dependency declared before such a change must still resolve afterwards, or be reported with the exact fix. It must never resolve to another\n  repository. The registry and the binding already hold a stable repository id; the planner decides whether to use it, and keeps existing\n  references valid.\n\nTests use temporary repositories and cover at least: declaring, editing and removing; each refusal; waiting and release; an unavailable repository;\nthe same identifier in two repositories; a cycle; a repository without a remote that then gets one; and unchanged behavior for bare identifiers.\n\n## Scope limits\n\n- Only checkouts registered on this machine are read. Nothing is fetched, and no other repository is written.\n- What `work-item.json` accepts in `dependsOn`, and that a dependency must be complete before implementation, stay as they are.\n- Request drafts lose `dependsOn` when they are filed; that is the subject of the unfiled draft `WI-0154-steward-drafts-carry-dependson`. When it is\n  built, it uses the form defined here.\n- Existing requests are not rewritten. Their authors add the declarations with `work-item new edit`.\n",
+    "sha256": "81aa895fd3af59a0d79b7a1dbf910d2b594d70f442391bbc8771897702953b5d"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "declaration",
+      "description": "The request document rule with a new schema version, `work-item new --depends-on` and `--file`, and `work-item new edit --add-dependency` and `--remove-dependency`.",
+      "reason": "Request, \"Declaring\"."
+    },
+    {
+      "name": "repository-reference",
+      "description": "The reference stored for a repository with and without a remote, and its resolution by every reader of `dependsOn`.",
+      "reason": "Request, \"Repositories without a remote\"."
+    },
+    {
+      "name": "waiting",
+      "description": "The hold of a request-only work item in `next` and both dispatch classifications, the waits that cannot end, and `STATE wait-planning --on`.",
+      "reason": "Request, \"Waiting\"."
+    },
+    {
+      "name": "display-and-guidance",
+      "description": "The readable form in `summary`, `list`, `next` and `dispatch`, the planner and strategy-reviewer definitions, SKILL.md and the command help.",
+      "reason": "Request, \"Planning and display\"."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "work-item-json-contract",
+      "description": "Do not change what work-item.json accepts in `dependsOn`, or that a dependency must be complete before implementation.",
+      "reason": "Request, Scope limits.",
+      "forbiddenFileWrites": [
+        "schemas/work-item/",
+        "schemas/sdlc-ref/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "earlier-request-schemas-and-requests",
+      "description": "Do not change the earlier versions of the request schema, and rewrite no existing request.",
+      "reason": "Request: \"Existing requests are not rewritten.\" and the version rule for closed schemas.",
+      "forbiddenFileWrites": [
+        "schemas/work-item-request/v1/",
+        "schemas/work-item-request/v2/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "request-drafts",
+      "description": "Do not add `dependsOn` to request drafts or to the request filer.",
+      "reason": "Request, Scope limits: this is the subject of the draft `WI-0154-steward-drafts-carry-dependson`.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-request-filer.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-repositories",
+      "description": "Read only checkouts registered on this machine; fetch nothing, and write no other repository, registry or binding.",
+      "reason": "Request, Scope limits.",
+      "forbiddenFileWrites": [
+        "src/core/repository-binding.ts",
+        "schemas/sdlc-binding/",
+        "schemas/sdlc-registry/"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0384_REQ_001",
+        "name": "request-document-form",
+        "description": "The front-matter `dependsOn` of a work-item-request.md accepts, beside bare work-item identifiers, the global work-item reference that `dependsOn` of work-item.json accepts (`sdlc://repo/<repository-id>/<WI>#work-item.json%23work-item/<WI>`). A bare identifier still names a work item of the request's own repository. Every request that is valid today stays valid and keeps its meaning.",
+        "reason": "Request, Declaring: \"The front-matter `dependsOn` of a request accepts, beside bare identifiers, the global work-item reference that `work-item.json` accepts. A bare identifier still always means the request's own repository.\" and \"Requests with bare identifiers stay valid and keep their bytes and meaning.\"; Planning and display: \"Schemas that change get a new version where the schema rules require one.\"",
+        "amends": [
+          {
+            "ref": "WI-0156_REQ_001",
+            "kind": "amends",
+            "reason": "The front-matter `dependsOn` also accepts a global work-item reference; it is no longer a sequence of bare identifiers only."
+          },
+          {
+            "ref": "WI-0156_REQ_006",
+            "kind": "amends",
+            "reason": "A global work-item reference in the front-matter `dependsOn` no longer breaks the request document rule; every other violation is reported as before."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0384_REQ_001_AC_001",
+            "description": "`parseRequestDocument` reads a request whose front-matter `dependsOn` mixes bare identifiers and global work-item references, in declaration order and exactly as written. An entry that is neither form (a global reference to a task, to another file or with two different work-item identifiers, `<name>/<WI>`, a lowercase identifier) and an entry repeated character by character still make the document invalid, and `work-item list`, `summary` and `next` report it as they report every invalid request document today."
+          },
+          {
+            "id": "WI-0384_REQ_001_AC_002",
+            "description": "A new version of the work-item-request schema, the next one unused on the primary branch, equals the latest version there except for its `$id`, title, descriptions and examples and for the items of `dependsOn`, which accept both forms by referencing the reference/v1 definition that work-item/v4 references. The files of the earlier versions are unchanged. The schema and the parser give the same verdict for each document of WI-0384_REQ_001_AC_001."
+          }
+        ]
+      },
+      {
+        "id": "WI-0384_REQ_002",
+        "name": "declare-with-new",
+        "description": "`sdlc work-item new --depends-on` and `sdlc work-item new --file` accept a work item of another registered repository. On the command line it is a global work-item reference or `<name>/<WI>`, where `<name>` names a registered repository as `sdlc --repository <name>` does (its registry id or directory name); the global reference is what is stored. The named work item must exist, as a request or with a work-item.json, on the primary branch of its registered checkout.",
+        "reason": "Request, Declaring: \"`work-item new --depends-on`, `work-item new --file`, and `work-item new edit --add-dependency` and `--remove-dependency` accept it.\"; \"On the command line a registered repository can also be named by its registry name with the work-item identifier ... The global reference is what is stored. An ambiguous or unknown name is refused with one line that lists the candidates. The planner chooses the notation.\"; \"The named work item must exist, as a request or planned, on the primary branch of its registered checkout. Otherwise the command refuses with one line and commits nothing. A global reference to the own repository counts as the bare identifier, also for duplicates.\"",
+        "amends": [
+          {
+            "ref": "WI-0156_REQ_002",
+            "kind": "amends",
+            "reason": "`--depends-on` also accepts a global work-item reference and `<name>/<WI>`, and stores the global reference for a work item of another repository."
+          },
+          {
+            "ref": "WI-0233_REQ_002",
+            "kind": "amends",
+            "reason": "For an entry that names a work item of another repository, existence is checked on the primary branch of that repository's registered checkout instead of the own repository's."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0384_REQ_002_AC_001",
+            "description": "`work-item new --title <t> ... --depends-on WI-0001 --depends-on <name>/WI-0002 --depends-on <global reference>` commits a request whose `dependsOn` holds, in the given order, `WI-0001` and one global reference for each other value, for a foreign work item that has only a request and for one that has a work-item.json. The `<name>/WI-0002` value is stored as the reference of WI-0384_REQ_004. A value that names the own repository, as `<name>/<WI>` or as a global reference, is stored as the bare identifier."
+          },
+          {
+            "id": "WI-0384_REQ_002_AC_002",
+            "description": "Each of these `--depends-on` values exits 1 with one stderr line that names the option and the value, and changes nothing (primary branch tip, `git status --porcelain`, index): a `<name>` that no registered repository has, where the line lists the registered names; a `<name>` that repositories with different identities share, where the line lists the id and root of each; a work item that the registered checkout has only in its working tree or on another branch, or not at all; a repository whose registered checkout does not exist; and the same work item given twice in different forms (bare and global for the own repository, `<name>/<WI>` and global for another)."
+          },
+          {
+            "id": "WI-0384_REQ_002_AC_003",
+            "description": "`work-item new --file <document>` commits a document whose `dependsOn` holds global references byte for byte, also when one names the own repository. It exits 1 with one stderr line and changes nothing when an entry names a work item that does not exist on the primary branch of its registered checkout or a repository that is not available, and when the own work item stands there both bare and global."
+          }
+        ]
+      },
+      {
+        "id": "WI-0384_REQ_003",
+        "name": "edit-dependencies",
+        "description": "`sdlc work-item new edit --add-dependency` and `--remove-dependency` accept the same values as `--depends-on` and compare work items by repository and identifier, not by spelling.",
+        "reason": "Request, Declaring: \"`work-item new --depends-on`, `work-item new --file`, and `work-item new edit --add-dependency` and `--remove-dependency` accept it.\" and \"A global reference to the own repository counts as the bare identifier, also for duplicates.\"",
+        "amends": [
+          {
+            "ref": "WI-0261_REQ_001",
+            "kind": "amends",
+            "reason": "`--add-dependency` also accepts a global work-item reference and `<name>/<WI>`, as `--depends-on` does."
+          },
+          {
+            "ref": "WI-0261_REQ_002",
+            "kind": "amends",
+            "reason": "`--remove-dependency` also accepts a global work-item reference and `<name>/<WI>`."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0384_REQ_003_AC_001",
+            "description": "`--add-dependency` with `<name>/<WI>` or a global reference appends the stored global reference to `dependsOn`, and reports `changed: false` for a work item that is declared already in any form. `--remove-dependency` with either form removes the entry that names the work item. Every line of the request outside `dependsOn` stays byte-identical. A stored global reference given literally to `--remove-dependency` is removed also when its repository is no longer registered."
+          },
+          {
+            "id": "WI-0384_REQ_003_AC_002",
+            "description": "`--add-dependency` refuses what `--depends-on` refuses (WI-0384_REQ_002_AC_002), and the edited work item itself in its global form; `--remove-dependency` refuses a value that is none of the accepted forms, and a `<name>` that is unknown or ambiguous. One work item given to both options in different forms is refused as the same value given to both is today. Each refusal exits 1 with one stderr line and changes nothing (primary branch tip, `git status --porcelain`, index)."
+          }
+        ]
+      },
+      {
+        "id": "WI-0384_REQ_004",
+        "name": "stable-repository-reference",
+        "description": "The commands store a reference that keeps resolving when a repository without a remote gets one, or when its directory is renamed: `<repository-id>` is the `repositoryIdentifier` of the repository when it has an `origin`, and the `repositoryId` of its `.sdlc/binding.json` when it has none. Every reader of `dependsOn` (`work-item validate`, `next`, `dispatch`, the dispatch classification of the agents, the dependents map and the commands of this work item) resolves both. A reference never resolves to another repository than the one it was declared for: where that cannot be told, it is reported with the fix.",
+        "reason": "Request, Repositories without a remote: \"A dependency declared before such a change must still resolve afterwards, or be reported with the exact fix. It must never resolve to another repository. The registry and the binding already hold a stable repository id; the planner decides whether to use it, and keeps existing references valid.\"",
+        "amends": [
+          {
+            "ref": "WI-0281_REQ_005",
+            "kind": "amends",
+            "reason": "A repository of a `dependsOn` entry is found in the registry also by the `repositoryId` of its committed binding, and a `local/<directory name>` reference only while exactly one registered repository has that directory name and it has no origin; before, only the first registered checkout with an equal `repositoryIdentifier` was used (WI-0151_REQ_001)."
+          },
+          {
+            "ref": "WI-0142_REQ_003",
+            "kind": "amends",
+            "reason": "The binding's `repositoryId` and the `repositoryIdentifier` of one repository are the same repository in a dependency's identity."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0384_REQ_004_AC_001",
+            "description": "For a registered repository that has a committed binding and no `origin`, `--depends-on <name>/<WI>` stores a reference whose `<repository-id>` is the binding's `repositoryId`. The stored reference still names the same work item, in `work-item validate` (from a work-item.json `dependsOn`), `work-item next`, `work-item dispatch` and the dispatch classification of the agents, after an `origin` is added and after the directory is renamed and registered again. A reference with the binding's `repositoryId` and one with the repository's `repositoryIdentifier` name the same work item for duplicates, for cycles and for the own repository."
+          },
+          {
+            "id": "WI-0384_REQ_004_AC_002",
+            "description": "`--depends-on`, `--add-dependency` and `--file` refuse, with one stderr line and without a change, a repository that has neither an `origin` nor a committed binding; the line names both fixes, `sdlc bind <id>` in that repository and adding an `origin`. They refuse a `local/<directory name>` reference with one line that gives the reference to use instead when exactly one registered repository has that directory name and a stable id."
+          },
+          {
+            "id": "WI-0384_REQ_004_AC_003",
+            "description": "A `local/<directory name>` reference that is stored already resolves as today while exactly one registered repository has that directory name and that repository has no `origin`. Otherwise it is `repository unavailable`, never the work item of a repository found by its name: when one registered repository, or the own one, has that directory name and an `origin` now, the text of `validate`, `next` and both dispatch classifications gives the reference that replaces it; when several repositories have the name, it gives each candidate's reference."
+          }
+        ]
+      },
+      {
+        "id": "WI-0384_REQ_005",
+        "name": "hold-planning",
+        "description": "`sdlc work-item dispatch`, the dispatch classification of the agents and `sdlc work-item next` hold a request-only work item while a work item of another repository that its request declares has no work-item.json on that repository's primary branch, as they do for a work item of the own repository.",
+        "reason": "Request, Waiting: \"Dispatch and `work-item next` hold a request-only work item `blocked` while a declared work item of another repository has no `work-item.json` on that repository's primary branch, as they do for the own repository. The reason names the repository, the work item and the cause: not planned, missing or repository unavailable. It returns to `plan` without a user action.\"; Scope limits: \"Only checkouts registered on this machine are read. Nothing is fetched, and no other repository is written.\"",
+        "amends": [
+          {
+            "ref": "WI-0156_REQ_003",
+            "kind": "amends",
+            "reason": "`next` also holds a request on a declared work item of another repository, read from the primary branch of its registered checkout."
+          },
+          {
+            "ref": "WI-0294_REQ_002",
+            "kind": "amends",
+            "reason": "The hold on declared and recorded waits, which WI-0156_REQ_004 and WI-0233_REQ_005 introduced and WI-0267_REQ_002 and this requirement carry on \"as today\", also applies to work items of other repositories, each named in the reason with its cause, and ends in `needs-user` where WI-0384_REQ_006 says so."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0384_REQ_005_AC_001",
+            "description": "In both dispatch classifications, a request-only work item that would otherwise be planned (or scored) and that declares a work item of another repository is `blocked`, gets no start entry, and has the stored reference in `dependsOn`, after or before bare entries in declaration order. The reason names the repository, the work item and the cause in parentheses: `not planned` when the primary branch of the registered checkout holds only its request, also when a work-item.json stands in the working tree or on a planning branch; `missing` when it holds neither; `repository unavailable` when no registered checkout can be read. As soon as the work-item.json is on that primary branch, the item is classified as if it declared nothing, without any command run in between."
+          },
+          {
+            "id": "WI-0384_REQ_005_AC_002",
+            "description": "`work-item next` does not select that request-only work item in the same three situations. It lists it in `skipped` with one blocker whose `dependency` is the stored reference, with status `written` and reason `incomplete`, status null and reason `missing`, or status null and reason `unavailable`, and exits 0 without a finding for it. It selects the item once the work-item.json is on that primary branch."
+          },
+          {
+            "id": "WI-0384_REQ_005_AC_003",
+            "description": "A work item with the same identifier in the own repository, or in another registered repository, neither holds nor releases the wait."
+          },
+          {
+            "id": "WI-0384_REQ_005_AC_004",
+            "description": "Both dispatch classifications and `next` read a foreign repository with a number of git processes that does not grow with the number of work items read there, run no network command, and write nothing in it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0384_REQ_006",
+        "name": "waits-that-cannot-end",
+        "description": "A wait on another repository's work item that cannot end by itself is reported instead of being waited on: a declared work item that was withdrawn, rejected or abandoned, and a cycle of requests across repositories that wait for each other. Waits on bare identifiers only stay as they are.",
+        "reason": "Request, Waiting: \"A declared work item that was withdrawn, rejected or abandoned is reported as such, so that nobody waits for it silently.\" and \"A cycle of requests across repositories that wait for each other is reported, not waited on forever.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0384_REQ_006_AC_001",
+            "description": "A request-only work item that would otherwise be planned (or scored) and whose request declares a work item of another repository that has no work-item.json and whose request there is withdrawn or rejected is `needs-user` in both dispatch classifications, with a reason that names the work item as `withdrawn` or `rejected` and gives the `sdlc work-item new edit --remove-dependency` command that removes it; `work-item next` skips it with that status in the blocker. A recorded planning wait on such a work item ends instead: the waiting item is classified as if that wait were not recorded, so a planner starts again. When a declared or recorded foreign work item has a work-item.json with status `withdrawn` or `abandoned`, the waiting item is not held for it, and the reason of its stage `plan` (or `score`) names the work item with that status."
+          },
+          {
+            "id": "WI-0384_REQ_006_AC_002",
+            "description": "A request-only work item that would otherwise be planned (or scored) and that is part of a cycle of request-only work items, at least one of them in another repository, in which each declares the next (bare or global, read on the primary branch of each repository), is `needs-user` in both dispatch classifications, with a reason that gives the cycle as a path of repository and work item. `work-item next` does not select it and reports one finding with the same path, so it exits 1. In the dispatch classification of the agents a recorded planning wait of the own repository counts as a declaration. A work item in the cycle that has a work-item.json breaks it, and an item that only waits for a member of a cycle is `blocked` as in WI-0384_REQ_005."
+          }
+        ]
+      },
+      {
+        "id": "WI-0384_REQ_007",
+        "name": "recorded-planning-wait",
+        "description": "`STATE wait-planning --on` accepts a global work-item reference beside a bare identifier, with the same effect.",
+        "reason": "Request, Waiting: \"`STATE wait-planning --on` accepts the same references, with the same effect. This covers the draft named above.\"",
+        "amends": [
+          {
+            "ref": "WI-0233_REQ_004",
+            "kind": "amends",
+            "reason": "`--on` also accepts a global work-item reference, which is no longer refused as \"not a work-item identifier\"."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0384_REQ_007_AC_001",
+            "description": "`wait-planning --work-item W --on <global reference> --on WI-0002 --by sdlc-planner --reason r` exits 0 and records both values in the given order, the reference as given. W is then `blocked` in the dispatch classification of the agents with the causes of WI-0384_REQ_005 and returns to `plan` when each named work item has a work-item.json on the primary branch of its repository. A later call adds its values to those recorded, each work item once. A reference to the own repository is recorded as the bare identifier. A reference to a repository that is not registered is recorded, and holds W as `repository unavailable`."
+          },
+          {
+            "id": "WI-0384_REQ_007_AC_002",
+            "description": "`wait-planning` exits 1 with one stderr line and leaves the recorded state unchanged for an `--on` value that is neither a bare identifier nor a global work-item reference, and for the waiting work item itself in its global form."
+          }
+        ]
+      },
+      {
+        "id": "WI-0384_REQ_008",
+        "name": "readable-display",
+        "description": "`work-item summary`, `list`, `next` and `dispatch` show a dependency on another repository as `<repository>/<WI>`: `<repository>` is the registered name of the repository when exactly one registered repository has that name, and otherwise the repository id, decoded. `--json` gives the stored reference.",
+        "reason": "Request, Planning and display: \"`work-item summary`, `list`, `next` and `dispatch` show the repository and the work item in readable form, and `--json` gives the stored reference. Schemas that change get a new version where the schema rules require one.\"",
+        "amends": [
+          {
+            "ref": "WI-0152_REQ_002",
+            "kind": "amends",
+            "reason": "The human output of `next` names an entry in readable form instead of as declared; the JSON response still holds the entry as declared. A cycle of requests across repositories is a finding, although a dependency on another repository is otherwise only a blocker."
+          },
+          {
+            "ref": "WI-0281_REQ_005",
+            "kind": "amends",
+            "reason": "The dispatch reasons that WI-0152_REQ_003 requires to contain the entry name a global entry in readable form; `dependsOn` still holds it as declared."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0384_REQ_008_AC_001",
+            "description": "The human output of `work-item next` and the `reason` texts of both dispatch classifications name a valid global entry as `<repository>/<WI>`, one of the own repository as its bare identifier, for request-only work items and for work items with a work-item.json; neither contains `sdlc://` for a dependency that resolves. The `dependsOn` and `dependency` members of the JSON output hold the entries as declared. An invalid entry is still shown as declared."
+          },
+          {
+            "id": "WI-0384_REQ_008_AC_002",
+            "description": "For a work item, request-only or with a work-item.json, that declares at least one work item of another repository, `work-item list` prints a line below the item's line and `work-item summary` a line in its header that starts with `Depends on:` and lists all its dependencies in declaration order in that form; their `--json` output has an optional `dependsOn` member with the entries as declared, which cli-work-item-list/v1 and cli-work-item-summary/v2 accept as an addition in place. For every other work item both commands print, in both forms, exactly what they print today."
+          }
+        ]
+      },
+      {
+        "id": "WI-0384_REQ_009",
+        "name": "definitions-and-documentation",
+        "description": "The planner treats a declared work item of another repository as it treats a bare one, and the agent definitions, SKILL.md and the command help describe the form and say that such a dependency is declared, not only written as prose.",
+        "reason": "Request, Planning and display: \"The planner confirms, extends or corrects these entries as it does bare ones, and copies the kept ones to `work-item.json` unchanged.\" and \"The agent definitions, SKILL.md and command help describe the form and say that such a dependency is declared, not only written as prose.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0384_REQ_009_AC_001",
+            "description": "Step 2 of section 3 of .claude/agents/sdlc-planner.md says that the request's `dependsOn` may hold global references, that the planner confirms, extends or corrects them as bare entries and copies a kept one to work-item.json unchanged; that `wait-planning --on` takes the global form for a work item of another repository that has no work-item.json there; that `<repository-id>` is the normalized origin of that repository, and for a repository without a remote the `repositoryId` of its `.sdlc/binding.json`; and that a work item that was withdrawn, rejected or abandoned is not waited for: the planner leaves it out with its reason, or flags the item when the request still needs it. The dependency check of .claude/agents/sdlc-strategy-reviewer.md names both forms."
+          },
+          {
+            "id": "WI-0384_REQ_009_AC_002",
+            "description": "The section \"sdlc defects and missing features\" of .claude/agents/sdlc-planner.md, SKILL.md section 3.1 and the help of `work-item new` say that a dependency on another repository's work item is declared in `dependsOn` and not only written as prose. SKILL.md also describes the global form and `<name>/<WI>`, what is stored, the refusals, the waits with their causes, the `needs-user` cases, `wait-planning --on`, the display, and the reference of a repository without a remote with its fix; and it names the new schema version. The help of `work-item new` and `work-item new edit` describes the values and refusals of their options, and that of `list`, `summary`, `next` and `dispatch` the display or the hold."
+          }
+        ]
+      },
+      {
+        "id": "WI-0384_REQ_010",
+        "name": "otherwise-unchanged",
+        "description": "Apart from these changes, behavior stays as it is, for bare identifiers in particular, and the gates pass.",
+        "reason": "Request, Declaring: \"Requests with bare identifiers stay valid and keep their bytes and meaning.\"; tests: \"unchanged behavior for bare identifiers\"; Scope limits: \"What `work-item.json` accepts in `dependsOn`, and that a dependency must be complete before implementation, stay as they are.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0384_REQ_010_AC_001",
+            "description": "In a repository whose requests and work-item.json files hold only bare identifiers, `new`, `new edit`, `list`, `summary`, `next`, `dispatch` and the dispatch classification of the agents give the results of today, including the reasons `request waits on dependencies without a work-item.json: WI-0001 (rejected), WI-0002` and `waits for planning of WI-0001 (rejected), WI-0002`, and a cycle of bare identifiers stays `blocked`. A work item with a work-item.json is still held until each dependency is `complete`."
+          },
+          {
+            "id": "WI-0384_REQ_010_AC_002",
+            "description": "Existing tests change only as the implementation task's steps name, no marker or title of an existing test changes, only owned paths change, and `yarn typecheck`, `yarn build`, `yarn test` and `work-item validate` pass."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0384/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a form to the request `dependsOn` with a new request schema version, new accepted values of existing options, an optional member in two JSON responses and new dispatch reasons; requests and commands with bare identifiers behave as before.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
