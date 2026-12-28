@@ -1,0 +1,200 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0349",
+  "status": "planned",
+  "title": "Report the agent runs, rounds and waits of a work item that produced no progress, and the state of the main checkout that holds integrations",
+  "priority": "medium",
+  "authoredBy": "sdlc-implementer WI-0168",
+  "fromRepository": "sdlc",
+  "type": "feature",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Add the read-only state-script command `progress`, which reports from the orchestrator event log, the claims, the locks and Git the agent runs that produced no progress, repeated re-reviews, work items that have stayed in a stage without a commit, silent intervals of the dispatcher and the state of the main checkout that holds integrations. It exits 0 without findings and 1 with any, has a response schema, and the sdlc-steward definition runs it in each process review. It starts, stops and flags nothing.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0349-progress-report",
+      "created": false,
+      "rationale": "Isolates the command, its response schema, the steward definition, SKILL.md and the tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nRepository: sdlc. Found by WI-0168 (research of the reliability failure modes of automated SDLC systems). Its report,\n`.docs/work-items/WI-0168/reliability-failure-modes.md` (on branch `WI-0168-reliability-guardrails` until WI-0168 is\nmerged), names this need as failure mode FM-05 \"Loops and stalls that nothing counts\" and the part of FM-08 \"Concurrent\nwriters on shared state\" that is an uncommitted change in the shared main checkout.\n\nThe orchestrator stops an agent that fails the same precondition twice (`.claude/agents/sdlc-claude-entry.md`, dispatch\ncycle rule 4) and detects stale claims and stale locks (`stale-claim`, `stale-lock` entries of\n`.claude/scripts/sdlc-dispatch-preview.mjs`). Nothing counts runs that end without any new work, a work item's time in\none stage, a silent dispatcher, or the state of the checkout that every integration needs. Evidence from\n`.docs/process-reviews/2026-11-29.md`:\n\n- Issue \"WI-0165 had three re-reviews, none after a conflict and none with a finding\": 3 re-reviews, 44,575 output tokens\n  and 686 seconds of reviewer time; the same file's issue \"One integrator slot serves 42 waiting landings, and re-reviews\n  go stale in its queue\" counts 14 work items with repeated re-reviews in the whole log.\n- Issue \"llm: ten planners were started for requests that build on each other, and the session was ended after 106\n  seconds\": 16 runs, 10 cut off, no plan committed.\n- Issues \"The dispatcher recorded nothing for 3.4 minutes with no question open\" (an integrator slot stood empty for 172\n  seconds with 7 work items in `integrate`) and its recurrence \"The dispatcher stopped for 8 minutes with 12 messages\n  queued\": nothing in sdlc reported either; they were found by reading the log.\n- Issues \"The steward's uncommitted record stopped the integrator twice\" and \"The steward's uncommitted record stopped an\n  integrator (third occurrence)\": integrators end on the precondition \"no modified tracked files\" of the main checkout;\n  the classification reads committed trees only and does not show the checkout's state.\n\n## Required behavior\n\n- An orchestrator state command (the plan chooses the name, for example `STATE progress [--work-item <ID>] [--json]`)\n  reads the repository's event log, its claims and locks, and Git, changes nothing, and reports findings of these kinds,\n  each with the work item or the event it concerns, the evidence (event times, commits) and the threshold it crossed:\n  - `runs-without-progress`: at least N consecutive agent runs of the same role and stage on one work item, each of which\n    ended without a new commit on the work item's context or planning branch between its claim and its release;\n  - `repeated-rereviews`: the number of re-review events of a work item since its last review commit, and how many of the\n    reviews that followed them recorded a finding;\n  - `stage-age`: a work item that has been in its current classification stage longer than T without a commit;\n  - `event-gap`: an interval longer than G with no event in the log while an agent had ended or a start entry was\n    available, with the two events that bound it;\n  - `main-checkout`: the main checkout is not on the primary branch, has modified tracked files (the first lines of\n    `git status --porcelain`), or a lock is held by a holder that is gone.\n- N, T and G are options of the command with defaults chosen by the plan, and the report states the values it used. The\n  exit status is 0 without findings and 1 with any; `--json` has a response schema.\n- The sdlc-steward definition runs it in each process review and records its findings, so the counts that process reviews\n  now compute by hand come from one command.\n\n## Scope limits\n\n- A report only. It starts, stops and flags nothing, changes no cap, and does not change the dispatcher's rule 4,\n  `stewardEvery`, the classification, the claims, or the format of the event log; where the log lacks a field the\n  report needs, the plan names the field and the report says \"unknown\" for it.\n- WI-0175 (flagging the steward and the stability improver after repeated failures) and WI-0241 (a planner that records\n  a planning wait) stay as they are; this report is read, and a later request may let the dispatcher act on it. Wiring it\n  into the dispatcher or a hook is the later request, draft key `WI-0168-implementer-wire-reliability-checks`.\n- It does not measure cost or token use (WI-0239 designs the agent metrics) and does not resume interrupted runs.\n- Keep the output of this work item to a medium size, at most 6 requirements and 15 test cases (the planner's\n  `moderate` budget). When planning finds it larger, the planner splits it into additional work items instead of\n  producing a large one.\n",
+    "sha256": "76295403d75fc2e2c6b9d1e1b0f9a396ad2c94149e7f04460538a83e2e3a80fb"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "progress-command",
+      "description": "Add the module .claude/scripts/sdlc-orchestrator-progress.mjs and the `progress` command of .claude/scripts/sdlc-orchestrator-state.mjs: read the event log, the claims, the locks and Git, and report the five finding kinds with exit status 0 without findings and 1 with any.",
+      "reason": "Request, Required behavior, first four bullets."
+    },
+    {
+      "name": "response-schema",
+      "description": "Add the closed schema schemas/sdlc-orchestrator-progress/v1/sdlc-orchestrator-progress.schema.json of the `--json` response.",
+      "reason": "Request, Required behavior: \"`--json` has a response schema\"."
+    },
+    {
+      "name": "steward-and-documentation",
+      "description": "Have .claude/agents/sdlc-steward.md run the command in each process review and record its findings, and describe the command in SKILL.md and in the usage header of the state script, as the other state commands are.",
+      "reason": "Request, Required behavior, last bullet; SKILL.md by the repository convention that it describes every command."
+    },
+    {
+      "name": "tests",
+      "description": "Add tests/claude-entry-dispatch/WI-0349.test.ts (temporary repositories with real Git history and a written event log) and tests/agent-definitions/WI-0349.test.ts for the steward definition.",
+      "reason": "Every acceptance criterion needs a test that fails if it is violated."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "report-only",
+      "description": "The command starts, stops and flags nothing and changes no cap, the dispatcher's rule 4, `stewardEvery`, the classification, the claims or the format of the event log. It is not wired into the dispatcher or a hook: that is the later request of draft key `WI-0168-implementer-wire-reliability-checks`. WI-0175 and WI-0241 stay as they are.",
+      "reason": "Request, Scope limits, first and second bullets.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-dispatch-agents.ts",
+        ".claude/scripts/sdlc-dispatch-preview.mjs",
+        ".claude/agents/sdlc-claude-entry.md",
+        ".claude/hooks/",
+        "scripts/git_hooks.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-metrics-no-resume",
+      "description": "It does not measure cost or token use (WI-0239 designs the agent metrics) and does not resume interrupted runs.",
+      "reason": "Request, Scope limits, third bullet.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-run-usage.mjs"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0349_REQ_001",
+        "name": "report-command",
+        "description": "`sdlc-orchestrator-state.mjs progress [--repository <path>] [--work-item <ID>] [--repeat <n>] [--stage-age <minutes>] [--event-gap <minutes>] [--json]` must read the event log, the claims, the locks and Git of the repository and change nothing. It reports findings of five kinds (`runs-without-progress`, `repeated-rereviews`, `stage-age`, `event-gap`, `main-checkout`), each with its evidence. A finding of the first four kinds has the work item or the events it concerns and the threshold it crossed. A `main-checkout` finding has no event and no threshold (`null` in `--json`), and names a work item only when it is a stale branch lock's. The thresholds default to 2 (`--repeat`), 1440 minutes (`--stage-age`) and 3 minutes (`--event-gap`), and the report states the values it used. The exit status is 0 without findings and 1 with any. Without `--json` the report is text; with `--json` it is one document of the closed schema `sdlc-orchestrator-progress/v1`.",
+        "reason": "Request, Required behavior, first bullet: \"reads the repository's event log, its claims and locks, and Git, changes nothing, and reports findings of these kinds, each with the work item or the event it concerns, the evidence (event times, commits) and the threshold it crossed\"; fourth bullet: \"N, T and G are options of the command with defaults chosen by the plan, and the report states the values it used. The exit status is 0 without findings and 1 with any; `--json` has a response schema\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0349_REQ_001_AC_001",
+            "description": "A repository with nothing to report exits 0 and one with a finding exits 1. The text and `--json` forms state the three threshold values used (2, 1440 and 3 without options, the given values with them), and each finding has its kind and its evidence: a finding of the first four kinds also its work item or events and its threshold, a `main-checkout` finding no event, a `null` threshold and a work item only when it is a stale branch lock's. The `--json` document validates against the closed schema, which rejects an extra property and an unknown finding kind."
+          },
+          {
+            "id": "WI-0349_REQ_001_AC_002",
+            "description": "A run changes nothing: the event log, the claims, the locks, the item states, the recorded configuration, the refs, the index and the working tree are the same after it as before, with and without findings."
+          },
+          {
+            "id": "WI-0349_REQ_001_AC_003",
+            "description": "With `--work-item <ID>` the report holds only the `runs-without-progress`, `repeated-rereviews` and `stage-age` findings of that work item, and the exit status follows the findings it holds."
+          },
+          {
+            "id": "WI-0349_REQ_001_AC_004",
+            "description": "A `--repeat`, `--stage-age` or `--event-gap` that is not an integer of at least 1, a `--work-item` that is malformed or names no work item of the primary branch, and an unknown option each exit 1 with one line on standard error and nothing on standard output."
+          },
+          {
+            "id": "WI-0349_REQ_001_AC_005",
+            "description": "Apart from the new command, its schema, the sdlc-steward definition, SKILL.md and the new tests, nothing changes: no other state command, the classification, the claims, the event log format or an existing test changes, and typecheck, build, the full test run and the schema gate pass."
+          }
+        ]
+      },
+      {
+        "id": "WI-0349_REQ_002",
+        "name": "runs-without-progress",
+        "description": "A run is a `claim` event of a work item (not of the pseudo work items `steward` and `stability-improver`) with the next `release` or `release-ended` event of that work item; a claim without one is not a run. A run made progress when a commit of the work item has an author date from the time of the claim through the time of the release, to the second. The commits of a work item are those reachable from its context branch, its planning branch `<ID>-planning` or the primary branch whose subject starts with `<ID>:`, and the merge commits of the primary branch that bring such commits in. The command must report one `runs-without-progress` finding for each sequence of at least `--repeat` consecutive runs of one work item with the same agent and stage none of which made progress, with the work item, the agent, the stage, the claim and release times of each run and the threshold.",
+        "reason": "Request, Required behavior, first sub-bullet: \"`runs-without-progress`: at least N consecutive agent runs of the same role and stage on one work item, each of which ended without a new commit on the work item's context or planning branch between its claim and its release\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0349_REQ_002_AC_001",
+            "description": "Two consecutive runs of one agent and stage on one work item without progress yield one finding that names the work item, the agent, the stage and the claim and release times of both runs; with `--repeat 3` they yield none."
+          },
+          {
+            "id": "WI-0349_REQ_002_AC_002",
+            "description": "Two runs without progress yield no finding when a run with progress, or a run of another agent or stage, lies between them; a claim that is not released and the runs of `steward` are not counted."
+          },
+          {
+            "id": "WI-0349_REQ_002_AC_003",
+            "description": "A commit counts when its author date falls in the run: on the context branch, on the planning branch, also after a later rebase gave it a newer committer date; a merge of the work item's branch into the primary branch made during the run counts too, as does a commit that was merged later and, its branches deleted, is left on the primary branch only."
+          }
+        ]
+      },
+      {
+        "id": "WI-0349_REQ_003",
+        "name": "repeated-rereviews",
+        "description": "A review commit of a work item is a commit that changes `task.result` of its review task record. Review commits are dated and ordered by author date, so a rebase does not move one. A review commit is a re-review when a `rereview` event of the work item lies between the previous review commit and it; the last review commit is the newest review commit that is not a re-review. The command must report one `repeated-rereviews` finding for a work item with at least `--repeat` `rereview` events since its last review commit, with the number of those events (`rereviews`), the number of review commits that followed them (`reviews`), how many of those added a finding to the review result (`reviewsWithFindings`), the event times, the commits and the threshold.",
+        "reason": "Request, Required behavior, second sub-bullet: \"`repeated-rereviews`: the number of re-review events of a work item since its last review commit, and how many of the reviews that followed them recorded a finding\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0349_REQ_003_AC_001",
+            "description": "A review commit followed by two `rereview` events, each followed by a re-review commit of which one adds a finding, yields one finding with `rereviews` 2, `reviews` 2 and `reviewsWithFindings` 1, the two event times and the review commits, also when a rebase gave the review commits committer dates later than both events."
+          },
+          {
+            "id": "WI-0349_REQ_003_AC_002",
+            "description": "One `rereview` event since the last review commit yields no finding with the default threshold, and `rereview` events before a later review commit that is not a re-review are not counted."
+          }
+        ]
+      },
+      {
+        "id": "WI-0349_REQ_004",
+        "name": "stage-age-and-event-gap",
+        "description": "The command must report a `stage-age` finding for each work item the dispatch classification lists with a stage other than `other` (which holds the withdrawn, abandoned and rejected ones) whose newest commit (as REQ_002 defines the commits of a work item) and newest event of the log that names it are both older than `--stage-age` minutes, with its stage, that commit, that event (null when the log has none), `stageEnteredAt` `\"unknown\"` (the log records no time at which a work item entered a stage) and the threshold. It must report an `event-gap` finding for two consecutive events of the log when the later follows the earlier by more than `--event-gap` minutes and at least one of the two is a run end (a `release`, `release-ended` or `agent-finished` event), with both events (type, time, and the work item when the event names one), the length of the interval, `agentEndedAt` (the time of the earlier event when that is a run end; `\"unknown\"` when only the later one is, because the log records no time at which an agent ended), `startAvailable` `\"unknown\"` (the log does not record whether a start entry was available) and the threshold.",
+        "reason": "Request, Required behavior, third and fourth sub-bullets: \"`stage-age`: a work item that has been in its current classification stage longer than T without a commit\" and \"`event-gap`: an interval longer than G with no event in the log while an agent had ended or a start entry was available, with the two events that bound it\"; Scope limits: \"where the log lacks a field the report needs, the plan names the field and the report says \\\"unknown\\\" for it\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0349_REQ_004_AC_001",
+            "description": "An open work item whose newest commit and newest event are older than the stage age yields a finding with its stage, that commit, that event and `stageEnteredAt` `\"unknown\"`. An open work item with a newer commit, one with a newer event, a complete work item and a withdrawn one yield none, and none is reported with `--stage-age` above the age."
+          },
+          {
+            "id": "WI-0349_REQ_004_AC_002",
+            "description": "An interval longer than the event gap that a `release`, a `release-ended` or an `agent-finished` event opens or closes yields a finding with both bounding events, `agentEndedAt` (the time of the opening event when that is one of the three, `\"unknown\"` when only the closing event is) and `startAvailable` `\"unknown\"`. A longer interval between two other events, such as a `claim` and a `gate-start`, a shorter interval next to a `release`, and `--event-gap` above the length of the interval yield none."
+          }
+        ]
+      },
+      {
+        "id": "WI-0349_REQ_005",
+        "name": "main-checkout",
+        "description": "The command must report `main-checkout` findings, judged on the main checkout from whichever worktree it runs: the main checkout does not have the primary branch checked out (another branch or a detached HEAD), with what it has; it has tracked files with staged or unstaged changes, with the first lines of its `git status --porcelain` (at most 10); and each lock the dispatch classification reports as `stale-lock` (a holder that is gone), be it the integrator, the main-checkout, the steward or a branch lock, with the lock's name and owner record, a branch lock's also with its work item.",
+        "reason": "Request, Required behavior, fifth sub-bullet: \"`main-checkout`: the main checkout is not on the primary branch, has modified tracked files (the first lines of `git status --porcelain`), or a lock is held by a holder that is gone\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0349_REQ_005_AC_001",
+            "description": "A main checkout on another branch yields a finding that names the branch, one with a detached HEAD yields a finding that says so, and a modified tracked file in it yields a finding with its `git status --porcelain` line, also when the command runs from a linked worktree; a main checkout on the primary branch with only untracked files yields none."
+          },
+          {
+            "id": "WI-0349_REQ_005_AC_002",
+            "description": "Each held lock the classification reports as `stale-lock`, the integrator, main-checkout, steward and branch locks alike, yields a finding with the lock's name and owner record, the branch lock's also naming its work item; a held lock it does not report stale yields none."
+          }
+        ]
+      },
+      {
+        "id": "WI-0349_REQ_006",
+        "name": "steward-runs-the-report",
+        "description": "The sdlc-steward definition must tell the steward to run `STATE progress` in each process review, for each repository the review reads, and to record its findings in the process review.",
+        "reason": "Request, Required behavior, last bullet: \"The sdlc-steward definition runs it in each process review and records its findings, so the counts that process reviews now compute by hand come from one command\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0349_REQ_006_AC_001",
+            "description": "`.claude/agents/sdlc-steward.md` tells the steward to run `STATE progress --repository <path>` for each repository a process review reads and to record the findings in the process review (in mode `proposal-only`, in its report)."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0349/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a state-script command and a response schema; every existing command keeps its behavior.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

@@ -1,0 +1,229 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0349
+taskUid: WI-0349-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Add the progress report and have the steward run it
+objective: Add the `progress` state command with its response schema, the steward instruction, the SKILL.md text and the marked tests of the test strategy.
+references:
+  required:
+    - .docs/work-items/WI-0349/work-item.json
+    - .docs/work-items/WI-0349/steps/WI-0349-10000000-test-strategy.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/agents/sdlc-steward.md
+    - .claude/agents/sdlc-reviewer.md
+    - schemas/sdlc-orchestrator-filing-target/v1/sdlc-orchestrator-filing-target.schema.json
+    - tests/claude-entry-dispatch/WI-0328.test.ts
+    - tests/support/claude-entry-dispatch.ts
+    - tests/support/agent-definitions.ts
+    - SKILL.md
+  informational:
+    - src/core/work-item-dispatch-agents.ts
+    - tests/claude-entry-dispatch/WI-0286.test.ts
+    - tests/claude-entry-dispatch/WI-0324.test.ts
+    - tests/agent-definitions/WI-0314.test.ts
+dependsOn:
+  - WI-0349-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0349/steps/WI-0349-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-orchestrator-progress.mjs
+    - schemas/sdlc-orchestrator-progress/v1/sdlc-orchestrator-progress.schema.json
+    - .claude/agents/sdlc-steward.md
+    - SKILL.md
+    - tests/claude-entry-dispatch/WI-0349.test.ts
+    - tests/agent-definitions/WI-0349.test.ts
+  commitSubject: "WI-0349: feat(orchestrator): add the progress report"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0349
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    changeIntent: feature
+    changeTypes:
+      - production-code
+      - test-code
+      - schema
+      - documentation
+      - configuration
+    inputs:
+      - id: WI-0349-20000000_INPUT-REQ-001
+        kind: requirement
+        purpose: "`sdlc-orchestrator-state.mjs progress [--repository <path>] [--work-item <ID>] [--repeat <n>] [--stage-age <minutes>] [--event-gap <minutes>] [--json]` must read the event log, the claims,
+          the locks and Git of the repository and change nothing. It reports findings of five kinds (`runs-without-progress`, `repeated-rereviews`, `stage-age`, `event-gap`, `main-checkout`), each
+          with its evidence. A finding of the first four kinds has the work item or the events it concerns and the threshold it crossed. A `main-checkout` finding has no event and no threshold (`null`
+          in `--json`), and names a work item only when it is a stale branch lock's. The thresholds default to 2 (`--repeat`), 1440 minutes (`--stage-age`) and 3 minutes (`--event-gap`), and the
+          report states the values it used. The exit status is 0 without findings and 1 with any. Without `--json` the report is text; with `--json` it is one document of the closed schema
+          `sdlc-orchestrator-progress/v1`."
+        ref: WI-0349#work-item.json#requirement/WI-0349_REQ_001
+        required: true
+      - id: WI-0349-20000000_INPUT-REQ-002
+        kind: requirement
+        purpose: A run is a `claim` event of a work item (not of the pseudo work items `steward` and `stability-improver`) with the next `release` or `release-ended` event of that work item; a claim without
+          one is not a run. A run made progress when a commit of the work item has an author date from the time of the claim through the time of the release, to the second. The commits of a work item
+          are those reachable from its context branch, its planning branch `<ID>-planning` or the primary branch whose subject starts with `<ID>:`, and the merge commits of the primary branch that
+          bring such commits in. The command must report one `runs-without-progress` finding for each sequence of at least `--repeat` consecutive runs of one work item with the same agent and stage
+          none of which made progress, with the work item, the agent, the stage, the claim and release times of each run and the threshold.
+        ref: WI-0349#work-item.json#requirement/WI-0349_REQ_002
+        required: true
+      - id: WI-0349-20000000_INPUT-REQ-003
+        kind: requirement
+        purpose: A review commit of a work item is a commit that changes `task.result` of its review task record. Review commits are dated and ordered by author date, so a rebase does not move one. A review
+          commit is a re-review when a `rereview` event of the work item lies between the previous review commit and it; the last review commit is the newest review commit that is not a re-review. The
+          command must report one `repeated-rereviews` finding for a work item with at least `--repeat` `rereview` events since its last review commit, with the number of those events (`rereviews`),
+          the number of review commits that followed them (`reviews`), how many of those added a finding to the review result (`reviewsWithFindings`), the event times, the commits and the threshold.
+        ref: WI-0349#work-item.json#requirement/WI-0349_REQ_003
+        required: true
+      - id: WI-0349-20000000_INPUT-REQ-004
+        kind: requirement
+        purpose: The command must report a `stage-age` finding for each work item the dispatch classification lists with a stage other than `other` (which holds the withdrawn, abandoned and rejected ones)
+          whose newest commit (as REQ_002 defines the commits of a work item) and newest event of the log that names it are both older than `--stage-age` minutes, with its stage, that commit, that
+          event (null when the log has none), `stageEnteredAt` `"unknown"` (the log records no time at which a work item entered a stage) and the threshold. It must report an `event-gap` finding for
+          two consecutive events of the log when the later follows the earlier by more than `--event-gap` minutes and at least one of the two is a run end (a `release`, `release-ended` or
+          `agent-finished` event), with both events (type, time, and the work item when the event names one), the length of the interval, `agentEndedAt` (the time of the earlier event when that is a
+          run end; `"unknown"` when only the later one is, because the log records no time at which an agent ended), `startAvailable` `"unknown"` (the log does not record whether a start entry was
+          available) and the threshold.
+        ref: WI-0349#work-item.json#requirement/WI-0349_REQ_004
+        required: true
+      - id: WI-0349-20000000_INPUT-REQ-005
+        kind: requirement
+        purpose: "The command must report `main-checkout` findings, judged on the main checkout from whichever worktree it runs: the main checkout does not have the primary branch checked out (another branch
+          or a detached HEAD), with what it has; it has tracked files with staged or unstaged changes, with the first lines of its `git status --porcelain` (at most 10); and each lock the dispatch
+          classification reports as `stale-lock` (a holder that is gone), be it the integrator, the main-checkout, the steward or a branch lock, with the lock's name and owner record, a branch lock's
+          also with its work item."
+        ref: WI-0349#work-item.json#requirement/WI-0349_REQ_005
+        required: true
+      - id: WI-0349-20000000_INPUT-REQ-006
+        kind: requirement
+        purpose: The sdlc-steward definition must tell the steward to run `STATE progress` in each process review, for each repository the review reads, and to record its findings in the process review.
+        ref: WI-0349#work-item.json#requirement/WI-0349_REQ_006
+        required: true
+    nonGoals:
+      - Do not start, stop, flag or write anything from the command, and do not wire it into the dispatcher, a Git hook or the agent guard.
+      - Do not change the classification, the claims, the event log format, any other state command or any other agent definition.
+      - Do not measure cost or token use and do not resume runs.
+      - Do not change an existing test.
+    objectives:
+      - id: WI-0349-20000000_OBJ-001
+        inputRefs:
+          - WI-0349-20000000_INPUT-REQ-001
+        statement: The command, its options, output, exit status, schema and refusals are as stated, and it changes nothing.
+        testCaseRefs:
+          - WI-0349-10000000#test-case/WI-0349-10000000_TC-REPORT-CONTRACT
+          - WI-0349-10000000#test-case/WI-0349-10000000_TC-CHANGES-NOTHING
+          - WI-0349-10000000#test-case/WI-0349-10000000_TC-WORK-ITEM-FILTER
+          - WI-0349-10000000#test-case/WI-0349-10000000_TC-REFUSALS
+          - WI-0349-10000000#test-case/WI-0349-10000000_TC-GATES
+      - id: WI-0349-20000000_OBJ-002
+        inputRefs:
+          - WI-0349-20000000_INPUT-REQ-002
+          - WI-0349-20000000_INPUT-REQ-003
+        statement: Runs without progress and repeated re-reviews are counted as stated.
+        testCaseRefs:
+          - WI-0349-10000000#test-case/WI-0349-10000000_TC-RUNS-STREAK
+          - WI-0349-10000000#test-case/WI-0349-10000000_TC-RUNS-BROKEN
+          - WI-0349-10000000#test-case/WI-0349-10000000_TC-RUNS-COMMITS
+          - WI-0349-10000000#test-case/WI-0349-10000000_TC-REREVIEWS-COUNTED
+          - WI-0349-10000000#test-case/WI-0349-10000000_TC-REREVIEWS-RESET
+      - id: WI-0349-20000000_OBJ-003
+        inputRefs:
+          - WI-0349-20000000_INPUT-REQ-004
+          - WI-0349-20000000_INPUT-REQ-005
+        statement: Stage age, event gaps and the main checkout are reported as stated.
+        testCaseRefs:
+          - WI-0349-10000000#test-case/WI-0349-10000000_TC-STAGE-AGE
+          - WI-0349-10000000#test-case/WI-0349-10000000_TC-EVENT-GAP
+          - WI-0349-10000000#test-case/WI-0349-10000000_TC-CHECKOUT-STATE
+          - WI-0349-10000000#test-case/WI-0349-10000000_TC-STALE-LOCKS
+      - id: WI-0349-20000000_OBJ-004
+        inputRefs:
+          - WI-0349-20000000_INPUT-REQ-006
+        statement: The steward runs the report in each process review and records its findings.
+        testCaseRefs:
+          - WI-0349-10000000#test-case/WI-0349-10000000_TC-STEWARD-DEFINITION
+    ownedPaths:
+      - .docs/work-items/WI-0349/steps/WI-0349-20000000-implementation.yaml
+      - .claude/scripts/sdlc-orchestrator-state.mjs
+      - .claude/scripts/sdlc-orchestrator-progress.mjs
+      - schemas/sdlc-orchestrator-progress/v1/sdlc-orchestrator-progress.schema.json
+      - .claude/agents/sdlc-steward.md
+      - SKILL.md
+      - tests/claude-entry-dispatch/WI-0349.test.ts
+      - tests/agent-definitions/WI-0349.test.ts
+    steps:
+      - "Ordering: many open work items also own .claude/scripts/sdlc-orchestrator-state.mjs or SKILL.md (among them WI-0160, WI-0194, WI-0325, WI-0327, WI-0333, WI-0338, WI-0345, WI-0352), and
+        WI-0168, WI-0194, WI-0347 and WI-0367 own .claude/agents/sdlc-steward.md. If one of them landed first, rebase onto the primary branch before you edit, add your lines to the files as they are
+        then and keep every line the other work item added. WI-0338 resolves the primary branch in one place: if it landed, use its resolver. If a work item moved or removed code this task changes,
+        request the paths where the code then lives with `STATE scope-request` and the wording of each criterion and test case that names the old place with `STATE amend-request`; neither is a reason
+        to stop or to flag the work item."
+      - "New files, which do not exist on master: .claude/scripts/sdlc-orchestrator-progress.mjs, schemas/sdlc-orchestrator-progress/v1/sdlc-orchestrator-progress.schema.json,
+        tests/claude-entry-dispatch/WI-0349.test.ts and tests/agent-definitions/WI-0349.test.ts."
+      - "Command: add `progress` to the commands of sdlc-orchestrator-state.mjs, with its logic in the new module sdlc-orchestrator-progress.mjs, and describe it in the usage header. `--json` takes no
+        value, which the script's option parser does not accept today; handle it for this command without changing how other commands parse. Thresholds: `--repeat` 2, `--stage-age` 1440, `--event-gap`
+        3, integers of at least 1. A refusal is a UsageError (one stderr line, exit 1). Exit 0 without findings, 1 with any."
+      - "Read-only: call no logEvent and write no file. Take the open work items, their stages and the stale-lock entries from `classifyRepository(checkout, { config:
+        sessionConfiguration(checkout).config })`, with `checkout` the main checkout (`mainCheckout` of sdlc-orchestrator-lib.mjs) from whichever worktree the command runs, since the steward lock is
+        judged by the repository its owner record names. `sessionConfiguration` does not store a changed configuration, as `reloadConfig` would. Run Git with `--no-optional-locks` where a command
+        could refresh the index. A missing event log yields no finding from it, and a line that is not a JSON object is passed over."
+      - "Data: the log is <git-common-dir>/sdlc-orchestrator/events.jsonl; runs come from claim, release and release-ended events, re-reviews from rereview events. Commits of a work item and review
+        commits are as the requirements define them; compare author dates with event times at second precision, for review commits too. A planner's `git reset --soft` removes earlier planning commits
+        from the branch, so an earlier planning run can read as without progress; do not try to recover them. State in SKILL.md that the report reads only what the log and Git still hold."
+      - "main-checkout: judge the main checkout (`mainCheckout` of sdlc-orchestrator-lib.mjs, or `mainCheckoutFindings`); the modified-file evidence is the first 10 lines of `git status --porcelain
+        --untracked-files=no`; the stale locks are the classification's `stale-lock` attention entries of all four lock names, not a new rule, and a branch lock's entry carries its work item."
+      - 'Schema: schemas/sdlc-orchestrator-progress/v1/sdlc-orchestrator-progress.schema.json with `$id` https://schemas.handschuh.dev/sdlc/orchestrator-progress/v1, closed objects, a `schema` const,
+        the thresholds, the `--work-item` value or null and the findings discriminated by `kind`, following the filing-target schema. A main-checkout finding has a null threshold, no event, and a work
+        item only for a branch lock; `agentEndedAt` of an event-gap finding is a time or `"unknown"`.'
+      - 'Definition and SKILL.md: in .claude/agents/sdlc-steward.md, under Evidence and Record, tell the steward to run `STATE progress --repository <path>` for each repository it reads (exit 1 means
+        findings, not a failed command) and to record the findings in the process review, or in its report in mode `proposal-only`; keep the existing sentences that tests pin. In SKILL.md describe the
+        command, its finding kinds, thresholds, exit statuses, the fields that can be "unknown" (`stageEnteredAt`, `agentEndedAt`, `startAvailable`) and the schema, where the state-script commands are
+        described.'
+      - "Tests: write the 13 executable cases that run the command in tests/claude-entry-dispatch/WI-0349.test.ts, following tests/claude-entry-dispatch/WI-0328.test.ts and the helpers of
+        tests/support/claude-entry-dispatch.ts, and TC-STEWARD-DEFINITION in tests/agent-definitions/WI-0349.test.ts. Mark each executable test with exactly one `// SDLC-TEST-CASE: <id>` line directly
+        above it, with the id in the test title. Then run the gates of TC-GATES through STATE gate-run and record a verification.tests entry."
+    summary: sdlc-orchestrator-progress.mjs and the `progress` command of the state script report the five finding kinds with the orchestrator-progress/v1 schema; the steward definition runs it, SKILL.md
+      describes it and the marked tests prove it.
+  result: null
