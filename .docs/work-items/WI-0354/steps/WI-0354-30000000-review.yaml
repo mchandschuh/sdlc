@@ -1,0 +1,132 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0354
+taskUid: WI-0354-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0354-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review sdlc install
+objective: Independently review the WI-0354 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0354/work-item.json
+  - .docs/work-items/WI-0354/steps/WI-0354-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0354/steps/WI-0354-20000000-implementation.yaml
+  - .docs/work-items/WI-0353/work-item.json
+  - .docs/work-items/WI-0331/work-item.json
+  - scripts/install.mjs
+  - src/core/repository-bind.ts
+  - src/core/bundle-launch.ts
+  - src/core/skill-links.ts
+  informational:
+  - scripts/bootstrap-template.mjs
+  - README.md
+  - SKILL.md
+  - tests/support/installer.ts
+  - tests/support/bootstrap.ts
+dependsOn:
+- WI-0354-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0354/steps/WI-0354-30000000-review.yaml
+  commitSubject: 'WI-0354: review(installer): inspect sdlc install'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0354
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the selectors, the two sources and the report, the trust decision and the cleanup, the setup with its options, the refusals before the first write, the rerun and the dry run, the JSON document and its schema, the launch line, the help and the two documents, the reuse of the existing code, the scope limits, the new tests, the diff scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0354-20000000
+      result:
+        ref: WI-0354-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: At most one selector is accepted and two exit 2; a version (with or without a leading `v`), `--latest-tag` (pre-release tags ignored, versions compared numerically), `--latest`, `--bundle <id>` and no selector each choose the bundle WI-0354_REQ_001 states; a selector that names nothing usable exits 1 and changes nothing.
+      purpose: Verify the selectors.
+      required: true
+      evidenceRefs: &id001
+      - WI-0354-20000000#result/implementation
+    - id: CRIT-002
+      statement: The lookup uses Git only, GitHub first and then the local checkout (`--sdlc <path>`, otherwise `sdlcSourceRepository`, which is only read); `--sdlc` and `--offline` skip GitHub; the output names the source, the tag or branch, the commit and the bundle id, the reason of a fallback, a newer release tag of the local checkout and a tag with two commits; a version neither source has fails with one line that names both places and changes nothing.
+      purpose: Verify the sources and the report.
+      required: true
+      evidenceRefs: *id001
+    - id: CRIT-003
+      statement: An installed bundle of the resolved commit is reused without a build; the trust decision precedes every Git command that names the URL, `--ci` never asks and fails for an untrusted URL without a fallback, and a URL trusted by `--yes` or an answer is listed only once the bundle is installed; the temporary directory is removed on success, failure and SIGINT, SIGTERM and SIGHUP; the local checkout's branch, index, working tree and refs are untouched and its uncommitted changes are not built.
+      purpose: Verify the fetch.
+      required: true
+      evidenceRefs: *id001
+    - id: CRIT-004
+      statement: A run installs the bundle, the shim, the registry entry, the Git hooks and the `info/exclude` line and binds in one commit with the refusals of `sdlc bind`; `--no-bind`, `--allow-downgrade`, `--primary-branch` (as WI-0353 defines it), `--skill` and `--repository` behave as WI-0354_REQ_005 states; every refusal precedes the first write; a rerun makes no commit, also through the shim with another running version; `--dry-run` writes nothing and leaves no temporary directory; a failing step leaves the repository unbound.
+      purpose: Verify the setup, the refusals, the rerun, the dry run and failures.
+      required: true
+      evidenceRefs: *id001
+    - id: CRIT-005
+      statement: 'A successful run ends by naming `sdlc launch`; `--json` prints exactly one document that validates against the closed schema schemas/sdlc-cli-install/v1/sdlc-cli-install.schema.json and agrees with the run; `sdlc launch` without a binding exits 3 with `fix: sdlc install` while `sdlc skill install` keeps `fix: sdlc bind`; `sdlc --help` lists `install` under Setup and `sdlc install --help` lists every option; README.md and SKILL.md describe the command as WI-0354_REQ_008_AC_003 states (inspected for the case of the documents, with the passages named), and the Quick start still meets WI-0331_REQ_015.'
+      purpose: Verify the report, the launch line, the help and the documents.
+      required: true
+      evidenceRefs: *id001
+    - id: CRIT-006
+      statement: No step has a second implementation (inspected for the case of the diff, naming for each step the one file that defines it and how the command reaches it); each extension of existing code leaves the existing invocations of scripts/install.mjs, `sdlc bind` and `sdlc skill install` behaving as before; the trust decision and the handling of `trusted-sources.json` exist once under src/.
+      purpose: Verify the reuse.
+      required: true
+      evidenceRefs: *id001
+    - id: CRIT-007
+      statement: Only the owned paths and WI-0354 records change, and none of scripts/bootstrap-template.mjs, scripts/init-template.mjs, scripts/init-sh-template.sh, scripts/sdlc-shim.mjs and scripts/build-bundle.mjs; nothing is pushed or tagged and no setting, `current.json` or other binding is written; of the existing tests only the pinned-list entries and the re-pinned literals the plan names change, and the test of WI-0331 keeps its marker and title; each executable test case has exactly one marked test that would fail without the change; the gates pass on the final tip.
+      purpose: Verify the scope limits, the unchanged behavior and traceability.
+      required: true
+      evidenceRefs: *id001
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0354-20000000#result/implementation
+      purpose: Inspect the command, the changed installer, bind and skill code, the schema, the documents and the tests.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not prove the behavior against GitHub or a hosted remote, and does not approve deployment or a release.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0354/steps/WI-0354-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
