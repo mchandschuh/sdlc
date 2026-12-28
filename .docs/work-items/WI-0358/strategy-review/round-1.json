@@ -1,0 +1,76 @@
+{
+  "workItemId": "WI-0358",
+  "round": 1,
+  "commit": "ac7e652ad437775f04ed1cc36c8b87c432eaddbe",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0358_REQ_003_AC_002 and WI-0358_REQ_004_AC_003 (TC-VALIDATE-FINDINGS, TC-EDIT-REFUSALS)",
+      "problem": "The request says `validate` checks the configuration and `add`, `remove` and `move` refuse an invalid result. The contract (.docs/release-stage-contract.md on WI-0356-release-stage-contract) makes two combinations errors that neither a schema nor the planned runner refuses: line 81-82, `A stage, destination or environment that has its own action and also settings for one of its steps, both written in the same place, is an error`; line 164-165, ids of one phase are unique after the layers are combined, `a repeated id is an error`. The release-config schema on that branch has no rule for either, and the WI-0357 implementation record (line 308-309) says the runner validates against the schemas and `refuses a double definition and a central pin`. WI-0358_REQ_003 lists only those two runner refusals. So on a release.json with `package.build`, `add --stage package --phase action` can be written and `validate` can call it valid, although the action then replaces the build step; an id already in the deploy stage `pre` of release.json can be added to the `pre` of an environment file. Every criterion and case still passes.",
+      "fix": "State in WI-0358_REQ_003 that these two contract rules are findings of `validate` (checked in src/core/release-config/ where the landed runner does not refuse them, since the runner's run behavior is a non-goal). Add the two problems to WI-0358_REQ_003_AC_002 and TC-VALIDATE-FINDINGS (stage `action` beside a step setting in release.json; one id in the deploy `pre` of release.json and of environments/production.json), and add one refused `add` of the first or second kind, whose file is schema-valid, to WI-0358_REQ_004_AC_003 and TC-EDIT-REFUSALS. No new test case is needed."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0358_REQ_006_AC_001, WI-0358_REQ_005_AC_001 (TC-MIGRATE, TC-SETTINGS-NEW-PLACE)",
+      "problem": "TC-MIGRATE compares `the release gates, the version files and the content check` of two `release check` reports. WI-0340_REQ_008_AC_001 lists the release gates and the installed-result check as report members, not version files or a content check (WI-0340_REQ_002_AC_002 says `uses and reports`, so the landed v2 report is unverified). TC-SETTINGS-NEW-PLACE requires `the two reports are equal` across two repositories with different commits, while the report names at least the baseline commit.",
+      "fix": "Word both comparisons as: the same version, release gates, installed-result check and outcomes of gates `versions` and `content` (commit ids excluded); the version files in force are shown by gate `versions` failing on a changed file, and the content check by the command having run."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0358-10000000_TC-INIT-DETERMINED, TC-INIT-ASKS, TC-INIT-EXISTING-FILE, TC-NO-COMMIT",
+      "problem": "These target the CLI run `in the test process` but need standard input at its end or an answer line. tests/support/in-process.ts replaces only environment, working directory and console, and its header says to use a process of its own for `standard input`. Also TC-INIT-ASKS asks for `one line on standard error` in refused runs, although WI-0358_REQ_001 asks the question on standard error before it reads the answer.",
+      "fix": "Target a process of its own for the runs that give standard input, and word the refusals as one error line besides the question."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0358_REQ_005_AC_002 (TC-SETTINGS-BOTH-PLACES)",
+      "problem": "The only invalid new-place value that `release check` must refuse is an absolute path. A misspelled member of `settings` (for example `versionfiles`) or a committed release.json that is not JSON could be ignored, so gate `versions` passes without version files. The old place refuses an unknown member (WI-0340_REQ_002_AC_003).",
+      "fix": "Add to the criterion and to the third step of the case: a committed `settings` with an unknown member makes `release check` exit 1 with one line that names .sdlc/release/release.json and the member."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0358_REQ_002 (TC-SHOW-COMBINED)",
+      "problem": "`gates` taken from the top-level `gates` of .sdlc/config.json is what WI-0358_REQ_005 calls the default, and REQ_002 prints a default with the layer `built-in` and no file. The value is written in a file, and the request asks for `the layer and file of each value`. No case covers it (the case sets `release.gates`).",
+      "fix": "Say in REQ_002 that inherited gates are shown with the layer `repository` and the file .sdlc/config.json, and assert it with one further `show` run in TC-SHOW-COMBINED."
+    },
+    {
+      "id": "SR-6",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0358_REQ_004_AC_001 (TC-ADD)",
+      "problem": "The criterion requires `add` for an environment that no file holds to create it. TC-ADD only adds `a new invocation of an environment that is in environments/<name>.json`, so the creation of an environment is not tested.",
+      "fix": "Add one `add` for an environment no file holds to TC-ADD and assert that it is written into the file that holds the deploy stage."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-5", "SR-6"],
+    "2": ["SR-1", "SR-4"],
+    "3": "pass",
+    "4": ["SR-2"],
+    "5": "pass",
+    "6": ["SR-3"],
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "WI-0356, WI-0357 and WI-0340 are not on master; the contract and schema were read on the WI-0356 context branch, the runner and release check only from their records on master.",
+    "The members of the sdlc-cli-release-check/v2 report as they will land (SR-2).",
+    "Whether the landed runner refuses a repeated id or a stage action beside step settings (SR-1); its plan names only double definitions and a central pin.",
+    "The format of the `release run --dry-run` listing that TC-SHOW-MATCHES-DRY-RUN parses: the WI-0357 plan adds no --json and the command does not exist yet.",
+    "No test, typecheck or build was run."
+  ]
+}

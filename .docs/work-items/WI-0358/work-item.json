@@ -1,0 +1,338 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0358",
+  "status": "planned",
+  "title": "Release configuration commands: init, show, validate, add, remove and move for .sdlc/release/",
+  "type": "feature",
+  "priority": "high",
+  "authoredBy": "Claude Code session (owner request)",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Add the commands that set up, show, check and change the release configuration under `.sdlc/release/`, and move the release settings of WI-0340 there. `sdlc release init` writes a small `release.json` for the repository, asks only what it cannot determine and never replaces an existing file. `sdlc release config show` prints the combined configuration of the working tree with the layer and file of each value, and `sdlc release config validate` checks it, both through the checking and combining code of the stage runner (WI-0357). `sdlc release config add`, `remove` and `move` change one invocation, addressed by stage, step, phase and `id`, keep the rest of the file byte for byte and refuse an invalid result. The settings `gates`, `installedCheck`, `versionFiles` and `contentCheck` get a place under `.sdlc/release/`, the member `settings` of `release.json`: `sdlc release check` and `sdlc release baseline` read them there and still in `.sdlc/config.json`, the same setting in both places is an error that names both, and `sdlc release config migrate` moves them. Every command has `--json` output with a closed schema and follows the command help standard. No command commits, and no central configuration source is read.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0358-release-config-commands",
+      "created": false,
+      "rationale": "Isolates the seven commands, the settings member of the release configuration schema, the report schemas, the contract document change and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nThe stages are configured in files under `.sdlc/release/`. The usual setup should take one command, and a user should be able to see\nwhat will run and why. WI-0340 puts its `release` settings in `.sdlc/config.json`, which would leave release configuration in two\nplaces.\n\nPart of the release delivery design the owner approved on 2026-12-23. The owner requires this set for the ongoing Vector\nintake work.\n\n## Required behavior\n\n- `sdlc release init` writes a small `release.json` for the repository, asks only what it cannot determine, and never replaces an\n  existing file. `--yes` accepts the suggestions.\n- `sdlc release config show` prints the combined configuration with the layer and file of each value; `validate` checks it.\n- `add`, `remove` and `move` change one invocation by stage, step, phase and `id`. They keep the order and the rest of the file,\n  refuse an invalid result, and make no commit.\n- The `release` settings of WI-0340 move from `.sdlc/config.json` to `.sdlc/release/`. The old place is still read; the same\n  setting in both places is an error that names both. One command moves them.\n- Every command has `--json` output with a schema and follows the command help standard.\n\n## Scope limits\n\nNo central configuration source, and no command that commits.\n",
+    "sha256": "dd3f50bb2b7993a8582e313213997fad8c220a6b21bd843b76663b642655c26f"
+  },
+  "dependsOn": [
+    "WI-0357",
+    "WI-0340",
+    "WI-0356"
+  ],
+  "scope": [
+    {
+      "name": "init-command",
+      "description": "Add `sdlc release init` (src/cli/commands/release/init.command.ts): it determines the version files, asks for them only when it cannot, and writes `.sdlc/release/release.json` when none exists.",
+      "reason": "Request: \"`sdlc release init` writes a small `release.json` for the repository, asks only what it cannot determine, and never replaces an existing file. `--yes` accepts the suggestions.\""
+    },
+    {
+      "name": "show-and-validate",
+      "description": "Add `sdlc release config show` and `sdlc release config validate`, which read the working tree and use the checking and combining code of the stage runner under src/core/release-runner/, made callable for the files of a working tree.",
+      "reason": "Request: \"`sdlc release config show` prints the combined configuration with the layer and file of each value; `validate` checks it.\""
+    },
+    {
+      "name": "edit-commands",
+      "description": "Add `sdlc release config add`, `remove` and `move`, which change one invocation in one file under `.sdlc/release/` and keep every other byte of it.",
+      "reason": "Request: \"`add`, `remove` and `move` change one invocation by stage, step, phase and `id`. They keep the order and the rest of the file, refuse an invalid result, and make no commit.\""
+    },
+    {
+      "name": "settings-place",
+      "description": "Add the member `settings` to schemas/sdlc-release-config/v1/sdlc-release-config.schema.json, state the place in .docs/release-stage-contract.md, add the one function that resolves the release settings from both places, and make `sdlc release check` and `sdlc release baseline` (src/core/release-check.ts, src/core/release-baseline.ts) use it.",
+      "reason": "Request: \"The `release` settings of WI-0340 move from `.sdlc/config.json` to `.sdlc/release/`. The old place is still read; the same setting in both places is an error that names both.\""
+    },
+    {
+      "name": "settings-migration",
+      "description": "Add `sdlc release config migrate`, which moves `release` of `.sdlc/config.json` into `settings` of `.sdlc/release/release.json` in the working tree.",
+      "reason": "Request: \"One command moves them.\""
+    },
+    {
+      "name": "reports-and-help",
+      "description": "Add the five closed report schemas, the help metadata, golden help files and characterization rows of the seven commands, and the `release config` group.",
+      "reason": "Request: \"Every command has `--json` output with a schema and follows the command help standard.\""
+    },
+    {
+      "name": "guide",
+      "description": "Describe the seven commands and the place of the release settings in SKILL.md (the command table and the text on the release settings).",
+      "reason": "SKILL.md section 2 lists every command, and the work item that changes the process updates the guide."
+    },
+    {
+      "name": "tests",
+      "description": "Add the marked tests in tests/release/WI-0358.test.ts with their helpers in tests/support/release-config.ts.",
+      "reason": "Every acceptance criterion is proven by a test case of the WI-0358 strategy."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-central-configuration-source",
+      "description": "Build no central configuration source and no code that fetches, verifies, reads or applies a central layer. A configuration that pins one is refused, as the stage runner refuses it.",
+      "reason": "Scope limit: \"No central configuration source\".",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-command-that-commits",
+      "description": "Add no command and no option that stages, commits, tags or pushes, no Git hook check of the release configuration and no agent guard rule: the request names none.",
+      "reason": "Scope limit: \"no command that commits.\"",
+      "forbiddenFileWrites": [
+        ".claude/hooks/",
+        ".claude/agents/",
+        ".claude/scripts/",
+        "scripts/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "old-place-stays-readable",
+      "description": "Do not remove or change the `release` key of the sdlc configuration: its schema, its defaults and its value checks stay as WI-0340 leaves them, because the old place is still read. Add no warning and no end date for the old place.",
+      "reason": "Request: \"The old place is still read\".",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-config/",
+        "config/defaults.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-configuration-for-this-repository",
+      "description": "Commit no release configuration and move no setting for the sdlc repository itself: WI-0366 configures its release.",
+      "reason": "The request asks for the commands. WI-0366 depends on this work item and commits the sdlc repository's `.sdlc/release/`.",
+      "forbiddenFileWrites": [
+        ".sdlc/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "runner-and-contract-otherwise-unchanged",
+      "description": "Do not change what a run of a stage executes, the run record, or the arguments and output of `sdlc release run`; the code under src/core/release-runner/ changes only so that its loading, checking and combining can be called for the files of a working tree. Of the contract of WI-0356, change only the release configuration schema (the member `settings`) and the document where it describes the release settings and names these commands.",
+      "reason": "The request asks for the configuration commands and the move of the settings, not for a change of the runner or of the rest of the contract.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-release-stage-config/",
+        "schemas/sdlc-release-environment/",
+        "schemas/sdlc-release-description/",
+        "schemas/sdlc-release-event/",
+        "schemas/sdlc-release-invocation-output/",
+        "schemas/sdlc-release-stage-receipt/",
+        "schemas/sdlc-release-run/",
+        "src/cli/commands/release/run.command.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-stage-or-delivery",
+      "description": "Add no stage action, no built-in layer, no `sdlc release deliver`, no receipt and nothing that releases, packages, publishes or deploys. `init` configures no stage.",
+      "reason": "The stages are WI-0359 to WI-0363, and automatic release is WI-0343.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-other-process-documents",
+      "description": "Do not change .docs/release-methodology.md or README.md.",
+      "reason": "The request names neither document, and .docs/release-methodology.md (WI-0159) already says that WI-0358 moves the release settings to `.sdlc/release/`.",
+      "forbiddenFileWrites": [
+        ".docs/release-methodology.md",
+        "README.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write this repository's own .docs data, tags or `.sdlc/` directory, the user's HOME, sdlc home or Git configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0358_REQ_001",
+        "name": "init",
+        "description": "`sdlc release init [--yes] [--json]` must write a small `.sdlc/release/release.json` for the repository into the working tree of the checkout it runs in, creating `.sdlc/release/` when it is missing. The file holds `schema` and, where the version files are determined or given, `settings.versionFiles` (WI-0358_REQ_005), and nothing else, and it validates against the release configuration schema. The command determines the version files from the repository: the JSON files that Git tracks at the root of the repository whose top-level `version` holds a version `X.Y.Z`, each as an entry with its path and the pointer `/version`, in the order of their paths. They are determined when at least one such file exists and all of them hold the same version. The command asks only what it cannot determine: when the version files are not determined, it asks for them once, on standard error, with a suggestion (no version files), and reads the answer as one line from standard input. An empty line takes the suggestion; any other line lists the entries as `<path>:<pointer>`, separated by commas. `--yes` accepts the suggestion and reads no input. The command never replaces an existing file, and it writes no setting that `release` of `.sdlc/config.json` in the working tree already sets, so that it never puts a setting in both places.",
+        "reason": "Request, \"Required behavior\": \"`sdlc release init` writes a small `release.json` for the repository, asks only what it cannot determine, and never replaces an existing file. `--yes` accepts the suggestions.\" Observed need: \"The usual setup should take one command\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0358_REQ_001_AC_001",
+            "description": "In a repository that tracks `package.json` and `package-lock.json` at its root, both with the top-level `version` `1.4.2`, and a JSON file with a `version` in a subdirectory, `sdlc release init` with standard input at its end exits 0 without asking, and writes `.sdlc/release/release.json` with exactly `schema` and `settings.versionFiles`, which names `package-lock.json` and `package.json`, in that order, each with the pointer `/version`, and not the file in the subdirectory. `sdlc release config validate` then exits 0. In the same repository with `release.versionFiles` set in `.sdlc/config.json`, the command asks nothing and the written file holds only `schema`."
+          },
+          {
+            "id": "WI-0358_REQ_001_AC_002",
+            "description": "In a repository whose two tracked root JSON files hold different versions, and in one that tracks no JSON file with a version, `sdlc release init` prints one question on standard error that names the suggestion. With the answer line `package.json:/version` it writes `settings.versionFiles` with exactly that entry. With an empty answer line, and with `--yes` while standard input is at its end, it writes the file with only `schema`. With standard input at its end and without `--yes`, it exits 1 and prints on standard error, besides the question, one line that names `--yes`, and writes no file. An answer that is not a list of `<path>:<pointer>` entries, and one whose entry the release configuration schema rejects (an absolute path), exit 1 with one line besides the question and write no file."
+          },
+          {
+            "id": "WI-0358_REQ_001_AC_003",
+            "description": "When `.sdlc/release/release.json` exists in the working tree, whatever it holds (a valid configuration, an empty file, text that is not JSON), `sdlc release init` exits 1, with and without `--yes` and `--json`, with one line on standard error that names the file, asks nothing, and leaves the bytes of the file as they were."
+          }
+        ]
+      },
+      {
+        "id": "WI-0358_REQ_002",
+        "name": "show",
+        "description": "`sdlc release config show [--json]` must print the combined configuration of the checkout it runs in, with the layer and the file of each value. It reads the files of the working tree: `release.json`, the stage files and the environment files under `.sdlc/release/`, and `release` of `.sdlc/config.json`, the old place of the release settings. It checks and combines them with the code of the stage runner (WI-0357), not with a second implementation. For each configured stage, for each destination of `publish` and for each environment of `deploy`, it prints the invocations in the order in which a run executes them, each with its step when it belongs to one, its phase, its `id`, what it runs, its layer and the file it is written in, and each retry setting in force there with the layer and the file that set it. It prints each of the four release settings (WI-0358_REQ_005) with its value, the layer `repository` and the file that sets it, `.sdlc/release/release.json` or `.sdlc/config.json`. Release gates that neither place sets and that come from the top-level `gates` of `.sdlc/config.json` are printed with the layer `repository` and that file. A setting that no file sets is printed with the default WI-0340_REQ_002 gives it and the layer `built-in`. A configuration that `sdlc release config validate` refuses is not printed. The command writes nothing.",
+        "reason": "Request, \"Required behavior\": \"`sdlc release config show` prints the combined configuration with the layer and file of each value\". Observed need: \"a user should be able to see what will run and why.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0358_REQ_002_AC_001",
+            "description": "For a working tree whose configuration is spread over `release.json` (a `package` stage with a stage `pre`, a step written as a plain string and a retry default; `deploy` with `pre` and `post`; and `settings.versionFiles`), `publish.stage.json` (one destination) and `environments/production.json` (its own `pre`, an `apply` written as a plain string and a retry setting), and whose `.sdlc/config.json` sets `release.gates`, the output names every invocation of the `package` stage, of the destination and of the environment `production`, in run order, each with its step, its phase, the `id` (for a plain string the `id` the contract gives it), what it runs, its layer (`repository` or `environment`) and the file it is written in. It names the retry setting in force for `production` with the environment file and the one for `package` with `release.json`. It names `versionFiles` with `.sdlc/release/release.json` and `gates` with `.sdlc/config.json`, both with the layer `repository`, and `installedCheck` and `contentCheck` with their default and the layer `built-in`. With `release` taken out of that `.sdlc/config.json` and `gates` set at its top level, the output names `gates` with those top-level gates as its value, `.sdlc/config.json` and the layer `repository`. An edit to one of the files that is not committed is shown."
+          },
+          {
+            "id": "WI-0358_REQ_002_AC_002",
+            "description": "For the same configuration committed, the sequence of invocations (step, phase, `id` and layer) that `show` prints for the `package` stage, for the destination and for the environment `production` equals, entry for entry, the sequence that `sdlc release run package --dry-run`, `sdlc release run publish --destination <name> --dry-run` and `sdlc release run deploy --environment production --dry-run` print."
+          },
+          {
+            "id": "WI-0358_REQ_002_AC_003",
+            "description": "In a repository without `.sdlc/release/` and without `release` in `.sdlc/config.json`, `show` exits 0 and says that no stage is configured. For a configuration that `validate` refuses, `show` exits 1, with and without `--json`, with the findings on standard error and nothing on standard output. In both cases, and after a run that prints a configuration, `HEAD`, the refs, the index and the output of `git status --porcelain --ignored` are the same as before."
+          }
+        ]
+      },
+      {
+        "id": "WI-0358_REQ_003",
+        "name": "validate",
+        "description": "`sdlc release config validate [--json]` must check the configuration that `show` reads, in the working tree: every file against its schema of WI-0356; every rule by which the stage runner refuses a configuration before a run starts (WI-0357_REQ_002_AC_001: a stage or an environment defined in two places, and a pinned central layer, which no sdlc program reads), for every configured stage, destination and environment, through the runner's own checking code; the five rules by which the contract document (.docs/release-stage-contract.md) makes a configuration of a repository an error and that no schema expresses; and the release settings, by the value rules of WI-0340_REQ_002 and the rule of WI-0358_REQ_005 for a setting in both places. The five rules are: a stage, destination or environment that has its own `action` and also a setting for one of its steps, both written in the same place; a `pre` or `post` of a step that never runs, because the `action` of its stage runs and the layer that sets that `action`, or a more specific layer, sets the `pre` or `post`; an `id` that one phase of one stage, destination, environment or step holds more than once after the layers are combined; a stage file whose member is not the stage its file name names; and `required`, the mark of the central layer, on an invocation of the repository or of an environment. Where the runner's checking code, as it has landed, does not refuse one of the five, `validate` checks it in code of its own under src/core/release-config/, on the configuration that the runner's code loaded and combined, and what a run does stays as it is. It exits 0 when the configuration is valid, also when nothing is configured, and 1 with one finding for each problem, each naming the file or files concerned and the problem. It writes nothing.",
+        "reason": "Request, \"Required behavior\": \"`validate` checks it.\" Scope limit: \"No central configuration source\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0358_REQ_003_AC_001",
+            "description": "For a valid configuration that uses `release.json` with `settings`, a stage file and an environment file, `validate` exits 0, says that the configuration is valid and reports no finding; after the configuration is committed, `sdlc release run <stage> --dry-run` exits 0 for each of its stages, its destination and its environment. In a repository without `.sdlc/release/` and without `release` in `.sdlc/config.json`, `validate` exits 0."
+          },
+          {
+            "id": "WI-0358_REQ_003_AC_002",
+            "description": "Each of these makes `validate` exit 1 with a finding that names the file or files concerned: a `release.json` with an unknown member; a stage defined in `release.json` and in its stage file (both files named); an environment defined in `release.json` and in `environments/<name>.json` (both files named); a `central` pin in `release.json`, which is not read; a `package` stage in `release.json` that has an `action` and a `build` step; a `deploy` stage in `release.json` that has an `action`, beside an `environments/production.json` that sets a `pre` for its `apply` step and no `action` (both files named); an invocation with one `id` in the `pre` of the `deploy` stage in `release.json` and in the `pre` of `environments/production.json` (both files and the `id` named); a `package.stage.json` whose member is `publish`; an invocation in `release.json` that holds `required`; a `settings.versionFiles` entry whose path has a `..` segment; a `release` of `.sdlc/config.json` with an unknown member; and `gates` set in both `settings` of `release.json` and `release` of `.sdlc/config.json`, whose finding names both files and `gates`. With two of these problems present, both are reported."
+          }
+        ]
+      },
+      {
+        "id": "WI-0358_REQ_004",
+        "name": "add-remove-move",
+        "description": "`sdlc release config add`, `remove` and `move` must each change one invocation in a file under `.sdlc/release/` of the working tree. The invocation is addressed by `--stage <release|package|publish|deploy>`, `--step <step>` (left out for an invocation of the stage, destination or environment itself), `--phase <pre|action|post>` and `--id <id>`; in the `publish` stage `--destination <name>`, and in the `deploy` stage `--environment <name>`, names the destination or environment the invocation belongs to, and is required with `--step`. An address names one array as it is written in one file, and an `id`, the positional `id` the contract gives a plain string included, is resolved against that array as it is before the change. `add --run <shell line>` appends an invocation with that `id` and `run` to the array; a stage, destination, environment, step or array that the address names and no file holds yet is created in the file that holds the nearest of them, and in `release.json` when no file holds the stage. `remove` takes the invocation out; an array left empty is removed with its member, and a step whose plain string was removed is removed. `move` puts the invocation directly before (`--before <id>`) or after (`--after <id>`) another invocation of the same array. The commands keep the order of the other invocations and the rest of the file: every byte outside the smallest JSON value that holds the change stays as it is. They refuse an invalid result: the changed configuration is checked as `sdlc release config validate` checks it before a file is written. They make no commit.",
+        "reason": "Request, \"Required behavior\": \"`add`, `remove` and `move` change one invocation by stage, step, phase and `id`. They keep the order and the rest of the file, refuse an invalid result, and make no commit.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0358_REQ_004_AC_001",
+            "description": "In a `release.json` that is formatted by hand (indentation and line breaks that a JSON serializer would not produce), `add --stage package --step build --phase pre --id lint --run \"yarn lint\"`, for a `build` step whose `pre` array holds two invocations, makes an invocation with the `id` `lint` and the `run` `yarn lint` the third entry of that array, keeps the first two in their order, and leaves every byte of the file before and after that array as it was. `add` for a step, a destination and an environment that no file holds creates them: the invocation then stands in `release.json`, or in the stage file when the stage is in its own file, or in the environment file when the environment is in its own file. `add` to the `action` of a step written as a plain string keeps the string as the first entry of that `action`. After each of these, `sdlc release config validate` exits 0 and `sdlc release config show` names the new invocation."
+          },
+          {
+            "id": "WI-0358_REQ_004_AC_002",
+            "description": "`remove` takes exactly the addressed invocation out of its array and keeps the others in their order. A plain string is addressed by the positional `id` it has before the change: `--id repository-2` removes the second entry of the array when that entry is a plain string. Removing the last entry of a `pre` array removes the `pre` member. `move --id c --before a` in an array of `a`, `b`, `c` gives `c`, `a`, `b`, and `move --id a --after b` in an array of `a`, `b`, `c` gives `b`, `a`, `c`; the entries themselves are unchanged. In both commands every byte of the file before and after the changed array is as it was, and an invocation with the same `id` in another phase, in another step and in another destination is not changed."
+          },
+          {
+            "id": "WI-0358_REQ_004_AC_003",
+            "description": "Each of these exits 1 with one line on standard error and leaves every file under `.sdlc/` byte for byte as it was: `add` with an `id` that the addressed array already holds; `add` with an `id` that holds a space and `add` with an empty `--run`, whose results the release configuration schema rejects; `add --stage package --phase action` for a `package` stage that has a `build` step, whose result every schema accepts and the contract makes an error; `add`, `remove` and `move` while the configuration is one that `validate` refuses; `remove` and `move` with an `id` that the addressed array does not hold; `move` whose `--before` or `--after` names no invocation of the array, or names the moved invocation; `--stage release --step build`, a step the stage does not have; `--step` in the `publish` stage without `--destination`; and `add` when no file holds the stage and `.sdlc/release/release.json` does not exist, whose line names `sdlc release init`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0358_REQ_005",
+        "name": "settings-place",
+        "description": "The `release` settings of WI-0340 (`gates`, `installedCheck`, `versionFiles` and `contentCheck`, WI-0340_REQ_002) must move from `.sdlc/config.json` to `.sdlc/release/`: their place is the optional member `settings` of `.sdlc/release/release.json`, a closed object with those four optional members and the value rules of WI-0340_REQ_002. The release configuration schema (schemas/sdlc-release-config/v1/sdlc-release-config.schema.json) gains the member, and .docs/release-stage-contract.md states the place. The old place is still read: one function resolves the settings from the files of one tree, taking each setting from `settings` of `.sdlc/release/release.json` when it is set there, otherwise from `release` of `.sdlc/config.json`, otherwise the default of WI-0340_REQ_002 (for `gates`, the `gates` of `.sdlc/config.json`). The same setting set in both places is an error that names both files and the setting. Every command that uses the release settings resolves them through that function: `sdlc release check` and `sdlc release baseline` (WI-0340) from the files committed at the tip `T`, as before, and `init`, `show`, `validate` and `migrate` of this work item from the working tree. The stage runner does not use `settings`: a run executes the same invocations with and without it.",
+        "reason": "Request, \"Required behavior\": \"The `release` settings of WI-0340 move from `.sdlc/config.json` to `.sdlc/release/`. The old place is still read; the same setting in both places is an error that names both.\" Observed need: \"WI-0340 puts its `release` settings in `.sdlc/config.json`, which would leave release configuration in two places.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0358_REQ_005_AC_001",
+            "description": "In a repository whose committed `.sdlc/release/release.json` sets `settings.gates`, `settings.installedCheck`, `settings.versionFiles` and `settings.contentCheck`, and whose committed `.sdlc/config.json` has no `release`, `sdlc release check` reports those release gates and that installed-result check, evaluates gate `versions` on those version files (the gate fails when one of them holds another version) and runs that content command. It reports the same version, release gates, installed-result check and outcomes of gates `versions` and `content` as for a repository that differs only in holding the same four settings in `release` of `.sdlc/config.json`. With `gates` only in the old place and `versionFiles` only in the new one, the check uses both. With `settings` that sets no `gates`, no `release` in `.sdlc/config.json` and `gates` set at the top level of `.sdlc/config.json`, the check reports those top-level gates as its release gates. A change to `settings` of `.sdlc/release/release.json` that is not committed leaves the version, the release gates, the installed-result check and the outcomes of gates `versions` and `content` that the check reports as they were. In a repository without a tag whose `versionFiles` are set only in `settings` of the committed `release.json` and hold `1.4.2`, `sdlc release baseline --version 1.5.0` exits 1 and writes no record, and `--version 1.4.2` writes the record with the version `1.4.2`."
+          },
+          {
+            "id": "WI-0358_REQ_005_AC_002",
+            "description": "With `versionFiles` set in both `settings` of the committed `.sdlc/release/release.json` and `release` of the committed `.sdlc/config.json`, also when both hold the same value, `sdlc release check` exits 1, with and without `--json`, with one line on standard error that names `.sdlc/config.json`, `.sdlc/release/release.json` and `versionFiles`, and prints no version and no gate outcome; `sdlc release baseline --version <X.Y.Z>` exits 1 with one line that names the same three and writes nothing. A committed `release.json` whose `settings.versionFiles` holds an entry with an absolute path makes the check exit 1 with one line that names `.sdlc/release/release.json` and `versionFiles`, and a committed `release.json` whose `settings` holds an unknown member (`versionfiles`) makes it exit 1 with one line that names `.sdlc/release/release.json` and that member."
+          },
+          {
+            "id": "WI-0358_REQ_005_AC_003",
+            "description": "The release configuration schema accepts a `release.json` with `settings` that holds any of the four members with a value WI-0340_REQ_002 allows, and one without `settings`. It rejects an unknown member of `settings`, a `gates` entry that is an empty string, and a `versionFiles` entry whose path is absolute or has a `..` segment or whose pointer does not start with `/`. Its examples include one with `settings`, and every example validates. The stage file schema and the environment file schema reject `settings`. For a committed configuration, `sdlc release run <stage> --dry-run` prints the same invocations with and without `settings` in `release.json`."
+          },
+          {
+            "id": "WI-0358_REQ_005_AC_004",
+            "description": ".docs/release-stage-contract.md states that the release settings stand in `settings` of `.sdlc/release/release.json`, names the four settings, and states that `release` of `.sdlc/config.json` is still read, that the same setting in both places is an error that names both, and that `sdlc release config migrate` moves them, and that a central layer holds no `settings`. It no longer says that the contract defines no place for them, and every member name and rule it gives for `settings` agrees with the schema."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0340_REQ_002",
+            "kind": "amends",
+            "reason": "`sdlc release check` takes each release setting from `settings` of the `.sdlc/release/release.json` committed at `T` and, where that does not set it, from `release` of the `.sdlc/config.json` committed at `T`, instead of from `.sdlc/config.json` only, and refuses the same setting in both. The `release` key of `.sdlc/config.json`, its value rules and defaults, that only committed state is read, and that no gate command is run stay as WI-0340_REQ_002 states."
+          },
+          {
+            "ref": "WI-0341_REQ_001",
+            "kind": "amends",
+            "reason": "`sdlc release create` takes the release settings from the same two places of the tree of `T`, through the one function that `sdlc release check` uses, instead of from the committed `.sdlc/config.json` only; `gates` of the committed `.sdlc/config.json` stays the default of the release gates. The rest of WI-0341_REQ_001 stays."
+          },
+          {
+            "ref": "WI-0356_REQ_007_AC_002",
+            "kind": "amends",
+            "reason": "The contract document states the place of the release settings under `.sdlc/release/` (`settings` of `release.json`), that the old place is still read and that the same setting in both places is an error, instead of stating that the contract defines no place for them and that they stay in `.sdlc/config.json`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0358_REQ_006",
+        "name": "settings-migration",
+        "description": "One command, `sdlc release config migrate [--json]`, must move the release settings in the working tree: it takes every member of `release` of `.sdlc/config.json`, writes it into `settings` of `.sdlc/release/release.json` (creating that file with its `schema` when it does not exist, and `settings` when the file has none), and removes the `release` member from `.sdlc/config.json`. A setting that only the old place holds is added beside the settings `release.json` already has. Both files keep everything else: the other members of each file keep their bytes and their order. It refuses, changing neither file, when a setting is set in both places, naming both files and the setting, and when the result is one that `sdlc release config validate` refuses. When `.sdlc/config.json` holds no `release`, it changes nothing and says so. It makes no commit.",
+        "reason": "Request, \"Required behavior\": \"One command moves them.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0358_REQ_006_AC_001",
+            "description": "In a working tree whose `.sdlc/config.json`, formatted by hand, holds `gates`, `release` (with `gates` and `contentCheck`) and `reviewRounds`, and whose `.sdlc/release/release.json` holds a `package` stage and `settings.versionFiles`, `migrate` exits 0. Afterwards `.sdlc/config.json` has no `release`, and its other members keep their bytes and their order; `settings` of `release.json` holds `versionFiles` as before and the former `gates` and `contentCheck` of `release`, and its `package` stage keeps its bytes; `sdlc release config validate` exits 0; and after both files are committed, `sdlc release check` runs the content command and reports the same version, the same release gates and the same outcomes of gates `versions` and `content` as for the commit before the move. In a working tree without `.sdlc/release/release.json`, `migrate` creates it with `schema` and `settings` only. A second `migrate` exits 0, says that there is nothing to move and changes no file."
+          },
+          {
+            "id": "WI-0358_REQ_006_AC_002",
+            "description": "With `versionFiles` in both `release` of `.sdlc/config.json` and `settings` of `release.json`, `migrate` exits 1 with one line on standard error that names both files and `versionFiles`, and both files keep their bytes. With an unknown member in `release` of `.sdlc/config.json`, it exits 1 with one line that names the file and the member, `.sdlc/config.json` keeps its bytes, and no `release.json` is created."
+          }
+        ]
+      },
+      {
+        "id": "WI-0358_REQ_007",
+        "name": "json-output-and-help",
+        "description": "Every command of this work item must have `--json` output with a schema and follow the command help standard of SKILL.md section 2. The reports are five new closed schemas: `sdlc-cli-release-init/v1` for `release init`, `sdlc-cli-release-config-show/v1` for `show`, `sdlc-cli-release-config-validate/v1` for `validate`, `sdlc-cli-release-config-edit/v1` for `add`, `remove` and `move`, which report the operation, the file changed, the address and the ids of the array after the change, and `sdlc-cli-release-config-migrate/v1` for `migrate`. With `--json` a command prints exactly one JSON document on standard output when it succeeds, and `validate` also when it reports findings; a refusal is one line on standard error and nothing on standard output. `release config` is a command group of the `release` group.",
+        "reason": "Request, \"Required behavior\": \"Every command has `--json` output with a schema and follows the command help standard.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0358_REQ_007_AC_001",
+            "description": "For a successful run with `--json` of each of `release init`, `release config show`, `validate`, `add`, `remove`, `move` and `migrate`, standard output is exactly one JSON document that validates against schemas/sdlc-cli-release-init/v1/sdlc-cli-release-init.schema.json, schemas/sdlc-cli-release-config-show/v1/sdlc-cli-release-config-show.schema.json, schemas/sdlc-cli-release-config-validate/v1/sdlc-cli-release-config-validate.schema.json, schemas/sdlc-cli-release-config-edit/v1/sdlc-cli-release-config-edit.schema.json (for `add`, `remove` and `move`) and schemas/sdlc-cli-release-config-migrate/v1/sdlc-cli-release-config-migrate.schema.json. The `validate` report of a configuration with findings validates too and holds `valid` false and the findings with their files. Each of the five schemas is closed, has the `$id` `https://schemas.handschuh.dev/sdlc/<name>/v1` with `<name>` the directory name without its `sdlc-` prefix, and has at least one example, which validates. The `init` report names the file written and the version files with whether they were determined, answered or suggested; the `show` report names every invocation, retry setting and release setting that the output without `--json` names, each with its layer and file; the edit report names the operation, the file, the address and the ids of the array after the change (after a `remove` of a plain string, the positional ids the entries behind it then have); and the `migrate` report names both files, whether anything changed and the settings moved."
+          },
+          {
+            "id": "WI-0358_REQ_007_AC_002",
+            "description": "Each of the seven command modules exports help metadata with every option it registers, an example and its exit statuses; each has a golden help file under tests/fixtures/cli-help/ and a contribution file under tests/support/cli-command-fixtures/ with a success row; `sdlc release --help` lists `release init` and the `release config` group, and `sdlc release config --help` lists `show`, `validate`, `add`, `remove`, `move` and `migrate`. The SKILL.md section 2 command table has a row for each of the seven commands, and SKILL.md says that the release settings stand in `settings` of `.sdlc/release/release.json`, that `release` of `.sdlc/config.json` is still read, that the same setting in both places is an error, and that none of the seven commands commits."
+          }
+        ]
+      },
+      {
+        "id": "WI-0358_REQ_008",
+        "name": "no-commit-and-scope",
+        "description": "No command of this work item commits, and none reads a central configuration source. `init`, `add`, `remove`, `move` and `migrate` write only the files they report, in the working tree: they stage nothing, commit nothing and change no ref; `show` and `validate` write nothing. Nothing fetches, reads or applies a central layer: a configuration that pins one is refused (WI-0358_REQ_003). Apart from the changes of this work item, existing commands and tests behave as before, and the gates pass.",
+        "reason": "Scope limits: \"No central configuration source, and no command that commits.\" Required behavior: \"make no commit\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0358_REQ_008_AC_001",
+            "description": "For a successful run and for a refused run of each of `init`, `add`, `remove`, `move` and `migrate`, `HEAD`, every ref, the index entries and the list of worktrees are the same before and after. After a successful run, `git status --porcelain` differs from before only by the files the command reports: `.sdlc/release/release.json` for `init`, the one changed file for `add`, `remove` and `move`, and `.sdlc/config.json` and `.sdlc/release/release.json` for `migrate`. After a refused run it is the same as before."
+          },
+          {
+            "id": "WI-0358_REQ_008_AC_002",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only paths inside the ownedPaths of the implementation task and the work item's own records, and none under a forbiddenFileWrites entry of the work item. Existing tests keep their assertions apart from the re-pins and pinned-list entries that the implementation result names. `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 and `node ./bin/cli.js work-item validate --work-item WI-0358 --json` exit 0 on the final tip."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0358/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds seven commands, five report schemas and an optional member of the release configuration schema, and lets `sdlc release check` read the release settings from a second place. A repository that keeps its settings in `.sdlc/config.json` behaves as before.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
