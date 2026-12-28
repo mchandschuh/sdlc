@@ -1,0 +1,340 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0364",
+  "status": "planned",
+  "title": "Release installer files: install.sh and a single-file sdlc command",
+  "type": "feature",
+  "priority": "high",
+  "authoredBy": "Claude Code session (owner request)",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Let a user install sdlc on a machine from the files of one release, without an sdlc checkout and without typing `node`. A build script writes four files from one commit: `sdlc.mjs` (the shim plus an offer to fetch and verify its release when no bundle is chosen, or when a binding names the bundle of that release and it is not installed; Node.js built-in modules only), `install.sh` (POSIX sh), the portable bundle archive of WI-0355 and `SHA256SUMS`. `install.sh` checks for a supported Node.js before anything else, uses the files beside it or downloads those of its release, verifies their sha256 before it runs or installs anything, installs the bundle, its source record, the shim as `<home>/bin/sdlc` and `current.json`, offers the marked PATH block of WI-0331 (`--yes` and `--no-path` answer in advance, and without a terminal it prints the line to add), never uses sudo, and names the next command, `sdlc install`. A rerun changes nothing, a newer release upgrades, an older release never replaces a newer one silently, and bound repositories keep their versions. `sdlc uninstall` removes what `install.sh` added, and README.md starts with the steps. `<home>` is `SDLC_HOME` when that is set and not empty, otherwise `~/.sdlc`.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0364-release-installer-files",
+      "created": false,
+      "rationale": "Isolates the build script, the installer, the single-file command, the change to `sdlc uninstall` and its schema, the documentation and the tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nA user should download one thing, run it, and then type `sdlc` in any repository, without typing `node`. Today a machine gets sdlc\nfrom a checkout or from the bootstrap script of an already bound repository. `scripts/sdlc-shim.mjs` is already executable\nthrough `#!/usr/bin/env node`; what is missing is a way to get it onto a machine without a checkout.\n\nPart of the release delivery design the owner approved on 2026-12-23. The owner requires this set for the ongoing Vector\nintake work.\n\n## Required behavior\n\nA build command produces, from one release commit, `sdlc.mjs` (the single-file command: the shim, plus fetching and verifying a\nbundle that is not installed, with Node.js built-in modules only), `install.sh` (POSIX sh), the portable bundle archive of WI-0355,\nand `SHA256SUMS`.\n\n- `install.sh` checks for a supported Node.js, uses the files beside it or downloads those of its own release, verifies every hash\n  before it runs or installs anything, installs the bundle and `<home>/bin/sdlc`, and names the next command, `sdlc install`.\n- Without a supported Node.js it changes nothing and says which version is needed.\n- Adding `<home>/bin` to PATH uses the marked startup-file block of WI-0331 and asks first; `--yes` and `--no-path` answer in\n  advance. Without a terminal or an option it prints the line to add. It never uses sudo.\n- `sdlc.mjs` placed by hand as `sdlc` in a PATH directory works too, and offers to fetch its release on first use.\n- A rerun is safe, never downgrades silently, and leaves the versions of bound repositories alone.\n- `sdlc uninstall` removes what `install.sh` added. The README starts with these steps.\n- Tests use temporary homes and a local server: a wrong hash, an interrupted download, no or an old Node.js, a rerun, an upgrade,\n  and `sdlc` found by a new bash and zsh.\n\n**Question for the owner:** will the GitHub repository be public? If not, downloads need the user's GitHub login.\n\n## Scope limits\n\nNode.js stays a requirement; no single-executable binary. No npm package, no native Windows support (WSL is supported), no upload.\n",
+    "sha256": "b356e88015bb5f061da503d8ebc3d22904bc354d703c9b056a80db7bf045bbc3"
+  },
+  "dependsOn": [
+    "WI-0355",
+    "WI-0354"
+  ],
+  "scope": [
+    {
+      "name": "release-files-build",
+      "description": "The build script `scripts/build-release-files.mjs` and the four files it writes from one commit: `sdlc.mjs`, `install.sh`, the portable bundle archive and `SHA256SUMS`.",
+      "reason": "Request, \"Required behavior\": \"A build command produces, from one release commit, ...\"."
+    },
+    {
+      "name": "single-file-command",
+      "description": "`sdlc.mjs`: the shim, plus the offer to fetch, verify and install its release when no bundle is chosen, or when a binding names the bundle of that release and it is not installed.",
+      "reason": "Request, \"Required behavior\": \"`sdlc.mjs` placed by hand as `sdlc` in a PATH directory works too, and offers to fetch its release on first use.\""
+    },
+    {
+      "name": "installer",
+      "description": "`install.sh`: the Node.js check, the files beside it or the download, the verification, the install into the sdlc home, the PATH block with its question and options, and the behavior of a rerun, an upgrade and an older release.",
+      "reason": "Request, \"Required behavior\": the bullets on `install.sh`, the PATH and the rerun."
+    },
+    {
+      "name": "uninstall",
+      "description": "`sdlc uninstall` removes the startup-file block, `<home>/bin/sdlc` and `<home>/bin/sdlc.mjs`, and with `--purge` `current.json` and the source records; its report schema, help and characterization literals follow.",
+      "reason": "Request, \"Required behavior\": \"`sdlc uninstall` removes what `install.sh` added.\""
+    },
+    {
+      "name": "documents",
+      "description": "README.md starts with the install steps and describes the files and commands; SKILL.md and `.docs/release-methodology.md` state the same as implemented.",
+      "reason": "Request, \"Required behavior\": \"The README starts with these steps.\""
+    },
+    {
+      "name": "tests",
+      "description": "Tests in temporary homes with a server on the loopback interface: a wrong hash, an interrupted download, no or an old Node.js, a rerun, an upgrade, and `sdlc` found by a new bash and zsh.",
+      "reason": "Request, \"Required behavior\": \"Tests use temporary homes and a local server: ...\"."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-binary-no-package-no-windows-no-upload",
+      "description": "Do not build a single-executable binary or remove the Node.js requirement, do not make an npm package, do not add native Windows support (WSL is supported as Linux is), and do not upload, publish, push or tag anything.",
+      "reason": "Request, \"Scope limits\": \"Node.js stays a requirement; no single-executable binary. No npm package, no native Windows support (WSL is supported), no upload.\"",
+      "forbiddenFileWrites": [
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "existing-installers-unchanged",
+      "description": "Do not change how `scripts/install.mjs`, the bootstrap script, the repository init scripts and the bundle build behave, or the bytes of the templates that are copied into repositories. `install.sh` writes the marked block itself and does not change `scripts/init-template.mjs`, which defines it.",
+      "reason": "The request adds a way to install sdlc on a machine and asks for no change to the existing ways; every bind commits byte copies of the init templates, so a changed template changes existing repositories.",
+      "forbiddenFileWrites": [
+        "scripts/install.mjs",
+        "scripts/bootstrap-template.mjs",
+        "scripts/init-template.mjs",
+        "scripts/init-sh-template.sh",
+        "scripts/build-bundle.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "shim-behavior-unchanged",
+      "description": "Do not change what `scripts/sdlc-shim.mjs` does when it runs as the installed shim: it still writes nothing, never fetches, and refuses a missing bundle and the state in which no bundle is chosen as today. The file may change only so that `sdlc.mjs` can be built from it. `sdlc.mjs` fetches only the bundle of its own release, and only in the two states of WI-0364_REQ_002: a bundle of another id that a binding names, and any bundle that `SDLC_BUNDLE` or `current.json` names, that is not installed is refused as the shim refuses it.",
+      "reason": "The request defines `sdlc.mjs` as \"the shim, plus fetching and verifying a bundle that is not installed\" and has it offer \"its release\", so it fetches no other bundle; the requirements of WI-0282, WI-0299 and WI-0301 on the shim stay in force, and the non-goal of WI-0354 (\"Do not make a bundle that is not installed obtainable by the shim\") speaks of the shim, which keeps that refusal.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "repositories-and-bindings-untouched",
+      "description": "Neither `install.sh` nor `sdlc.mjs` changes a repository, a binding, the registry or a Git hook, and neither removes an installed bundle. Setting up a repository is `sdlc install` (WI-0354).",
+      "reason": "Request, \"Required behavior\": \"A rerun is safe, never downgrades silently, and leaves the versions of bound repositories alone.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "later-work-items",
+      "description": "Do not publish the files or decide their download address (WI-0361, WI-0366), do not add `sdlc update` or make `sdlc install` use release archives (WI-0365), do not remove `<home>/bin/init.mjs` (WI-0385), and do not add a login or a credential to the downloads: the owner has not yet said whether the GitHub repository will be public.",
+      "reason": "Each is the request of another work item; the request of WI-0364 asks the owner \"will the GitHub repository be public? If not, downloads need the user's GitHub login.\", and the files beside `install.sh` are the route that needs no answer.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-agent-or-guard-change",
+      "description": "Do not change an agent definition or the agent guard.",
+      "reason": "The request asks for no agent or guard behavior.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation",
+      "description": "Tests use temporary homes, repositories and fixture checkouts and a server on the loopback interface; they never read or write this repository's .docs data, the user's HOME, `~/.sdlc`, shell startup files or configuration, and never contact another host.",
+      "reason": "Repository test policy; the request asks for \"temporary homes and a local server\".",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0364_REQ_001",
+        "name": "build-command",
+        "description": "`node scripts/build-release-files.mjs --out <directory> --base-url <url>` must build, from the HEAD commit of the sdlc checkout the script belongs to and without writing into that checkout, the four files of a release into `<directory>`: `sdlc.mjs` (the single-file command of WI-0364_REQ_002), `install.sh` (the installer of WI-0364_REQ_003 to WI-0364_REQ_005, a POSIX sh script), `sdlc-<bundle id>.tar.gz` (the portable archive that `sdlc bundle pack` of WI-0355 writes for the bundle of that commit) and `SHA256SUMS` (one line for each of the other three files, in the form `sha256sum -c` reads). All four belong to that one commit: `sdlc.mjs` and `install.sh` record its release, that is the package version, the bundle id, the name and the sha256 of the archive, and `<url>`, the address below which the files of the release are downloaded as `<url>/<file name>`. `sdlc.mjs` starts with the line `#!/usr/bin/env node`, is executable, and imports Node.js built-in modules only. A run without `--out` or without `--base-url` exits with a status other than 0 and one line on standard error and writes nothing. The script uploads nothing.",
+        "reason": "Request, \"Required behavior\": \"A build command produces, from one release commit, `sdlc.mjs` (the single-file command: the shim, plus fetching and verifying a bundle that is not installed, with Node.js built-in modules only), `install.sh` (POSIX sh), the portable bundle archive of WI-0355, and `SHA256SUMS`.\" `--base-url` is what \"downloads those of its own release\" needs: where a release is published is decided by WI-0361 and WI-0366, so the address is an input of the build.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0364_REQ_001_AC_001",
+            "description": "For a fixture sdlc checkout whose HEAD is the commit C with the package version V, the command exits 0 and `<directory>` holds exactly four files: `sdlc.mjs`, `install.sh`, `SHA256SUMS` and one archive `sdlc-<bundle id>.tar.gz`. HEAD, the refs and the output of `git status --porcelain` of the checkout are as before the run. `sdlc bundle install --archive <the archive> --print-id` prints the `<bundle id>` of the archive's name, which starts with `V-`; the `bundle.json` in the archive has `portable: true` and the `sourceCommit` C. `sha256sum -c SHA256SUMS`, run in `<directory>`, exits 0, and `SHA256SUMS` names exactly `sdlc.mjs`, `install.sh` and the archive."
+          },
+          {
+            "id": "WI-0364_REQ_001_AC_002",
+            "description": "`sdlc.mjs` has the first line `#!/usr/bin/env node` and the execute bit, and every import specifier in it, static or dynamic, names a `node:` built-in module. `sh -n install.sh` and `dash -n install.sh` exit 0."
+          },
+          {
+            "id": "WI-0364_REQ_001_AC_003",
+            "description": "Run without `--out`, and run without `--base-url`, the command exits with a status other than 0 and one line on standard error, and creates no file and no directory."
+          }
+        ]
+      },
+      {
+        "id": "WI-0364_REQ_002",
+        "name": "single-file-command",
+        "description": "`sdlc.mjs` must be the shim plus one addition, the offer to fetch its release. It offers in two states: (a) the shim `scripts/sdlc-shim.mjs` of the same commit refuses because no bundle is chosen (`SDLC_BUNDLE` is not set, no `.sdlc/binding.json` applies and `<home>/current.json` does not exist); (b) `SDLC_BUNDLE` is not set and the shim refuses because the `.sdlc/binding.json` that applies names a bundle that is not installed, and the id of that bundle is the bundle id of the release of this `sdlc.mjs`. In every other state, in which the shim runs a bundle, answers `version`, or refuses for another reason, `sdlc.mjs` does what the shim does: the same standard output, standard error and exit status, and it writes nothing. A binding that names a bundle of another id that is not installed, and `SDLC_BUNDLE` or `current.json` naming a bundle that is not installed, are such other states. The offer: `sdlc.mjs` names the release (its version and bundle id) and the URL of the archive on standard error and asks on the terminal (`/dev/tty`, as `scripts/init.mjs --persist` asks, never standard input) whether to install it. After the answer `y` or `yes` it downloads the archive from `<url>/<archive name>`, verifies the sha256 of the downloaded file against the value it records before anything of the archive is extracted or installed, installs the bundle as `<home>/<bundle id>`, writes its source record `<home>/sources/<bundle id>.json` (sdlc-bundle-source/v1, naming the release commit) and, when `<home>/current.json` does not exist, that file naming the bundle (the offer never changes an existing `current.json`), and then runs the command it was given as the shim does with the bundle installed. After any other answer, and when no terminal can be opened, it downloads nothing, changes nothing and exits 1 with a line on standard error that names the release. A download that ends early, and an archive with another sha256, exit 1 with a line on standard error that names the URL, install nothing and leave nothing behind. Beside the offer, `sdlc.mjs` holds the entry through which the `install.sh` of the same build has it do the install of WI-0364_REQ_003 and WI-0364_REQ_005: from the archive file `install.sh` verified, without a question and without a download. The build that writes both files fixes the form of that call; it is not a documented interface, and a run of `sdlc.mjs` that does not use it behaves as this requirement states. A copy of `sdlc.mjs` placed by hand as `sdlc` in a directory of PATH works this way when it is run as `sdlc`, without `node` in the command, on every Node.js of the range of its release: also on one that has ES module syntax detection off (it is on by default only from Node.js 22.7.0), where a file without an extension that no `package.json` gives a `type` is not loaded as an ES module. `scripts/sdlc-shim.mjs`, the file `scripts/install.mjs` and `install.sh` install, keeps its behavior: it never offers and never fetches. `<home>` is `SDLC_HOME` when that is set and not empty, otherwise `~/.sdlc`.",
+        "reason": "Request, \"Required behavior\": \"`sdlc.mjs` (the single-file command: the shim, plus fetching and verifying a bundle that is not installed, with Node.js built-in modules only)\" and \"`sdlc.mjs` placed by hand as `sdlc` in a PATH directory works too, and offers to fetch its release on first use.\" The source record and `current.json` are what the next command of the request, `sdlc install`, reads: `sdlc bind` refuses a bundle without a source record (src/core/repository-bind.ts), and the non-goal `no-installer-feature` of WI-0355 names \"no source record for a bundle installed from an archive\" among the things that \"are WI-0354, WI-0364 and WI-0365\". The entry for `install.sh` follows from \"verifies every hash before it runs or installs anything\": what `install.sh` runs is the `sdlc.mjs` of its release. State (b) is the state the shim itself describes in the words of the request, a binding that names a bundle \"which is not installed\" (scripts/sdlc-shim.mjs), limited to the one bundle `sdlc.mjs` can fetch, that of \"its release\". The sentence on Node.js follows from \"placed by hand as `sdlc`\" and the range of the release, `>=22` (package.json, `engines.node`): the Node.js documentation of v22 (doc/api/packages.md, \"Syntax detection\") lists for v22.7.0 the change \"Syntax detection is enabled by default.\", so before that version a file named `sdlc` with a static `import` does not load.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0364_REQ_002_AC_001",
+            "description": "With a home that holds installed bundles, `sdlc.mjs` and the `scripts/sdlc-shim.mjs` of the commit it was built from, run with the same arguments, environment and working directory, give the same standard output, standard error and exit status in each of these states: a repository bound to an installed bundle, with a forwarded command that exits with a status other than 0; an unbound directory with `current.json` (the warning line included); `version --json`; `SDLC_BUNDLE` naming another installed bundle than the binding; a binding that names a bundle that is not installed and whose id is not the bundle id of the release; and an unbound directory whose `current.json` names the bundle of the release, which is not installed. No run changes a file of its home, and the server of the release URL receives no request."
+          },
+          {
+            "id": "WI-0364_REQ_002_AC_002",
+            "description": "With an empty home and a copy of `sdlc.mjs` as the executable file `sdlc` in a directory of PATH that has no `package.json` with a `type` at or above it, `sdlc --version`, run by that name with ES module syntax detection switched off (`NODE_OPTIONS=--no-experimental-detect-module` in the environment), on a terminal and answered `y`, prints before the question the version V, the bundle id and the URL of the archive on standard error, requests `<url>/<archive name>` from the server, exits 0 and prints V on standard output. Afterwards `<home>/<bundle id>` is an installed bundle whose `bundle.json` has no `portable` property and which `sdlc bundle install --archive <the archive> --expect-hash <its sha256>` reports `unchanged`; `<home>/sources/<bundle id>.json` validates against sdlc-bundle-source/v1 and names the bundle id and the commit C; and `<home>/current.json` names the bundle id. A second `sdlc --version`, run the same way, asks nothing, and the server receives no further request."
+          },
+          {
+            "id": "WI-0364_REQ_002_AC_003",
+            "description": "With an empty home, each of the answer `n`, an empty answer, and a run without a terminal exits 1 with nothing on standard output and a last line on standard error that names the version V; the server receives no request for the archive, and the home is as it was (it does not exist afterwards when it did not exist before)."
+          },
+          {
+            "id": "WI-0364_REQ_002_AC_004",
+            "description": "With the answer `y`: when the server ends the connection after a part of the archive, and when it serves an archive with other bytes than the built one, the run exits 1 with a line on standard error that names the URL and does not run the command it was given. Afterwards the home holds no `<bundle id>` directory, no `current.json` and no file of the run, and the temporary directory of the environment holds nothing the run created. A following run against a server that serves the built archive installs the bundle as in WI-0364_REQ_002_AC_002."
+          },
+          {
+            "id": "WI-0364_REQ_002_AC_005",
+            "description": "With a home that holds another installed bundle and a `current.json` naming it, in a repository whose committed `.sdlc/binding.json` names the bundle of the release, which is not installed, the copy named `sdlc` is run as `sdlc version` on a terminal. Answered `n`, it exits 1 with nothing on standard output and a last line on standard error that names the version V, the server receives no request, and no file of the home changes. Answered `y`, it prints before the question the version V, the bundle id and the URL of the archive on standard error, requests `<url>/<archive name>`, exits 0 and prints the bundle id of the release with the source `pin`; afterwards `<home>/<bundle id>` is an installed bundle whose `bundle.json` has no `portable` property, `<home>/sources/<bundle id>.json` validates against sdlc-bundle-source/v1 and names the bundle id and the commit C, `current.json` has the bytes it had, and the HEAD and the `.sdlc/binding.json` of the repository are as before."
+          }
+        ]
+      },
+      {
+        "id": "WI-0364_REQ_003",
+        "name": "install-sh",
+        "description": "`sh install.sh [--yes | --no-path]` must install its release on a machine that has no sdlc checkout, in this order. (1) It checks that the `node` on PATH is a Node.js that satisfies the Node.js range of its release (the `engines.node` of the package.json of the release commit); without one it changes nothing, contacts nothing and exits with a status other than 0 and one line on standard error that names the range that is needed. (2) It takes `sdlc.mjs` and the archive of its release from the directory `install.sh` is in when both are there, and otherwise downloads them from `<url>/<file name>`. (3) It verifies the sha256 of both files against the values of its release before it runs `sdlc.mjs` or installs anything; a file with another sha256, and a download that fails or ends early, exit with a status other than 0 and one line on standard error that names the file or the URL, with nothing run, nothing installed and nothing of the run left behind. (4) By running the `sdlc.mjs` it verified, with the archive it verified, it installs the bundle as `<home>/<bundle id>` with its source record `<home>/sources/<bundle id>.json`, the shim of that bundle (the bytes of its `scripts/sdlc-shim.mjs`) as the executable `<home>/bin/sdlc.mjs` with `<home>/bin/sdlc` as the symbolic link to it that `scripts/install.mjs` creates, and `<home>/current.json` naming the bundle. (5) It ends by naming the next command, `sdlc install`. An unknown option, and `--yes` together with `--no-path`, exit with a status other than 0 and one line on standard error and change nothing. `install.sh` never runs `sudo`. `<home>` is `SDLC_HOME` when that is set and not empty, otherwise `~/.sdlc`.",
+        "reason": "Request, \"Required behavior\": \"`install.sh` checks for a supported Node.js, uses the files beside it or downloads those of its own release, verifies every hash before it runs or installs anything, installs the bundle and `<home>/bin/sdlc`, and names the next command, `sdlc install`.\", \"Without a supported Node.js it changes nothing and says which version is needed.\" and \"It never uses sudo.\" `<home>/bin/sdlc` is installed as `scripts/install.mjs` installs it (the file `sdlc.mjs` and the link `sdlc`), because the Git hooks call `<home>/bin/sdlc.mjs` and the installer code that `sdlc install` (WI-0354) reuses replaces that file by the shim of its bundle.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0364_REQ_003_AC_001",
+            "description": "With the four files of a release in one directory, an empty home and `--no-path`, `sh install.sh` exits 0 while the server receives no request. Afterwards: `<home>/<bundle id>` is an installed bundle whose `bundle.json` has no `portable` property and which `sdlc bundle install --archive <the archive> --expect-hash <its sha256>` reports `unchanged`; `<home>/sources/<bundle id>.json` validates against sdlc-bundle-source/v1 and names the bundle id and the commit C; `<home>/bin/sdlc.mjs` has the bytes of `<home>/<bundle id>/scripts/sdlc-shim.mjs` and the execute bit, and `<home>/bin/sdlc` is a symbolic link to `sdlc.mjs`; `<home>/current.json` names the bundle id; `<home>/bin/sdlc version` prints the bundle id and `<home>/bin/sdlc --version` prints V; and the last line of standard output names `sdlc install`."
+          },
+          {
+            "id": "WI-0364_REQ_003_AC_002",
+            "description": "With `install.sh` alone in a directory and a server that serves the files of the release below `<url>`, `sh install.sh --no-path` exits 0, the server received a request for `<url>/sdlc.mjs` and one for `<url>/<archive name>`, and the home is as in WI-0364_REQ_003_AC_001."
+          },
+          {
+            "id": "WI-0364_REQ_003_AC_003",
+            "description": "After the install of WI-0364_REQ_003_AC_001, in a new Git repository with one commit on `main`, `sdlc install` run through `<home>/bin/sdlc` exits 0, and the `.sdlc/binding.json` committed in the repository names the bundle id of the release in `sdlc.id` and the commit C in `sdlc.source.commit`."
+          },
+          {
+            "id": "WI-0364_REQ_003_AC_004",
+            "description": "With no `node` on PATH, and with a `node` on PATH that reports a version below the range, `sh install.sh --yes` exits with a status other than 0 and one line on standard error that names the range. The home does not exist afterwards, the startup files of the HOME and the directory of `install.sh` are byte for byte as before, and the server received no request."
+          },
+          {
+            "id": "WI-0364_REQ_003_AC_005",
+            "description": "With a `sdlc.mjs` beside `install.sh` whose bytes were changed so that running it would create a marker file, with a changed archive beside it, and, for an `install.sh` that stands alone, with a server that serves such a changed `sdlc.mjs` and with a server that serves a changed archive, each run exits with a status other than 0 and one line on standard error that names the file or its URL; the marker file does not exist, the home does not exist, and the startup files are unchanged."
+          },
+          {
+            "id": "WI-0364_REQ_003_AC_006",
+            "description": "With `install.sh` alone and a server that ends the connection after a part of the archive, the run exits with a status other than 0 and one line on standard error that names the URL; the home holds no `<bundle id>` directory and no `current.json`, and neither the home, the directory of `install.sh` nor the temporary directory of the environment holds a file the run created. The same command against a server that serves the whole archive then exits 0 with the home as in WI-0364_REQ_003_AC_001."
+          },
+          {
+            "id": "WI-0364_REQ_003_AC_007",
+            "description": "An unknown option, and `--yes` together with `--no-path`, exit with a status other than 0 and one line on standard error, and the home and the startup files are as before. With a recording `sudo` first on PATH, neither a run with `--yes` that succeeds nor a run that fails because its home cannot be created (the parent directory is not writable) calls it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0364_REQ_004",
+        "name": "path-block",
+        "description": "After the install, `install.sh` must offer to put `<home>/bin` on PATH. It asks on the terminal (`/dev/tty`) before it writes; `--yes` answers yes and `--no-path` answers no in advance, and with either option it does not ask. After a yes it writes the marked startup-file block of WI-0331, the block of `scripts/init.mjs --persist`: from the line `# >>> sdlc >>>` to the line `# <<< sdlc <<<`, putting `${SDLC_HOME:-$HOME/.sdlc}/bin` first on PATH once. It writes it into the startup file that `--persist` chooses without `--profile`: `~/.bashrc` when the basename of `$SHELL` is `bash`, `~/.zshrc` when it is `zsh`, otherwise `~/.profile`. A file that already holds the block gets no second one, and every other byte of the file is kept. A startup file that is a symbolic link is written through the link, which stays a link, as `--persist` keeps it. A startup file with an unpaired marker (one of the two marker lines without the other), which `--persist` refuses, gets no block: `install.sh` leaves it as it is and prints the line to add, and the run still exits 0 with the release installed. After a no it writes no startup file. When no terminal can be opened and neither option is given, it writes no startup file and prints the line to add; the run still exits 0 with the release installed.",
+        "reason": "Request, \"Required behavior\": \"Adding `<home>/bin` to PATH uses the marked startup-file block of WI-0331 and asks first; `--yes` and `--no-path` answer in advance. Without a terminal or an option it prints the line to add.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0364_REQ_004_AC_001",
+            "description": "After `sh install.sh --yes` with `SHELL` naming bash, in a HOME whose `.bashrc` holds lines of the user, `.bashrc` holds those lines and exactly one block, and a new interactive bash started with that HOME and a PATH without `<home>/bin` prints `<home>/bin/sdlc` for `command -v sdlc`. The same holds with `SHELL` naming zsh, `.zshrc` and a new interactive zsh."
+          },
+          {
+            "id": "WI-0364_REQ_004_AC_002",
+            "description": "On a terminal and without an option, the answer `y` writes the block as `--yes` does, into `.profile` when `SHELL` names a shell other than bash and zsh, and the answer `n` leaves the startup files byte for byte as they were; both runs exit 0 with the release installed. With `--no-path` on a terminal no question is printed and the startup files are unchanged."
+          },
+          {
+            "id": "WI-0364_REQ_004_AC_003",
+            "description": "Without a terminal and without an option the run exits 0, the release is installed, no startup file is created or changed, and the output holds a line that, evaluated by `sh` in an environment whose PATH lacks `<home>/bin`, makes `command -v sdlc` print `<home>/bin/sdlc`."
+          },
+          {
+            "id": "WI-0364_REQ_004_AC_004",
+            "description": "`node scripts/init.mjs --persist --remove --yes --shell bash` (the init script a bind commits, a byte copy of scripts/init-template.mjs), run with the same HOME after `sh install.sh --yes` wrote the block into a `.bashrc` that ended with a line break, leaves `.bashrc` with the bytes it had before `install.sh` ran. A `.bashrc` into which `node scripts/init.mjs --persist --yes --shell bash` of a bound repository wrote the block holds exactly one block, and the same bytes, after `sh install.sh --yes`. After `sh install.sh --yes` with a `.bashrc` that is a symbolic link to a file in another directory, `.bashrc` is still that symbolic link, and its target holds the lines it held and exactly one block. With a `.bashrc` that holds the line `# >>> sdlc >>>` and no end marker, `sh install.sh --yes` exits 0 with the release installed, leaves `.bashrc` byte for byte as it was, and prints the line to add of WI-0364_REQ_004_AC_003."
+          }
+        ]
+      },
+      {
+        "id": "WI-0364_REQ_005",
+        "name": "rerun-upgrade-and-older-release",
+        "description": "A rerun must be safe, a downgrade never silent, and the versions of bound repositories left alone. Running the `install.sh` of the installed release again exits 0 and changes no byte of the home or of the startup file. Running the `install.sh` of a release with a higher version than the bundle `<home>/current.json` names is an upgrade: it installs the new bundle beside the installed ones, replaces `<home>/bin/sdlc.mjs` by the shim of the new bundle and makes `current.json` name the new bundle. Running the `install.sh` of a release with a lower version than the bundle `current.json` names installs its bundle beside the installed ones, leaves `current.json` and `<home>/bin/sdlc.mjs` as they are, exits 0, and prints a line on standard error that names both versions and `sdlc use <bundle id>`, the existing command that selects the older bundle. No run of `install.sh` or of `sdlc.mjs` removes an installed bundle or changes a repository: a repository bound to another bundle keeps its `.sdlc/binding.json` and runs the bundle it pins.",
+        "reason": "Request, \"Required behavior\": \"A rerun is safe, never downgrades silently, and leaves the versions of bound repositories alone.\" and, under the tests, \"a rerun, an upgrade\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0364_REQ_005_AC_001",
+            "description": "After `sh install.sh --yes` of a release, the same command again exits 0, and every file of the home and the startup file have the bytes, the mode and, for a symbolic link, the target they had after the first run."
+          },
+          {
+            "id": "WI-0364_REQ_005_AC_002",
+            "description": "With the release V1 installed by its `install.sh` and a repository bound to the bundle of V1, `sh install.sh --no-path` of a release V2 with a higher version exits 0: both bundles are installed, `current.json` names the bundle of V2, `<home>/bin/sdlc.mjs` has the bytes of the shim of the bundle of V2, `<home>/bin/sdlc --version` in an unbound directory prints V2, and in the bound repository `sdlc version` prints the bundle id of V1 with the source `pin`, while its HEAD and its `.sdlc/binding.json` are as before."
+          },
+          {
+            "id": "WI-0364_REQ_005_AC_003",
+            "description": "With V2 installed by its `install.sh`, `sh install.sh --no-path` of V1 exits 0, and standard error holds a line that contains V1, V2 and `sdlc use <bundle id of V1>`; `current.json` and `<home>/bin/sdlc.mjs` have the bytes they had; the bundle of V1 is installed beside that of V2; and `<home>/bin/sdlc --version` in an unbound directory still prints V2."
+          }
+        ]
+      },
+      {
+        "id": "WI-0364_REQ_006",
+        "name": "uninstall",
+        "description": "`sdlc uninstall` must remove what `install.sh` added. Beside what it removes today, `sdlc uninstall` removes the marked block (the lines from `# >>> sdlc >>>` to `# <<< sdlc <<<`) from each of `~/.bashrc`, `~/.zshrc` and `~/.profile` that holds it, keeping every other byte of the file, and removes `<home>/bin/sdlc` and `<home>/bin/sdlc.mjs`; a startup file without a complete block is left byte for byte as it is. With `--purge` it also removes, beside the installed bundles, `<home>/current.json` and the source record `<home>/sources/<id>.json` of every bundle it removes. Without `--purge` the installed bundles, their source records and `current.json` stay, as WI-0289 has it for the bundles, because bound repositories pin bundles. It still never touches a regular file named `sdlc` in a PATH directory outside the home, which is what a copy of `sdlc.mjs` placed by hand is. The report of `--json` stays the closed schema sdlc-cli-uninstall/v1, which gains two required lists: `startupFiles`, the startup files a block was removed from, and `homeFiles`, the files of the home that were removed other than bundles. `pathLinks` keeps its meaning: when `<home>/bin` is a directory of PATH, `<home>/bin/sdlc` is the PATH link the command removes today, and it is reported in `pathLinks` and not a second time in `homeFiles`. The human output names each removal in one line, and the help of the command states what it removes.",
+        "reason": "Request, \"Required behavior\": \"`sdlc uninstall` removes what `install.sh` added.\" Today the command removes none of the startup-file block, `<home>/bin/sdlc.mjs`, `current.json` and the source records, and its help says so (src/cli/commands/uninstall.command.ts).",
+        "amends": [
+          {
+            "ref": "WI-0289_REQ_002",
+            "kind": "amends",
+            "reason": "`sdlc uninstall` also removes the marked sdlc block from the startup files `~/.bashrc`, `~/.zshrc` and `~/.profile` (the lines of the block only) and the files `<home>/bin/sdlc` and `<home>/bin/sdlc.mjs`, and with `--purge` also `<home>/current.json` and the source records of the bundles it removes. WI-0289_REQ_002 lists the PATH links, the hook blocks, the registry and, with `--purge`, the bundles, and says that a user file is never touched. Everything WI-0289_REQ_002 lists is still removed, and a regular file at a PATH location outside the home, a committed binding and every other line of a user file are still never touched."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0364_REQ_006_AC_001",
+            "description": "After `sh install.sh --yes` into an empty home, with a `.bashrc` that held lines of the user and ended with a line break before, `sdlc uninstall --json`, run through `<home>/bin/sdlc` with a PATH that does not hold `<home>/bin`, exits 0: `.bashrc` has the bytes it had before `install.sh` ran; `<home>/bin/sdlc` and `<home>/bin/sdlc.mjs` do not exist; the bundle, its source record and `current.json` are still there; and the report validates against schemas/sdlc-cli-uninstall/v1/sdlc-cli-uninstall.schema.json, with `.bashrc` as the one entry of `startupFiles`, the two removed files as the entries of `homeFiles`, and an empty `pathLinks`. In a second home and HOME set up the same way, `sdlc uninstall` without `--json` exits 0 and prints one line that names the path of `.bashrc`, one that names `<home>/bin/sdlc` and one that names `<home>/bin/sdlc.mjs`, and no line `nothing to remove`."
+          },
+          {
+            "id": "WI-0364_REQ_006_AC_002",
+            "description": "After `sh install.sh --yes` into an empty home with `SHELL` naming zsh and a `.zshrc` that ended with a line break before, `sdlc uninstall --purge --json`, run with `<home>/bin` first on PATH, exits 0; afterwards no regular file and no symbolic link exists below `<home>` and `.zshrc` has the bytes it had before `install.sh` ran; the report validates against the schema, names `.zshrc` in `startupFiles`, the bundle id in `bundles`, `<home>/bin/sdlc` in `pathLinks` and not in `homeFiles`, and `<home>/bin/sdlc.mjs`, `<home>/current.json` and `<home>/sources/<bundle id>.json` in `homeFiles`."
+          },
+          {
+            "id": "WI-0364_REQ_006_AC_003",
+            "description": "`sdlc uninstall` leaves byte for byte as they are a startup file that holds no block, a startup file that holds the start marker without the end marker, and an executable regular file `sdlc` (a copy of `sdlc.mjs`) in a PATH directory outside the home, and it removes from `.profile` a block that `node scripts/init.mjs --persist --yes --shell sh` of a bound repository wrote. The schema rejects a report without `startupFiles`, a report without `homeFiles`, and a report with an unknown property."
+          }
+        ]
+      },
+      {
+        "id": "WI-0364_REQ_007",
+        "name": "readme-and-documents",
+        "description": "README.md must start with the steps of the install: under its title and introduction, before the list \"Which section do I need?\" and before the first level-two heading, it names in this order the steps to get the files of a release into one directory, to run `sh install.sh`, and to run `sdlc install` in a repository. The steps are written for the files of a release in one directory and state no download address, because where a release is published is the work of WI-0361 and WI-0366. README.md also describes the build command, the four files, the options of `install.sh`, the offer of `sdlc.mjs` and what `sdlc uninstall` removes; SKILL.md (the `uninstall` row of the command table in section 2, and section 7) and `.docs/release-methodology.md`, which lists the installer files as planned, state the same as implemented.",
+        "reason": "Request, \"Required behavior\": \"The README starts with these steps.\" SKILL.md is the guide of the commands and says what `sdlc uninstall` removes, and `.docs/release-methodology.md` says: \"A work item that changes the release process updates this document in the same change.\"",
+        "amends": [
+          {
+            "ref": "WI-0331_REQ_015",
+            "kind": "amends",
+            "reason": "README.md no longer opens with the list \"Which section do I need?\": the steps that install sdlc on a machine come first, under the title and introduction, and the list follows them. The list keeps its three entries and stays before the first level-two heading, which stays `## Quick start`; the Quick start and everything else WI-0331_REQ_015 states are unchanged."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0364_REQ_007_AC_001",
+            "description": "In README.md, between the title and the first level-two heading, `install.sh` is named before `sdlc install`, and both before the line \"Which section do I need?\"; the first level-two heading is still `## Quick start`, and the list still has three entries."
+          },
+          {
+            "id": "WI-0364_REQ_007_AC_002",
+            "description": "Inspection: README.md describes `scripts/build-release-files.mjs` with its two options and the four files it writes, `install.sh` with `--yes` and `--no-path`, its Node.js check, the PATH block and the line it prints without a terminal, what a rerun, an upgrade and the `install.sh` of an older release do, the offer of `sdlc.mjs`, and what `sdlc uninstall` removes without and with `--purge`. SKILL.md states the same in the `uninstall` row of section 2 and in section 7. `.docs/release-methodology.md` describes the installer files as available and no longer as planned. None of the added text has a `/home/` path or states a download address. `sdlc uninstall --help` names the startup-file block, `<home>/bin/sdlc`, `<home>/bin/sdlc.mjs` and what `--purge` adds."
+          }
+        ]
+      },
+      {
+        "id": "WI-0364_REQ_008",
+        "name": "scope-limits-and-unchanged-behavior",
+        "description": "The scope limits of the request must hold and everything else must stay as it is. Node.js stays a requirement and no single-executable binary is built; no npm package is made, so package.json and yarn.lock are unchanged; nothing is added for native Windows; and nothing is uploaded, published, pushed or tagged. `scripts/sdlc-shim.mjs` as it is installed, `scripts/install.mjs`, the bootstrap script, the init scripts, the bundle build and every command other than `sdlc uninstall` behave as before, and the quality gates pass.",
+        "reason": "Request, \"Scope limits\": \"Node.js stays a requirement; no single-executable binary. No npm package, no native Windows support (WSL is supported), no upload.\" The one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0364_REQ_008_AC_001",
+            "description": "Operational: `yarn typecheck`, `yarn build` and `yarn test` pass on the final tip. The diff of the context branch changes only the ownedPaths of the implementation task and the records of this work item, and none of package.json, yarn.lock, scripts/install.mjs, scripts/bootstrap-template.mjs, scripts/init-template.mjs, scripts/init-sh-template.sh and scripts/build-bundle.mjs. Of the existing tests it changes at most the re-pinned literals of the help and the report of `sdlc uninstall` (tests/fixtures/cli-help/uninstall.txt, tests/fixtures/cli-help/root.txt, tests/support/cli-command-fixtures/uninstall.json); the existing tests of the shim (tests/sdlc-shim.test.ts, tests/install/WI-0301-shim.test.ts), of `sdlc uninstall` (tests/bundle-lifecycle/WI-0289.test.ts) and of the README structure (tests/install/WI-0331-docs.test.ts) pass unchanged."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0364/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "New release files (`sdlc.mjs`, `install.sh`) and a build script for them; `sdlc uninstall` removes more and its closed report schema sdlc-cli-uninstall/v1 gains two required properties. The shim, the existing installers and every other command stay as they are.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

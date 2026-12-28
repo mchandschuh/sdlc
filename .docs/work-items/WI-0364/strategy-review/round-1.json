@@ -1,0 +1,82 @@
+{
+  "workItemId": "WI-0364",
+  "round": 1,
+  "commit": "ef77ec62a2c6b65a79f4ff3c7d0cf1e14745e50d",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0364_REQ_002_AC_002, WI-0364-10000000_TC-SINGLE-FILE-FIRST-USE",
+      "problem": "The request says `sdlc.mjs` placed by hand as `sdlc` in a PATH directory works, and the release's Node.js range is `>=22` (package.json engines.node). A file named `sdlc` has no extension, so Node.js treats a static `import` in it as ES module syntax only through syntax detection, which Node's own documentation (doc/api/packages.md, branch v22.x, \"Syntax detection\") says is enabled by default since v22.7.0. The implementation step builds `sdlc.mjs` from scripts/sdlc-shim.mjs, which uses static imports. Reproduced on v24.21.0: an extensionless script with a static import and a `package.json` without `type` beside it runs, and with `--no-experimental-detect-module` fails with `SyntaxError: Cannot use import statement outside a module`; the same script using `await import()` inside an async function runs both ways. TC-SINGLE-FILE-FIRST-USE runs on the test machine's Node.js with detection on, so it passes a `sdlc.mjs` that does not start on Node.js 22.0 to 22.6, versions `install.sh` accepts.",
+      "fix": "In WI-0364_REQ_002 and WI-0364_REQ_002_AC_002 (and the strategy's REQ-002-AC-002) add that the copy named `sdlc` also runs on a Node.js of the range without ES module syntax detection. In TC-SINGLE-FILE-FIRST-USE run the copy with `NODE_OPTIONS=--no-experimental-detect-module` in the environment. In the implementation step \"The single-file command\" say that the built `sdlc.mjs` has no static `import` or `export`, no top-level `await` and no `import.meta`, and loads its `node:` modules with `await import()` inside an async function, so the same file loads as `.mjs` and as an extensionless file. No new test case."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0364_REQ_002",
+      "problem": "The request defines `sdlc.mjs` as \"the shim, plus fetching and verifying a bundle that is not installed\". The plan offers the fetch only when no bundle is chosen, so a user who places `sdlc.mjs` by hand and first runs it in a repository bound to exactly this release gets the shim's refusal, although `sdlc.mjs` records that bundle's archive and sha256. The WI-0354 non-goal the plan relies on speaks of the shim only (\"Do not make a bundle that is not installed obtainable by the shim\").",
+      "fix": "Either let REQ_002 also offer when the bundle a binding names and that is not installed has the id of the release of this `sdlc.mjs` (every other id stays refused; the fifth state of AC_001 then uses another id), or add to the planning Decisions why \"offers to fetch its release on first use\" excludes this state."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0364_REQ_004, WI-0364-10000000_TC-PATH-BLOCK-INTEROP",
+      "problem": "`install.sh` is a second writer of the WI-0331 block, but the plan does not say what it does with a startup file that is a symbolic link or that holds one marker without the other. `--persist` follows the link and refuses an unpaired marker (scripts/init-template.mjs, `resolveStartupFile`, `nextContent`). An `install.sh` that renames a new file over the link breaks a managed dotfile, and one that appends a block to a file with a lone start marker leaves a block that `sdlc uninstall` (REQ_006: no complete block, left as is) and `--persist --remove` do not remove.",
+      "fix": "In REQ_004 and the PATH block step: `install.sh` writes through a symbolic link and keeps the link, and for a file with an unpaired marker writes nothing and prints the line to add. Add both assertions to TC-PATH-BLOCK-INTEROP."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0364-10000000_TC-UPGRADE, WI-0364-10000000_TC-OLDER-RELEASE",
+      "problem": "The cases name the releases only V1 and V2. With versions such as 1.0.0 and 2.0.0 an `install.sh` that compares version strings passes both, and would replace 0.10.0 by 0.9.0 without a word.",
+      "fix": "State in both cases that V1 and V2 are versions whose string order differs from their version order, for example 0.9.0 and 0.10.0."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0364_REQ_006",
+      "problem": "REQ_006 states that the human output of `sdlc uninstall` names each removal in one line, but no acceptance criterion or test case asserts it: the three uninstall cases run `--json` and TC-DOCUMENTATION reads the help only.",
+      "fix": "In TC-UNINSTALL-PURGE or TC-UNINSTALL-AFTER-INSTALL assert, on a second world run without `--json`, one line naming the startup file and one for each removed file of the home; or delete the sentence from REQ_006."
+    },
+    {
+      "id": "SR-6",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0364-10000000_TC-INSTALL-DOWNLOAD",
+      "problem": "WI-0364_REQ_003_AC_002 requires the home to be as in AC_001, but the pass criteria check only the version, `current.json` and the bytes of the shim: not the source record, the `sdlc` link or the installed (not portable) form.",
+      "fix": "Make the pass criteria say that the assertions on the home of TC-INSTALL-BESIDE hold."
+    }
+  ],
+  "checklist": {
+    "1": [
+      "SR-1",
+      "SR-2",
+      "SR-4",
+      "SR-5",
+      "SR-6"
+    ],
+    "2": [
+      "SR-3"
+    ],
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "SR-1 was not run on a Node.js 22.0 to 22.6 binary: the version comes from Node's v22.x documentation and the failure was simulated on v24.21.0 with --no-experimental-detect-module (.claude/.scratch/WI-0364/strategy-reviewer-esm/).",
+    "`sdlc install` is not on master (WI-0354 is planned), so TC-INSTALL-NEXT-COMMAND and WI-0364_REQ_003_AC_003 were checked against WI-0354's plan only.",
+    "No test or gate was run, and it was not exercised that a fixture checkout can run the new build script with the stand-in package installation."
+  ]
+}
