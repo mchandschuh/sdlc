@@ -1,6 +1,6 @@
 ---
 title: "Add sdlc release check: compute the next release version and check the release gates"
-priority: medium
+priority: high
 ---
 
 ## Observed need
