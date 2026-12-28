@@ -15,7 +15,8 @@ WI-0363).
 
 - A person makes each release by hand: a commit on `master` that changes only the `version` of `package.json`, a tag
   `X.Y.Z` on that commit, and a push of both. The latest release commits are `Release 0.18.0`, `Release 0.19.0` and
-  `Release 0.19.1`.
+  `Release 0.19.1`. The tag `0.18.0` is not on its release commit but on that commit's parent, whose `package.json` says
+  `0.16.0`.
 - No sdlc command makes, checks, packages or publishes a release, and nothing is pushed automatically.
 - The agent guard refuses every push and every tag write by an agent.
 - `pre-push` checks a release that is pushed from `main` or `master`; SKILL.md section 7 describes the check and the setting
@@ -115,7 +116,7 @@ the first version of this document proposed. README.md describes them in full ("
 Planned:
 
 - `sdlc install` sets up a repository from a release tag, `--latest-tag`, `--latest` or a bundle id (WI-0354), and `sdlc bind`
-  takes the primary branch (WI-0353).
+  and `scripts/install.mjs --bind` take the primary branch (WI-0353).
 - Bundle archives install on any machine (WI-0355). A release carries `install.sh` and a single-file `sdlc` command (WI-0364).
 - `sdlc update` updates a machine, and `sdlc install` uses release archives (WI-0365). A bound repository changes its version only
   when someone runs `sdlc install` or `sdlc bind` there.
