@@ -605,17 +605,17 @@ recorded commit. The `Request-Draft:` line of each filing commit holds the key.
 
 Filed work items: C1 WI-0397, C2 WI-0402, C3 WI-0398, C4 WI-0396, C5 WI-0400, C6 WI-0399, C7 WI-0401.
 
-Three further drafts in the queue await the user:
+Three further drafts were queued after that filing, and the user decided them on 2026-12-28:
 
-- `WI-0244-implementer-installation-edit` corrects the request of WI-0397. That request says that a target
-  repository has no `scripts/install.mjs` (`sdlc bootstrap` writes one), and its INS-09 asks for bind refusals
-  that WI-0338 already asks for. Approve it.
-- `WI-0244-implementer-installation-2` was written as a replacement of the first draft, three minutes after
-  that draft had already been filed. It would file a second work item for C1. Reject it.
-- `WI-0244-implementer-records-and-hooks-edit` adds to the request of WI-0400 that the release remote a push of
-  the primary branch may go to is left to WI-0172, as class C5 says. Approve it.
-
-An edit of a request can be applied only while its work item has no planning branch.
+- `WI-0244-implementer-installation-edit`, approved and filed as commit `6d45716a4`, edits the request of
+  WI-0397. It corrects the statement that a target repository has no `scripts/install.mjs` (`sdlc bootstrap`
+  writes one) and leaves the bind refusals that WI-0338 already asks for to WI-0338.
+- `WI-0244-implementer-records-and-hooks-edit`, approved and filed as commit `b8a8337e8`, edits the request of
+  WI-0400. It leaves the release remote that a push of the primary branch may go to to WI-0172, as class C5
+  says.
+- `WI-0244-implementer-installation-2`, rejected and never filed, was written as a replacement of the first
+  draft, three minutes after that draft had already been filed, and would have filed a second work item for C1.
+  Its text says that it supersedes the first draft. It does not: WI-0397 is the one work item for C1.
 
 ## Open work items at the recorded commit
 
