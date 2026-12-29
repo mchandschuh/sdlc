@@ -4,10 +4,13 @@ Work item: WI-0194. This plan describes what the sdlc-steward does today for a r
 sdlc repository (a consumer repository), how it is to review the process and the usage of sdlc there, and
 the work items that implement the changes. It changes nothing itself.
 
-Work-item statuses read from master at commit `27814772959267c620701d232088c54cb9228ec3`.
+Work-item statuses read from master at commit `2244f17e30bef708a6879457c49a5915058f1b32`. Section 5 says what
+changed after it.
 
-Paths are relative to the root of the sdlc repository, read on the context branch
-`WI-0194-steward-other-repositories`. `STATE` is `.claude/scripts/sdlc-orchestrator-state.mjs`.
+Paths are relative to the root of the sdlc repository. Sections 1 and 2 describe the files at commit
+`2244f17e30bef708a6879457c49a5915058f1b32`: "today" in this plan, and each "Already asked" statement of
+section 2, means those files; section 5 names what has changed them since.
+`STATE` is `.claude/scripts/sdlc-orchestrator-state.mjs`.
 
 ## 1. What the steward does today for another repository
 
@@ -199,8 +202,8 @@ How a finding becomes a change in the sdlc product repository is the same for ev
 | Order | Change | Lack | Implemented by |
 | --- | --- | --- | --- |
 | C1 | `scripts/install.mjs`, run in a linked worktree, registers the repository's main checkout (or nothing when that entry exists), never the worktree path, so new registry entries name repositories, not worktrees. | L1 | WI-0257 (existing) |
-| C2 | The steward definition names the repositories to review: the repository in the prompt and every entry of the registry whose directory exists, one review per Git common directory, so a missing directory or a linked-worktree entry that earlier installs wrote is skipped. It names the evidence it reads in each, consumer usage included (binding pin against the sdlc version, the repository's own orchestrator file, `STATE usage --repository`); requires one section per repository in the process review with its evidence window and result; and records coverage with `STATE steward-reviewed` for every repository whose evidence it read. | L1, L2, L4, L5 | filed by WI-0194, draft `WI-0194-implementer-steward-repositories-evidence` |
-| C3 | The steward definition names the five kinds of section 2 with their evidence and identification rule for every repository reviewed, sdlc included, and the routing rules R1 to R4; the process review reports each kind per repository with counts. | L3 | filed by WI-0194, draft `WI-0194-implementer-steward-issue-kinds` |
+| C2 | The steward definition names the repositories to review: the repository in the prompt and every entry of the registry whose directory exists, one review per Git common directory, so a missing directory or a linked-worktree entry that earlier installs wrote is skipped. It names the evidence it reads in each, consumer usage included (binding pin against the sdlc version, the repository's own orchestrator file, `STATE usage --repository`); requires one section per repository in the process review with its evidence window and result; and records coverage with `STATE steward-reviewed` for every repository whose evidence it read. | L1, L2, L4, L5 | WI-0315 (filed by WI-0194) |
+| C3 | The steward definition names the five kinds of section 2 with their evidence and identification rule for every repository reviewed, sdlc included, and the routing rules R1 to R4; the process review reports each kind per repository with counts. | L3 | WI-0314 (filed by WI-0194) |
 | C4 | A lasting, deterministic record of each agent run's outcome, tokens and time across repositories, which the steward reads to count wasted tokens and wasted time: the design. | L6 | WI-0239 (existing) |
 
 Order: C1 first, because C2 reads the registry; C2 does not wait for it, because it skips worktree entries
@@ -226,12 +229,36 @@ all repositories (section 1.1), so it reads all of them whichever repository's s
 
 ## 4. Filed work items
 
-Each filed work item is a request-only work item on master, created by the request filer from the draft
-named in section 3 once the user approves it. The filing commit carries the line `Request-Draft: <key>`
+Each filed work item was created as a request-only work item on master by the request filer, on 2026-12-04, from
+a request draft that the user approved. Its filing commit carries the line `Request-Draft: <key>`
 (`.claude/scripts/sdlc-request-filer.mjs`, header comment), so
 `git log master --grep 'Request-Draft: <key>'` finds it.
 
-| Change | Draft key | Work item |
+| Change | Work item | Filing commit | Draft key |
+| --- | --- | --- | --- |
+| C2 | WI-0315 | `f817d71a0` | `WI-0194-implementer-steward-repositories-evidence` |
+| C3 | WI-0314 | `406aa2906` | `WI-0194-implementer-steward-issue-kinds` |
+
+## 5. Status after the recorded commit
+
+Read from master at commit `99fd1c2f5a880f0752640d7170403b1e5f1a0d12` on 2026-12-28.
+
+| Change | Work item | State on master |
 | --- | --- | --- |
-| C2 | `WI-0194-implementer-steward-repositories-evidence` | not yet filed: awaiting the user's approval |
-| C3 | `WI-0194-implementer-steward-issue-kinds` | not yet filed: awaiting the user's approval |
+| C1 | WI-0257 | Abandoned on 2026-12-28 (`a341420bd`). WI-0281 delivers the behavior of C1; see below. |
+| C2 | WI-0315 | Complete, merged 2026-12-17 (`4782b40e2`). |
+| C3 | WI-0314 | Complete, merged 2026-12-17 (`9b0da7333`). |
+| C4 | WI-0239 | Complete, merged 2026-12-02 (`5e56d4612`): `.docs/metrics/agent-metrics-design.md`. |
+
+C1 needs no new work item. WI-0281 (complete, merged 2026-12-03, `1bd47d4fc`) moved registration to
+`~/.sdlc/registry.json`. Its criterion `WI-0281_REQ_004_AC_001` includes: "Run in a linked worktree, it registers
+the main checkout's root under the repository's id and no root is the worktree path." The test
+`WI-0281-10000000_TC-IDENTITY-WORKTREE` in `tests/repository-registry.test.ts` asserts it. So the registry that
+sections 1.2 and 1.4 place in `~/.sdlc/config.json` is now `~/.sdlc/registry.json`; the steward definition on
+master reads the list with `sdlc repository list --json`.
+
+Sections 1 and 2 are not rewritten for these landings: they record what the plan started from. Since WI-0315 and
+WI-0314, `.claude/agents/sdlc-steward.md` on master names the repositories a review reads, the usage evidence to
+read in each, coverage and a section for each repository, and the five kinds of issue. So the lacks L1 to L5 and
+the "Already asked" statements of section 2 no longer describe master. L6 remains: WI-0239 wrote a design, and the
+steward definition on master still says that no lasting run outcome exists.
