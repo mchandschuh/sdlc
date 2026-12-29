@@ -555,12 +555,14 @@ const REPEATABLE = new Set(['path', 'file']);
 const REPEATABLE_FOR = { 'amend-request': new Set([...REPEATABLE, 'target', 'text', 'conflicts-with']), 'steward-reviewed': new Set([...REPEATABLE, 'work-item']), 'wait-planning': new Set([...REPEATABLE, 'on']), 'gate-run': new Set([...REPEATABLE, 'command']), 'merge-as-is': new Set([...REPEATABLE, 'finding']), escalate: new Set([...REPEATABLE, 'area']) };
 // Pseudo work items: agents that do not work on one work item, claimed under these names.
 const PSEUDO_WORK_ITEMS = ['steward', 'stability-improver'];
-// The options `progress` takes, with the threshold each sets; any other option is refused.
+// The options of `progress` that set a threshold, with the threshold each sets.
 const PROGRESS_THRESHOLDS = { repeat: 'repeat', 'stage-age': 'stageAgeMinutes', 'event-gap': 'eventGapMinutes' };
+// Every option of `progress` that takes a value; `--json` takes none, and any other option is refused.
+const PROGRESS_OPTIONS = new Set(['repository', 'work-item', ...Object.keys(PROGRESS_THRESHOLDS)]);
 
 class UsageError extends Error {}
 
-function parse(argv, repeatable = REPEATABLE, flags = new Set()) {
+function parse(argv, repeatable = REPEATABLE, flags = new Set(), allowed = undefined) {
   const options = {};
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
@@ -569,6 +571,8 @@ function parse(argv, repeatable = REPEATABLE, flags = new Set()) {
       options[token.slice(2)] = true;
       continue;
     }
+    // Checked before the name is stored: a Set holds no inherited name, and storing `--__proto__` would create no key.
+    if (allowed !== undefined && !allowed.has(token.slice(2))) throw new UsageError(`unknown option ${token}`);
     const value = argv[index + 1];
     if (value === undefined || value.startsWith('--')) throw new UsageError(`option ${token} needs a value`);
     const name = token.slice(2);
@@ -2646,8 +2650,6 @@ const commands = {
   // Read-only: no logEvent, no file and no directory; see the usage above.
   progress(root, options) {
     const { json, ...values } = options;
-    const unknown = Object.keys(values).find((name) => name !== 'work-item' && !(name in PROGRESS_THRESHOLDS));
-    if (unknown !== undefined) throw new UsageError(`unknown option --${unknown}`);
     const thresholds = { ...DEFAULT_THRESHOLDS };
     for (const [option, threshold] of Object.entries(PROGRESS_THRESHOLDS)) {
       if (values[option] !== undefined) thresholds[threshold] = integer(values, option);
@@ -2774,8 +2776,9 @@ export async function runCommandLine(argv) {
       const { action, key, options: parsed } = requestArguments(rest);
       options = { ...parsed, request: { action, key } };
     } else {
-      // `--json` of `progress` takes no value; every other command's options each take one.
-      options = parse(rest, REPEATABLE_FOR[name], name === 'progress' ? new Set(['json']) : undefined);
+      // `--json` of `progress` takes no value; every other command's options each take one. Only `progress` has a list
+      // of the options it accepts.
+      options = name === 'progress' ? parse(rest, undefined, new Set(['json']), PROGRESS_OPTIONS) : parse(rest, REPEATABLE_FOR[name]);
     }
     const start = options.repository ?? process.cwd();
     const root = repositoryRoot(start);

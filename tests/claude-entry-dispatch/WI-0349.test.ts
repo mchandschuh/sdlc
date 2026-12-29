@@ -306,6 +306,13 @@ describe('progress (WI-0349)', { timeout: TEST_TIMEOUT_MS }, () => {
       [['--work-item', 'WI-0999'], 'WI-0999'],
       [['--verbose', 'yes'], '--verbose'],
       [['--verbose'], '--verbose'],
+      // Names that every object inherits are unknown options too.
+      [['--constructor', 'x'], '--constructor'],
+      [['--toString', 'x'], '--toString'],
+      [['--hasOwnProperty', 'x'], '--hasOwnProperty'],
+      [['--valueOf', 'x'], '--valueOf'],
+      [['--__proto__', 'x'], '--__proto__'],
+      [['--constructor'], '--constructor'],
     ] as const) {
       for (const form of [[], ['--json']]) {
         const result = await progress(repo, [...form, ...args]);
