@@ -1,8 +1,10 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { DependencyRepositories, parseStoredDependency, type RegisteredCheckouts } from './dependency-reference.js';
 import { DiscoveryError } from './discovery.js';
 import { repositoryIdentifier } from './global-reference.js';
+import { registrySource } from './repository-registry.js';
 import { declaredDependencies } from './work-item-dependencies.js';
 
 export const WORK_ITEM_DEPENDENTS_SCHEMA = 'https://schemas.handschuh.dev/sdlc/work-item-dependents/v1' as const;
@@ -25,6 +27,19 @@ export interface WorkItemDependentsUpdate {
   readonly map: WorkItemDependentsMap;
 }
 
+/** Whether the record's `dependsOn` holds a `local/<directory name>` reference. */
+function hasLocalEntry(record: unknown): boolean {
+  const dependsOn = typeof record === 'object' && record !== null ? (record as { dependsOn?: unknown }).dependsOn : undefined;
+  return Array.isArray(dependsOn) && dependsOn.some((entry) => parseStoredDependency(entry)?.repositoryId?.startsWith('local/') === true);
+}
+
+/** The registered checkouts, which tell whether another repository has a directory name too. */
+async function registeredCheckouts(): Promise<RegisteredCheckouts> {
+  const source = await registrySource();
+  if (source.kind === 'registry') return Object.fromEntries(source.roots.map(({ root }) => [root, root]));
+  return source.kind === 'legacy' ? source.map : {};
+}
+
 /** Work-item ID order, as discoverWorkItems sorts work-item directories. */
 function byWorkItemId(left: string, right: string): number {
   return left.localeCompare(right, undefined, { numeric: true });
@@ -33,7 +48,7 @@ function byWorkItemId(left: string, right: string): number {
 /**
  * Build the reverse dependency map of `repositoryRoot` from the `dependsOn` of every
  * `.docs/work-items/<ID>/work-item.json`. Every entry that names a work item of this repository, a bare ID or a
- * global reference to this repository as classifyDependency classifies them, lists the record's work item (its
+ * global reference to this repository (by its repository identifier or its binding id) as classifyDependency classifies them, lists the record's work item (its
  * directory name) under the work item it names; entries for another repository and invalid entries are not
  * recorded. A directory without a work-item.json, or whose name is not a work-item ID, contributes nothing. Every
  * record is read before anything is returned, and one that cannot be read or parsed as JSON throws a
@@ -48,7 +63,7 @@ export async function buildWorkItemDependents(repositoryRoot: string): Promise<W
       .sort(byWorkItemId)
     : [];
   const currentRepositoryId = await repositoryIdentifier(repositoryRoot);
-  const dependents = new Map<string, Set<string>>();
+  const records: Array<{ readonly workItemId: string; readonly record: unknown }> = [];
   for (const workItemId of names) {
     const recordPath = join(directory, workItemId, 'work-item.json');
     if (!existsSync(recordPath)) continue;
@@ -59,7 +74,14 @@ export async function buildWorkItemDependents(repositoryRoot: string): Promise<W
       const reason = error instanceof SyntaxError ? 'it is not valid JSON' : 'it cannot be read';
       throw new DiscoveryError(`Cannot read the work-item record .docs/work-items/${workItemId}/work-item.json: ${reason}; ${WORK_ITEM_DEPENDENTS_PATH} was not changed.`);
     }
-    for (const dependency of declaredDependencies(record, currentRepositoryId)) {
+    records.push({ workItemId, record });
+  }
+  // A reference with the binding id of this repository names it as well (WI-0384); no registry is needed for that. A
+  // local/ reference needs it: it names no repository while another one has the same directory name.
+  const repositories = new DependencyRepositories(repositoryRoot, records.some(({ record }) => hasLocalEntry(record)) ? await registeredCheckouts() : {});
+  const dependents = new Map<string, Set<string>>();
+  for (const { workItemId, record } of records) {
+    for (const dependency of declaredDependencies(record, currentRepositoryId, (id) => repositories.compared(id))) {
       if (dependency.kind !== 'current') continue;
       const list = dependents.get(dependency.workItemId) ?? new Set<string>();
       list.add(workItemId);

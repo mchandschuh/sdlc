@@ -847,7 +847,7 @@ describe('work-item next with dependencies on other repositories (WI-0152)', { t
     expect(human.code).toBe(0);
     const line = human.stdout.join('\n').split('\n').find((text) => text.startsWith('Skipped WI-0001'));
     expect(line, human.stdout.join('\n')).toBeDefined();
-    for (const token of ['WI-0002 (active)', `${current} (active)`, `${unregistered} (repository unavailable)`, `${absent} (missing)`]) {
+    for (const token of ['WI-0002 (active)', 'WI-0003 (active)', `${OTHER_REPOSITORY}/WI-0007 (repository unavailable)`, 'other/WI-0008 (missing)']) {
       expect(line).toContain(token);
     }
 

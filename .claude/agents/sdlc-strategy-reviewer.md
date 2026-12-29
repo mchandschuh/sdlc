@@ -115,7 +115,8 @@ where two work items insert at the same line and conflict on a rebase; shared he
    each missing or unsupported rating that names the rating and the value it should have; the rules below
    decide its severity.
 10. Dependencies. Check `dependsOn` of work-item.json against the request, the request's front-matter
-    `dependsOn`, the design documents the request cites and the open work items on the primary branch:
+    `dependsOn` (bare identifiers for the repository's own work items and global references for those of
+    other repositories), the design documents the request cites and the open work items on the primary branch:
     every work item the plan needs is declared, with its reason in the Decisions section, and none is
     declared without one. The front-matter list is the requester's hint: a listed work item the plan
     leaves out needs a reason too. Raise a finding for each missing or unsupported entry; the rules below

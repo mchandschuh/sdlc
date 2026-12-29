@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { discoverWorkItems, type WorkItemSummary } from './discovery.js';
-import { ForeignWorkItemReader, type ForeignWorkItem, type RepositoryRegistry } from './foreign-work-items.js';
-import { repositoryIdentifier } from './global-reference.js';
+import type { DependencyRepositories } from './dependency-reference.js';
+import { ForeignWorkItemReader, RequestWaits, requestCycleReason, type ForeignWorkItem, type OwnRequestDependencies, type RepositoryRegistry } from './foreign-work-items.js';
 import { declaredDependencies, invalidDependencyReason, type DeclaredDependency } from './work-item-dependencies.js';
 import { DEFAULT_REQUEST_PRIORITY, isRequestPriority, parseRequestDocument, REQUEST_PRIORITIES, type RequestPriority } from './work-item-request.js';
 
@@ -128,7 +128,7 @@ interface SelectionFacts {
  * `dependsOn` and `priority`; a request-only item takes the front-matter `dependsOn` and priority of its request
  * document. A missing or invalid priority, and a `# Title` request, give undefined, which ranks as `medium`.
  */
-async function readSelectionFacts(repositoryRoot: string, currentRepositoryId: string, item: WorkItemSummary): Promise<SelectionFacts> {
+async function readSelectionFacts(repositoryRoot: string, repositories: DependencyRepositories, item: WorkItemSummary): Promise<SelectionFacts> {
   try {
     const source = await readFile(join(repositoryRoot, item.path), 'utf8');
     if (!item.path.endsWith('/work-item.json')) {
@@ -137,7 +137,7 @@ async function readSelectionFacts(repositoryRoot: string, currentRepositoryId: s
     }
     const record: unknown = JSON.parse(source);
     const priority = typeof record === 'object' && record !== null ? (record as { priority?: unknown }).priority : undefined;
-    const declared = declaredDependencies(record, currentRepositoryId);
+    const declared = declaredDependencies(record, repositories.currentId, (repositoryId) => repositories.compared(repositoryId));
     return {
       dependencies: declared.filter((dependency): dependency is DeclaredDependency & { readonly kind: 'current' | 'foreign' } => dependency.kind !== 'invalid'),
       invalid: declared.filter((dependency): dependency is DeclaredDependency & { readonly kind: 'invalid' } => dependency.kind === 'invalid'),
@@ -185,12 +185,50 @@ export interface NextWorkItemOptions {
 /**
  * The declared dependencies of a request-only work item that block it: those not discovered with a work-item.json,
  * as a request-only work item (`written`) or not at all (null). A dependency with a work-item.json does not block it,
- * whatever its status: a request waits only until the work items it declares are planned (WI-0156).
+ * whatever its status: a request waits only until the work items it declares are planned (WI-0156). An entry of the
+ * own repository, bare or global, is read from the discovered work items; one of another repository from its primary
+ * branch (WI-0384), with the status `withdrawn` or `rejected` when its request there will never be planned.
  */
-function requestBlockers(declared: readonly string[], statuses: ReadonlyMap<string, string>, records: ReadonlySet<string>): EvaluatedDependency[] {
-  return declared
-    .filter((workItemId) => !records.has(workItemId))
-    .map((workItemId) => ({ dependency: workItemId, workItemId, status: statuses.get(workItemId) ?? null }));
+function requestBlockers(
+  declared: readonly string[],
+  statuses: ReadonlyMap<string, string>,
+  records: ReadonlySet<string>,
+  repositories: DependencyRepositories,
+  waits: RequestWaits,
+): EvaluatedDependency[] {
+  return declared.flatMap((dependency): EvaluatedDependency[] => {
+    const foreign = waits.of(dependency);
+    if (foreign === undefined) {
+      const workItemId = repositories.normalize(dependency);
+      return records.has(workItemId) ? [] : [{ dependency, workItemId, status: statuses.get(workItemId) ?? null }];
+    }
+    const workItemId = dependency.slice(dependency.lastIndexOf('/') + 1);
+    switch (foreign.cause) {
+      case null:
+        return [];
+      case 'not planned':
+        return [{ dependency, workItemId, status: foreign.ended ?? 'written', reason: 'incomplete' }];
+      case 'missing':
+        return [{ dependency, workItemId, status: null, reason: 'missing' }];
+      case 'repository unavailable':
+        return [{ dependency, workItemId, status: null, reason: 'unavailable' }];
+    }
+  });
+}
+
+/** One finding for each cycle of requests across repositories, and the work items that are part of one (WI-0384). */
+function requestCycles(items: readonly WorkItemSummary[], own: OwnRequestDependencies, waits: RequestWaits): { readonly members: ReadonlySet<string>; readonly findings: readonly string[] } {
+  const members = new Set<string>();
+  const findings = new Map<string, string>();
+  for (const item of items) {
+    if (own(item.workItemId) === undefined) continue;
+    const path = waits.cycle(item.workItemId, own);
+    if (path === undefined) continue;
+    members.add(item.workItemId);
+    const key = JSON.stringify([...new Set(path)].sort());
+    if (!findings.has(key)) findings.set(key, `${item.workItemId} is not selected: ${requestCycleReason(path)}.`);
+  }
+  return { members, findings: [...findings.values()] };
 }
 
 /**
@@ -202,14 +240,16 @@ function requestBlockers(declared: readonly string[], statuses: ReadonlyMap<stri
  * working tree. An entry naming another repository's work item is evaluated by that work item's work-item.json on the
  * primary branch of the checkout the registry names for that repository (see {@link ForeignWorkItemReader}), never
  * its working tree; the records of one repository are read together. A work item with an invalid entry is never
- * selected and is reported in `findings`, after the discovery findings, in discovery order.
+ * selected and is reported in `findings`, after the discovery findings, in discovery order. A request that is part of
+ * a cycle of requests across repositories is not selected either, and each such cycle is one finding (WI-0384).
  */
 export async function nextWorkItem(repositoryRoot: string, options: NextWorkItemOptions = {}): Promise<WorkItemNextReport> {
   const report = await discoverWorkItems(repositoryRoot);
-  const currentRepositoryId = await repositoryIdentifier(repositoryRoot);
+  const reader = new ForeignWorkItemReader(options.repositories ?? {}, repositoryRoot);
+  const { repositories } = reader;
   const facts = new Map<string, SelectionFacts>();
   for (const item of report.items) {
-    if (!CLOSED_STATUSES.has(item.status)) facts.set(item.workItemId, await readSelectionFacts(repositoryRoot, currentRepositoryId, item));
+    if (!CLOSED_STATUSES.has(item.status)) facts.set(item.workItemId, await readSelectionFacts(repositoryRoot, repositories, item));
   }
 
   // Every foreign work item any candidate names, read per repository with one reader.
@@ -222,7 +262,6 @@ export async function nextWorkItem(repositoryRoot: string, options: NextWorkItem
       foreignIds.set(dependency.repositoryId, ids);
     }
   }
-  const reader = new ForeignWorkItemReader(options.repositories ?? {});
   const foreign = new Map<string, ForeignWorkItem>();
   for (const [repositoryId, ids] of foreignIds) {
     for (const [workItemId, read] of await reader.readMany(repositoryId, [...ids])) foreign.set(JSON.stringify([repositoryId, workItemId]), read);
@@ -230,21 +269,24 @@ export async function nextWorkItem(repositoryRoot: string, options: NextWorkItem
 
   const statuses = new Map(report.items.map((item) => [item.workItemId, item.status]));
   const records = new Set(report.items.filter((item) => item.path.endsWith('/work-item.json')).map((item) => item.workItemId));
+  const waits = new RequestWaits(repositories);
+  waits.prefetch([...facts.values()].flatMap((fact) => fact.requestDependencies ?? []));
+  const cycles = requestCycles(report.items, (workItemId) => facts.get(workItemId)?.requestDependencies, waits);
   const selection = selectNextWorkItem(
     report.items,
     (item) => {
       const requestDependencies = facts.get(item.workItemId)?.requestDependencies;
-      if (requestDependencies !== undefined) return requestBlockers(requestDependencies, statuses, records);
+      if (requestDependencies !== undefined) return requestBlockers(requestDependencies, statuses, records, repositories, waits);
       return (facts.get(item.workItemId)?.dependencies ?? []).map((dependency) => dependency.kind === 'current'
         ? { dependency: dependency.entry, workItemId: dependency.workItemId, status: statuses.get(dependency.workItemId) ?? null }
         : foreignDependency(dependency.entry, dependency.workItemId, foreign.get(JSON.stringify([dependency.repositoryId, dependency.workItemId]))!));
     },
     (item) => facts.get(item.workItemId)?.priority,
-    (item) => (facts.get(item.workItemId)?.invalid.length ?? 0) === 0,
+    (item) => (facts.get(item.workItemId)?.invalid.length ?? 0) === 0 && !cycles.members.has(item.workItemId),
   );
   const dependencyFindings = report.items.flatMap((item) => {
     const invalid = facts.get(item.workItemId)?.invalid ?? [];
     return invalid.length > 0 ? [invalidFinding(item, invalid)] : [];
   });
-  return { schema: WORK_ITEM_NEXT_SCHEMA, ...selection, findings: [...report.findings, ...dependencyFindings] };
+  return { schema: WORK_ITEM_NEXT_SCHEMA, ...selection, findings: [...report.findings, ...dependencyFindings, ...cycles.findings] };
 }

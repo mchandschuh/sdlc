@@ -4747,7 +4747,7 @@ describe('sdlc-claude-entry dispatch preview with dependencies on other reposito
       for (const id of ['WI-0010', 'WI-0006']) {
         expect(items.get(id)?.stage, `${cause} ${id}`).toBe('blocked');
         expect(items.get(id)?.dependsOn, `${cause} ${id}`).toEqual([entry]);
-        expect(items.get(id)?.reason, `${cause} ${id}`).toContain(`${entry} (${cause})`);
+        expect(items.get(id)?.reason, `${cause} ${id}`).toContain(`${cause === 'repository unavailable' ? 'example.invalid/owner/foreign' : 'other'}/WI-0002 (${cause})`);
       }
     }
 

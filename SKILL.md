@@ -158,7 +158,7 @@ The current command registry exposes these families:
 | `work-item reconsider` | Remove the `acceptance` mapping of a request-only work item's request: `--work-item <ID> [--reason <text>] [--json]`; one commit on `master` that changes only `work-item-request.md`, with the subject `<ID>: request(reconsider): <title>`, so the request is `written` again (section 3.7). |
 | `work-item update-dependents` | Rebuild the reverse dependency map `.docs/work-item-dependents.json` from the `dependsOn` of every `work-item.json` and write it without committing (section 5). |
 | `work-item update-priority` | Set the priority of one work item in its `work-item-request.md` and `work-item.json` on `master` and on its existing context branch together, bringing the checkouts of both branches in line (section 3.4). |
-| `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. A dependency on another repository's work item must be `complete` on that repository's primary branch, read through the `repositories` registry. A request-only work item waits while a work item its request's front-matter `dependsOn` declares has no `work-item.json`. `abandoned`, `withdrawn` and `rejected` work items are passed over as `complete` ones are and are not reported as skipped; a rejected request never satisfies `dependsOn`. |
+| `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. A dependency on another repository's work item must be `complete` on that repository's primary branch, read through the `repositories` registry. A request-only work item waits while a work item its request's front-matter `dependsOn` declares has no `work-item.json` on the primary branch of its repository (section 3.1). `abandoned`, `withdrawn` and `rejected` work items are passed over as `complete` ones are and are not reported as skipped; a rejected request never satisfies `dependsOn`. |
 | `work-item dispatch` | Read-only: classify every open work item into the stage that needs an agent next (`accept`, `plan`, `implement`, `review`, `rework`, `integrate`, `needs-user`, `blocked`, `in-progress` or `other`), from committed work-item and task records on the primary branch and on each work item's context branch, never from a working tree or the index, and write nothing. It prints one line per open work item: its ID, its stage, its review round when it has one, and the reason; without an open work item it prints `No open work items.`. `--json` emits the `sdlc-cli-work-item-dispatch/v1` response, which also reports the planner and integrator locks. |
 | `work-item evidence-check` | Read-only: `--work-item <ID> [--json]`: read the work item's records on the branch it runs on (HEAD) and that branch's Git history, and report, each with its path and a remediation, `open-finding-on-accepted-review` (the latest review result, the result of the review task that has a result and the highest `orderKey`, has the decision `accepted` and a finding with status `open`), `criterion-not-evaluated` (an acceptance criterion the latest review result does not name, as a whole identifier, in an evaluation summary or in a review criterion an evaluation references), `evidence-stale` (an implementation or review record with a result is older than a later commit that changes a path outside `.docs/work-items/<ID>/`) and `trace-gap` (the gap count of `work-item trace`, not recomputed). It exits 0 without and 1 with a finding, and a missing, malformed, unknown or request-only work item is one line on stderr and exit 1; `--json` emits `cli-work-item-evidence-check/v1`. It only reports: it decides no transition and is no gate, so its exit status is no condition for finishing a task or accepting a review. |
 | `work-item summary` | Print, read-only and wrapped to 120 characters per line, `<id>: <title>`, `Status: <status>` (`withdrawn` for a request-only work item whose front matter has `status: withdrawn`, otherwise `written`, followed by the lines of its `acceptance` decision when it records one: `Decision:`, `Reason:`, `Clauses:` when present, `Guidelines version:`, `Decided by:`, `Decided at:`), `Objective: <objective>` from `work-item.json`, a table of the task records under its `stepsPath` with each task's type, `task.status`, and title in `task list` order (or `Tasks: none`), and the request; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. A record without `status`, `objective`, or `stepsPath`, or an unreadable task record, fails the command. `--json` emits the same information as `cli-work-item-summary/v2`, with the unwrapped request and, for a request that records a decision, its optional `acceptance` mapping. |
@@ -696,20 +696,23 @@ The request, in Markdown.
   request written before they existed, with only `title` and `priority`, stays
   valid; an empty or non-string value breaks the rule. `work-item new edit`
   keeps both values.
-- `dependsOn`, when present, is a YAML sequence of distinct bare work-item
-  identifiers (`^[A-Z]{1,10}-[0-9]+$`): the work items the request depends on, in
-  declaration order. A global reference or a work item of another repository is
-  not accepted. `work-item new` writes it last, after `fromRepository`, from the repeatable
+- `dependsOn`, when present, is a YAML sequence of distinct entries, the work
+  items the request depends on, in declaration order. An entry is a bare
+  work-item identifier (`^[A-Z]{1,10}-[0-9]+$`), which names a work item of the
+  request's own repository, or a global work-item reference
+  `sdlc://repo/<repository-id>/<WI>#work-item.json%23work-item/<WI>` of the form
+  `work-item.json` accepts (section 5), which names a work item of another
+  repository; see "Dependencies on other repositories" below. `work-item new` writes it last, after `fromRepository`, from the repeatable
   `--depends-on <work-item-id>` option in the given order, and leaves it out when
-  the option is not given; a value that is not a work-item identifier, or an
-  identifier given twice, exits 1 with one line naming `--depends-on` before
-  anything is written. Every listed identifier must name a work item on master:
+  the option is not given; a value that is none of the accepted forms, or a
+  value given twice, exits 1 with one line naming `--depends-on` before
+  anything is written. Every listed bare identifier must name a work item on master:
   a `--depends-on` value, or an entry of the `dependsOn` of a `--file` document,
   that names a work item whose directory on master holds neither
   `work-item-request.md` nor `work-item.json` exits 1 with one line naming every
   such identifier, and nothing is written, committed or staged; a request-only,
   planned or complete work item is accepted. A `dependsOn` that is not such a sequence (a string, an
-  entry that is not a bare identifier, a repeated entry) breaks the rule like any
+  entry that is neither form, such as a reference to a task or `<name>/<WI>`, an entry repeated character by character) breaks the rule like any
   other violation. While a declared work item has no `work-item.json`, `work-item
   next` does not select the request and dispatch classifies it `blocked` instead
   of `plan` (section 5); once each has one, whatever its status, the request is
@@ -746,7 +749,10 @@ The request, in Markdown.
   matter without `workItemOverrides`, and
   `schemas/work-item-request/v2/work-item-request.schema.json`
   (`https://schemas.handschuh.dev/sdlc/work-item-request/v2`) documents it with
-  every v1 property and the optional `workItemOverrides`. The CLI checks the same rule in code: `work-item list` reports a
+  every v1 property and the optional `workItemOverrides`, and
+  `schemas/work-item-request/v3/work-item-request.schema.json`
+  (`https://schemas.handschuh.dev/sdlc/work-item-request/v3`) documents it as v2
+  does, with global work-item references accepted in `dependsOn`. The CLI checks the same rule in code: `work-item list` reports a
   document that breaks it as `Invalid work-item request document: <path>` and
   exits 1, and `work-item summary` fails with that message.
 - `status` is optional, and its only allowed value is `withdrawn`: the work
@@ -788,7 +794,85 @@ correct, not as authoritative, and the strategy reviewer checks `dependsOn`. Whe
 a work item the plan needs has no `work-item.json` on the primary branch yet, the
 planner commits nothing and records a planning wait with
 `sdlc-orchestrator-state.mjs wait-planning --work-item <id> --on <id> ... --by sdlc-planner --reason <text>`
-instead of flagging the work item for the user (section 5).
+instead of flagging the work item for the user (section 5). For a work item of
+another repository that has no `work-item.json` there, `--on` takes its global
+reference.
+
+#### Dependencies on other repositories
+
+A dependency on another repository's work item is declared in `dependsOn` and
+not only written as prose: nothing is read from a request's text.
+
+`--depends-on`, `--add-dependency` and `--remove-dependency` accept, beside a
+bare identifier, a global work-item reference and `<name>/<WI>`, where `<name>`
+names a registered repository as `sdlc --repository <name>` does, by its registry
+id or directory name. What is stored is the global reference; a value that names
+the own repository is stored as the bare identifier. `<repository-id>` is the
+repository's `repositoryIdentifier` (its normalized origin URL), and for a
+repository without a remote the `repositoryId` of its committed
+`.sdlc/binding.json`, so the reference keeps resolving when that repository gets
+an origin or its directory is renamed. The named work item must exist, as a
+request or with a `work-item.json`, on the primary branch of its registered
+checkout. Each refusal is one line naming the option and the value, and changes
+nothing: an unknown name (the line lists the registered names), a name shared by
+different repositories (the line lists the id and root of each), a work item that
+is only in a working tree or on another branch or does not exist, a checkout
+that does not exist, one work item given twice in different forms, and a
+repository that has neither an origin nor a committed binding (the line names
+both fixes, `sdlc bind <id>` in that repository and adding an `origin`). A
+`local/<directory name>` reference is not declared any more: it is refused, with
+the reference to use instead where exactly one repository has the directory name
+and its checkout is there. `work-item new --file` commits the document byte
+for byte and applies the same checks to its entries, which may be global
+references also to the own repository. `--add-dependency` and
+`--remove-dependency` compare work items by repository and identifier, not by
+spelling; `--remove-dependency` also removes a stored reference given literally
+when its repository is no longer registered.
+
+A `local/<directory name>` reference that is stored already resolves while
+exactly one registered repository has that directory name and it has no origin.
+The own repository counts, registered or not, and so does a registered checkout
+that does not exist, unless its registry id is that of a checkout that is there:
+then it is that repository. Otherwise the reference is `repository unavailable`,
+never the work item of a repository found by its name and never one of the own
+repository's, and the text of `work-item validate` (a `pending` entry),
+`work-item next` and both dispatch classifications gives the reference that
+replaces it, or one for each candidate that is there with an origin or a binding;
+replace the entry with `work-item new edit`. Where a repository it may mean has
+no reference to give (it has neither, or its checkout is missing), the text also
+says to run `sdlc bind <id>` or add an `origin` there and then replace the entry.
+A single candidate whose checkout is missing is reported as that.
+
+A request-only work item waits for a work item of another repository until it has
+a `work-item.json` on that repository's primary branch. `work-item dispatch` and
+the dispatch classification of the agents hold it `blocked`, with the stored
+reference in `dependsOn` and a reason that names `<repository>/<WI>` and the
+cause: `not planned` (only its request is there), `missing` (neither is there),
+or `repository unavailable` (no registered checkout can be read).
+`work-item next` skips it with one blocker for that entry. A work item with a
+`work-item.json` waits until the dependency is `complete`.
+
+A wait that cannot end by itself is `needs-user`: a declared work item of
+another repository whose request is withdrawn or rejected (the reason gives the
+`work-item new edit --remove-dependency` command that removes it, naming the work
+item as `<name>/<WI>` when the name is unique and otherwise as
+`<registry id>/<WI>`; a recorded
+planning wait on such a work item ends instead, so a planner starts again), and
+a cycle of request-only work items across repositories, whose path the reason
+and one finding of `work-item next` give. A dependency whose `work-item.json`
+is `withdrawn` or `abandoned` does not hold the request; the reason of its
+`plan` or `score` stage names it. Cycles of bare identifiers stay `blocked`.
+
+`wait-planning --on` takes a global work-item reference as well as a bare
+identifier; a reference to the own repository is recorded as the bare
+identifier, and one to a repository that is not registered holds the item as
+`repository unavailable`. The human output of `work-item next` and the dispatch
+reasons name a dependency on another repository as `<repository>/<WI>`, the
+registered name when exactly one registered repository has it (checkouts that do
+not exist count) and otherwise the repository id, while `--json` gives the stored reference. `work-item list`
+prints a `Depends on:` line below a work item that declares a work item of
+another repository, and `work-item summary` one in its header; their `--json`
+output then has `dependsOn`.
 
 `work-item new edit` rewrites the request of a work item that has not been
 qualified yet:
@@ -833,7 +917,9 @@ with its digest. It edits both request document formats:
   request; every byte outside the `dependsOn` block is kept (the other keys,
   their order and comments, and an `acceptance` mapping's quoting and line
   continuations), as the title edit keeps it.
-  Each value is a bare work-item identifier given once to its option.
+  Each value is a bare work-item identifier, a global work-item reference or
+  `<name>/<WI>`, given once to its option (see "Dependencies on other
+  repositories" above).
   `--add-dependency` appends each work item that is not declared yet after the
   declared entries, in the given order, and creates the key after the other
   keys when the request has none; a declared value stays where it is. It
@@ -1718,8 +1804,12 @@ the `sdlc/reference/v1` form
 `sdlc://repo/<repository-id>/<WI>#work-item.json%23work-item/<WI>`, whose
 selector names the same work item as its path, for example
 `sdlc://repo/github.com%2Fmchandschuh%2Fsdlc/WI-0140#work-item.json%23work-item/WI-0140`.
-The repository ID is what `repositoryIdentifier` gives: the normalized origin
-URL, otherwise `local/<basename of the repository root>`. Every other global
+The repository ID is what `repositoryIdentifier` gives, the normalized origin
+URL; for a repository without a remote the commands write the `repositoryId` of
+its committed `.sdlc/binding.json`, which resolves as well, and a stored
+`local/<basename of the repository root>` resolves only while exactly one
+registered repository has that directory name and it has no origin (section
+3.1). Every other global
 form, such as a task or requirement reference, is rejected at
 `$.dependsOn[<index>]`; work-item/v3 keeps accepting bare IDs only. A bare ID
 names a work item of the current repository, the one that holds the record. A
@@ -1813,7 +1903,9 @@ The repository keeps a reverse dependency map in
 `dependents` object lists, under each work item, the work items whose
 `dependsOn` names it, as a bare ID or as a global reference to this repository;
 a `dependsOn` entry that names another repository's work item, or that is not a
-valid entry, is not recorded, and nothing is recorded in another repository.
+valid entry, is not recorded, and nothing is recorded in another repository. A
+`local/<directory name>` entry names this repository only as section 3.1
+resolves it, so for such an entry the command reads the registered checkouts.
 Keys and lists are in work-item ID order, each list holds each dependent once,
 and a work item without dependents has no key, so with no declared dependency
 `dependents` is `{}`. With the `dependsOn` of each record and this map, the
@@ -1962,8 +2054,8 @@ nothing is written when the wait ends. In the reason of either classifier a wait
 request whose request records the decision `rejected` is written `<ID> (rejected)`
 and every other one `<ID>`, so `request waits on dependencies without a
 work-item.json: WI-0001 (rejected), WI-0002` names the rejected request; a rejected
-request never satisfies `dependsOn`. They never build a file path from an entry they have not parsed, read
-the registry and compute repository IDs only when some entry is not a bare ID, and
+request never satisfies `dependsOn`. They never build a file path from an entry they have not parsed,
+compute repository IDs only when some entry is not a bare ID, and
 read each other repository's records with a fixed number of Git processes,
 whatever the number of records. Nothing is fetched: `work-item next` and dispatch
 read only the local checkouts the registry names, with local Git commands.

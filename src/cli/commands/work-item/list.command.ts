@@ -3,13 +3,15 @@ import { registerDocumentedOptions } from '../../help.js';
 import { discoverWorkItems, WORK_ITEM_LIST_SCHEMA } from '../../../core/discovery.js';
 import { resolveCommandContext } from '../../../core/operative-root.js';
 import { applyWorkItemListOptions, formatWorkItemListLine, parseWorkItemListOptions, terminalWidth, workItemPriority } from '../../../core/work-item-list-filter.js';
+import { registeredRepositories } from '../../../core/repository-registry.js';
+import { otherRepositoryDependencies, workItemDependsOn } from '../../../core/work-item-summary.js';
 
 export const HELP: CommandHelp = {
   kind: 'command',
   path: 'work-item list',
   summary: 'List the work items of the repository, request-only intake entries included.',
   description: [
-    'Prints each work item with its ID, status, priority, and title, one line each, cut to the terminal width when the output is a terminal; a request-only entry has the status written, or withdrawn when its front matter has status: withdrawn. Filters apply before sorting, and --limit applies last.',
+    'Prints each work item with its ID, status, priority, and title, one line each, cut to the terminal width when the output is a terminal; a request-only entry has the status written, or withdrawn when its front matter has status: withdrawn. Filters apply before sorting, and --limit applies last. Below the line of a work item that declares a work item of another repository, a line "Depends on:" lists all its dependencies in declaration order, one of another repository as <repository>/<WI>; the JSON response holds the declared entries in the item\'s dependsOn.',
   ],
   options: [
     { name: 'work-item', type: 'string', placeholder: 'work-item', description: 'Limit the output to one work-item ID.' },
@@ -51,12 +53,25 @@ export default function createWorkItemListCommand(_context: SdlcCommandContext):
       });
       const context = await resolveCommandContext();
       const report = await applyWorkItemListOptions(context.repositoryRoot, await discoverWorkItems(context.repositoryRoot), options);
-      if (argv.json === true) console.log(JSON.stringify({ schema: WORK_ITEM_LIST_SCHEMA, ...report }, null, 2));
-      else {
+      // Only an item that declares a work item of another repository carries its dependencies (WI-0384).
+      const items = [];
+      for (const item of report.items) {
+        const dependencies = await otherRepositoryDependencies(
+          context.repositoryRoot,
+          await workItemDependsOn(context.repositoryRoot, item.path),
+          () => registeredRepositories(context.config?.repositories),
+        );
+        items.push({ item, dependencies });
+      }
+      if (argv.json === true) {
+        const listed = items.map(({ item, dependencies }) => dependencies === undefined ? item : { ...item, dependsOn: dependencies.entries });
+        console.log(JSON.stringify({ schema: WORK_ITEM_LIST_SCHEMA, ...report, items: listed }, null, 2));
+      } else {
         const width = terminalWidth(process.stdout);
         console.log('Work items:');
-        for (const item of report.items) {
+        for (const { item, dependencies } of items) {
           console.log(formatWorkItemListLine(item, await workItemPriority(context.repositoryRoot, item), width));
+          if (dependencies !== undefined) console.log(`    ${dependencies.line}`);
         }
         if (report.items.length === 0) console.log('  none');
         for (const finding of report.findings) console.error(`Finding: ${finding}`);

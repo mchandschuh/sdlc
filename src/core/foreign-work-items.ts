@@ -1,7 +1,13 @@
 import { execFile, spawn } from 'node:child_process';
-import { stat } from 'node:fs/promises';
 import { promisify } from 'node:util';
-import { repositoryIdentifier } from './global-reference.js';
+import {
+  DependencyRepositories,
+  committedWorkItems,
+  parseStoredDependency,
+  type CommittedWorkItems,
+  type LocatedRepository,
+} from './dependency-reference.js';
+import { parseRequestDocument, type RequestDocument } from './work-item-request.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -44,7 +50,7 @@ const REPOSITORY_LOCATING_VARIABLES = [
 const NO_LAZY_FETCH_VARIABLE = 'GIT_NO_LAZY_FETCH';
 
 /** Why another repository cannot be read. */
-export type ForeignRepositoryUnavailableReason = 'not-registered' | 'checkout-missing' | 'no-primary-branch';
+export type ForeignRepositoryUnavailableReason = 'not-registered' | 'checkout-missing' | 'no-primary-branch' | 'replaced';
 
 /** A registered checkout of another repository and the primary branch its records are read from. */
 export interface ForeignCheckout {
@@ -136,30 +142,23 @@ function readObjects(root: string, names: readonly string[]): Promise<Map<string
   });
 }
 
-async function isDirectory(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Reads work items of other repositories from their registered local checkouts.
  *
- * A repository is found through the registry: the first entry, in the registry's order, whose path is an existing
- * directory and whose `repositoryIdentifier` equals the repository ID. Its primary branch is `master` when
+ * A repository is found as {@link DependencyRepositories} locates it (WI-0384): by its origin, its committed binding
+ * id, or an unambiguous `local/<directory name>`. Its primary branch is `master` when
  * `refs/heads/master` exists, otherwise `main` when `refs/heads/main` exists. A work item is read from that branch's
  * committed tree, never from the checkout's working tree or index, with local Git commands only: nothing is fetched.
  * Each repository is looked up once and each work item read once per reader.
  */
 export class ForeignWorkItemReader {
-  readonly #registry: readonly (readonly [string, string])[];
+  /** The repositories this reader reads, as the commands of one run see them. */
+  readonly repositories: DependencyRepositories;
   readonly #checkouts = new Map<string, Promise<CheckoutLookup>>();
   readonly #workItems = new Map<string, Promise<ForeignWorkItem>>();
 
-  constructor(registry: RepositoryRegistry = {}) {
-    this.#registry = Object.entries(registry);
+  constructor(registry: RepositoryRegistry = {}, ownRoot?: string) {
+    this.repositories = new DependencyRepositories(ownRoot, registry);
   }
 
   /** Read work item `workItemId` of the repository `repositoryId` (percent-decoded). */
@@ -199,7 +198,7 @@ export class ForeignWorkItemReader {
     const results = new Map<string, ForeignWorkItem>();
     const lookup = await this.#checkout(repositoryId);
     if (lookup.status === 'unavailable') {
-      for (const workItemId of workItemIds) results.set(workItemId, lookup);
+      for (const workItemId of workItemIds) results.set(workItemId, this.#unavailable(lookup, repositoryId, workItemId));
       return results;
     }
     const { checkout } = lookup;
@@ -237,7 +236,7 @@ export class ForeignWorkItemReader {
 
   async #read(repositoryId: string, workItemId: string): Promise<ForeignWorkItem> {
     const lookup = await this.#checkout(repositoryId);
-    if (lookup.status === 'unavailable') return lookup;
+    if (lookup.status === 'unavailable') return this.#unavailable(lookup, repositoryId, workItemId);
     const { checkout } = lookup;
     const directory = `.docs/work-items/${workItemId}`;
     const where = `branch ${checkout.branch} of ${checkout.root}`;
@@ -267,30 +266,255 @@ export class ForeignWorkItemReader {
     return pending;
   }
 
+  /** The unavailable answer for one work item: a `local/` reference that no longer resolves names its replacement. */
+  #unavailable(lookup: CheckoutLookup & { readonly status: 'unavailable' }, repositoryId: string, workItemId: string): ForeignWorkItem {
+    const replacement = lookup.reason === 'replaced' ? this.repositories.replacement(repositoryId, workItemId) : '';
+    return replacement === '' ? lookup : { ...lookup, detail: `${lookup.detail}; ${replacement}` };
+  }
+
   async #locate(repositoryId: string): Promise<CheckoutLookup> {
-    const missing: string[] = [];
-    for (const [name, root] of this.#registry) {
-      // repositoryIdentifier falls back to the directory name for a path Git cannot read, so a removed checkout
-      // must be recognized before its identifier is computed.
-      if (!(await isDirectory(root))) {
-        missing.push(`${name} (${root})`);
-        continue;
+    const location = this.repositories.locate(repositoryId);
+    if (location.kind === 'unavailable') return { status: 'unavailable', reason: location.reason, detail: location.detail };
+    // The own repository is read by its callers, never here.
+    if (location.kind === 'current') return { status: 'unavailable', reason: 'not-registered', detail: 'this repository ID names the current repository' };
+    const { name, root } = location.checkout;
+    for (const branch of PRIMARY_BRANCHES) {
+      if (await readGit(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]) !== undefined) {
+        return { status: 'available', checkout: { repositoryId, name, root, branch } };
       }
-      if (await repositoryIdentifier(root) !== repositoryId) continue;
-      for (const branch of PRIMARY_BRANCHES) {
-        if (await readGit(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]) !== undefined) {
-          return { status: 'available', checkout: { repositoryId, name, root, branch } };
+    }
+    return { status: 'unavailable', reason: 'no-primary-branch', detail: `the registered checkout ${name} (${root}) has neither a master nor a main branch` };
+  }
+}
+
+/** Why a request-only work item waits for a work item of another repository. */
+export type ForeignCause = 'not planned' | 'missing' | 'repository unavailable';
+
+/** What a request's entry that names a work item of another repository comes to. */
+export interface ForeignWait {
+  /** The entry as declared. */
+  readonly entry: string;
+  /** The entry as a person reads it: `<repository>/<WI>`. */
+  readonly label: string;
+  /** Why the request is held; null when the work item has a work-item.json. */
+  readonly cause: ForeignCause | null;
+  /** The held work item's request there is withdrawn or rejected, so the wait cannot end by itself. */
+  readonly ended?: 'withdrawn' | 'rejected';
+  /** The status of a work-item.json that releases the request although the work will not be done. */
+  readonly released?: 'withdrawn' | 'abandoned';
+  /** For a `local/` entry that no longer resolves: what to replace it with. */
+  readonly replacement?: string;
+  /** For an ended wait: the value by which `new edit --remove-dependency` names the work item, when there is one. */
+  readonly removal?: string;
+}
+
+/** The request-only work items of the own repository: the entries each one waits on, undefined for any other work item. */
+export type OwnRequestDependencies = (workItemId: string) => readonly string[] | undefined;
+
+/** What one other repository holds, read once. */
+interface RepositorySnapshot {
+  readonly committed: CommittedWorkItems | undefined;
+  readonly requests: ReadonlyMap<string, RequestDocument | undefined>;
+  readonly statuses: ReadonlyMap<string, unknown>;
+}
+
+interface WaitNode {
+  readonly repository: LocatedRepository | null;
+  readonly workItemId: string;
+  readonly key: string;
+  readonly label: string;
+}
+
+/** The withdrawn or rejected request: nothing will plan it, so it neither ends a wait nor declares one. */
+function endedRequest(document: RequestDocument | undefined): 'withdrawn' | 'rejected' | undefined {
+  if (document?.status === 'withdrawn') return 'withdrawn';
+  return document?.acceptance?.decision === 'rejected' ? 'rejected' : undefined;
+}
+
+/**
+ * The waits of request-only work items on other repositories, for `work-item next` and both dispatch classifications
+ * (WI-0384). Each other repository is read once, from its primary branch, with a number of Git processes that does not
+ * depend on the number of work items read: one listing and one batch.
+ */
+export class RequestWaits {
+  readonly #repositories: DependencyRepositories;
+  readonly #snapshots = new Map<string, RepositorySnapshot>();
+  readonly #wanted = new Map<string, Set<string>>();
+
+  constructor(repositories: DependencyRepositories) {
+    this.#repositories = repositories;
+  }
+
+  /** Note the entries that will be asked about, so that the records they name are read with the first batch. */
+  prefetch(entries: Iterable<string>): void {
+    for (const entry of entries) {
+      const stored = parseStoredDependency(entry);
+      if (stored === null || stored.repositoryId === null) continue;
+      const location = this.#repositories.locate(stored.repositoryId);
+      if (location.kind !== 'found') continue;
+      const wanted = this.#wanted.get(location.checkout.root) ?? new Set<string>();
+      wanted.add(stored.workItemId);
+      this.#wanted.set(location.checkout.root, wanted);
+    }
+  }
+
+  #snapshot(root: string): RepositorySnapshot {
+    let snapshot = this.#snapshots.get(root);
+    if (snapshot === undefined) {
+      const committed = committedWorkItems(root);
+      const requests = new Map<string, RequestDocument | undefined>();
+      const statuses = new Map<string, unknown>();
+      if (committed !== undefined) {
+        const records = [...this.#wanted.get(root) ?? []].filter((workItemId) => committed.records.has(workItemId));
+        const contents = committed.read([
+          ...[...committed.requests].map((workItemId) => `${workItemId}/work-item-request.md`),
+          ...records.map((workItemId) => `${workItemId}/work-item.json`),
+        ]);
+        for (const workItemId of committed.requests) {
+          const content = contents.get(`${workItemId}/work-item-request.md`);
+          requests.set(workItemId, content === undefined ? undefined : parseRequestDocument(content));
+        }
+        for (const workItemId of records) {
+          try {
+            statuses.set(workItemId, (JSON.parse(contents.get(`${workItemId}/work-item.json`) ?? 'null') as { status?: unknown } | null)?.status);
+          } catch {
+            // A record that is not JSON still exists, which is what a request waits for.
+          }
         }
       }
-      return { status: 'unavailable', reason: 'no-primary-branch', detail: `the registered checkout ${name} (${root}) has neither a master nor a main branch` };
+      snapshot = { committed, requests, statuses };
+      this.#snapshots.set(root, snapshot);
     }
-    if (missing.length > 0) {
-      return {
-        status: 'unavailable',
-        reason: 'checkout-missing',
-        detail: `no existing registered checkout has this repository ID; registered checkouts that do not exist: ${missing.join(', ')}`,
-      };
-    }
-    return { status: 'unavailable', reason: 'not-registered', detail: 'no checkout with this repository ID is registered in the repositories map of the sdlc configuration' };
+    return snapshot;
   }
+
+  /** What `entry` comes to; undefined for a bare identifier, a work item of the own repository, and an invalid entry. */
+  of(entry: string): ForeignWait | undefined {
+    const stored = parseStoredDependency(entry);
+    if (stored === null || stored.repositoryId === null) return undefined;
+    const location = this.#repositories.locate(stored.repositoryId);
+    if (location.kind === 'current') return undefined;
+    const label = this.#repositories.display(entry);
+    if (location.kind === 'unavailable') {
+      const replacement = this.#repositories.replacement(stored.repositoryId, stored.workItemId);
+      return { entry, label, cause: 'repository unavailable', ...(replacement === '' ? {} : { replacement }) };
+    }
+    this.prefetch([entry]);
+    const snapshot = this.#snapshot(location.checkout.root);
+    if (snapshot.committed === undefined) return { entry, label, cause: 'repository unavailable' };
+    if (snapshot.committed.records.has(stored.workItemId)) {
+      const status = snapshot.statuses.get(stored.workItemId);
+      return { entry, label, cause: null, ...(status === 'withdrawn' || status === 'abandoned' ? { released: status } : {}) };
+    }
+    if (!snapshot.committed.requests.has(stored.workItemId)) return { entry, label, cause: 'missing' };
+    const ended = endedRequest(snapshot.requests.get(stored.workItemId));
+    if (ended === undefined) return { entry, label, cause: 'not planned' };
+    const removal = this.#repositories.commandValue(location.checkout, stored.workItemId);
+    return { entry, label, cause: 'not planned', ended, ...(removal === undefined ? {} : { removal }) };
+  }
+
+  /** The requests one request-only node waits on, in declaration order; a work item with a work-item.json waits on none. */
+  #edges(node: WaitNode, own: OwnRequestDependencies): WaitNode[] {
+    let entries: readonly string[];
+    if (node.repository === null) entries = own(node.workItemId) ?? [];
+    else {
+      const document = this.#snapshot(node.repository.root).requests.get(node.workItemId);
+      entries = endedRequest(document) === undefined ? document?.dependsOn ?? [] : [];
+    }
+    return entries.flatMap((entry) => {
+      const stored = parseStoredDependency(entry);
+      if (stored === null) return [];
+      if (stored.repositoryId === null) return [this.#node(node.repository, node.repository === null ? stored.workItemId : `${node.label.slice(0, -node.workItemId.length)}${stored.workItemId}`, stored.workItemId)];
+      const location = this.#repositories.locate(stored.repositoryId);
+      if (location.kind === 'unavailable') return [];
+      return [location.kind === 'current' ? this.#node(null, stored.workItemId, stored.workItemId) : this.#node(location.checkout, this.#repositories.display(entry), stored.workItemId)];
+    });
+  }
+
+  #node(repository: LocatedRepository | null, label: string, workItemId: string): WaitNode {
+    return { repository, workItemId, label, key: JSON.stringify([repository?.repositoryId ?? null, workItemId]) };
+  }
+
+  /**
+   * A cycle of request-only work items, at least one of them in another repository, that the own work item
+   * `workItemId` is part of, as the path of repository and work item from it back to it; undefined when there is none.
+   * Without a global reference in the own requests reachable from it, no other repository is read.
+   */
+  cycle(workItemId: string, own: OwnRequestDependencies): string[] | undefined {
+    const reachable = new Set([workItemId]);
+    let global = false;
+    for (const id of reachable) {
+      for (const entry of own(id) ?? []) {
+        const stored = parseStoredDependency(entry);
+        if (stored?.repositoryId === null) reachable.add(stored.workItemId);
+        else if (stored !== null) global = true;
+      }
+    }
+    if (!global) return undefined;
+    const start = this.#node(null, workItemId, workItemId);
+    // Every node reachable from the start, with its edges; then those from which the start is reachable again.
+    const graph = new Map<string, { readonly node: WaitNode; readonly edges: readonly WaitNode[] }>();
+    const queue = [start];
+    for (const node of queue) {
+      if (graph.has(node.key)) continue;
+      const edges = this.#edges(node, own);
+      graph.set(node.key, { node, edges });
+      queue.push(...edges);
+    }
+    const returning = new Set([start.key]);
+    for (let grown = true; grown;) {
+      grown = false;
+      for (const [key, { edges }] of graph) {
+        if (returning.has(key) || !edges.some((edge) => returning.has(edge.key))) continue;
+        returning.add(key);
+        grown = true;
+      }
+    }
+    const path = [start];
+    const onPath = new Set([start.key]);
+    const walk = (node: WaitNode, foreign: boolean): boolean => {
+      for (const next of graph.get(node.key)!.edges) {
+        if (next.key === start.key) {
+          if (!foreign) continue;
+          path.push(start);
+          return true;
+        }
+        if (onPath.has(next.key) || !returning.has(next.key)) continue;
+        path.push(next);
+        onPath.add(next.key);
+        if (walk(next, foreign || next.repository !== null)) return true;
+        path.pop();
+        onPath.delete(next.key);
+      }
+      return false;
+    };
+    return walk(start, false) ? path.map((node) => node.label) : undefined;
+  }
+}
+
+/** A held entry as a reason names it: `<repository>/<WI> (<cause>)`, with the replacement of an unresolvable `local/` one. */
+export function foreignWaitText(wait: ForeignWait): string {
+  return `${wait.label} (${wait.cause}${wait.replacement === undefined ? '' : `; ${wait.replacement}`})`;
+}
+
+/** The `needs-user` reason of a request that declares work items of other repositories that will never be planned. */
+export function endedWaitReason(workItemId: string, waits: readonly ForeignWait[]): string {
+  // `<name>/<WI>` or `<registry id>/<WI>` removes the entry; without either, the entry is given literally.
+  const value = (wait: ForeignWait): string => {
+    if (wait.removal === undefined) return wait.entry;
+    return /^[A-Za-z0-9._/-]+$/u.test(wait.removal) ? wait.removal : `'${wait.removal.replaceAll("'", "'\\''")}'`;
+  };
+  const declared = waits.map((wait) => `${wait.label}, which is ${wait.ended}`).join(', and ');
+  return `request waits for ${declared} without a work-item.json, so the wait cannot end; remove it with `
+    + `\`sdlc work-item new edit --work-item ${workItemId} ${waits.map((wait) => `--remove-dependency ${value(wait)}`).join(' ')}\``;
+}
+
+/** What the reason of a stage says about released waits, or an empty string. */
+export function releasedWaitNote(waits: readonly ForeignWait[]): string {
+  return waits.flatMap((wait) => wait.released === undefined ? [] : [`${wait.label} is ${wait.released}`]).join(', ');
+}
+
+/** The reason and finding of a cycle of requests across repositories. */
+export function requestCycleReason(path: readonly string[]): string {
+  return `requests wait for each other in a cycle across repositories: ${path.join(' -> ')}; remove one of these dependencies`;
 }

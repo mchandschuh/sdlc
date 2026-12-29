@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js';
 import YAML from 'yaml';
+import { DependencyRepositories, parseStoredDependency } from './dependency-reference.js';
+import { RequestWaits, endedWaitReason, foreignWaitText, releasedWaitNote, requestCycleReason, type ForeignWait } from './foreign-work-items.js';
 import { parseRepositoryGuidelines } from './repository-guidelines.js';
 
 /**
@@ -93,9 +95,6 @@ const LOW_SCORE_STAGES = ['plan', 'plan-revise', 'implement', 'rework', 'resume'
 
 const STRATEGY_REVIEWS = 'strategy-review';
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
-// The global work-item reference form a work-item/v4 dependsOn entry may take, as src/core/work-item-dependencies.ts
-// defines it: the path names a work item and the selector names the work-item.json definition of the same work item.
-const GLOBAL_WORK_ITEM = /^sdlc:\/\/repo\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)\/([A-Z]{1,10}-[0-9]+)#work-item\.json%23work-item\/([A-Z]{1,10}-[0-9]+)$/u;
 
 
 // Start order (WI-0233, after WI-0188), the same for every role:
@@ -371,40 +370,17 @@ function readJson(objects: Json, ref: Json, path: Json) {
 }
 
 /**
- * One dependsOn entry classified as src/core/work-item-dependencies.ts classifies it: `current` for a bare ID or a
- * global work-item reference whose percent-decoded repository ID is `currentRepositoryId`, `foreign` for one naming
- * another repository, and `invalid` for any other value, including a repository segment that does not decode.
+ * One `dependsOn` entry as the current repository evaluates it: `current` names one of its work items, `foreign` one of
+ * another repository, under the id that every spelling of that repository is compared under, and every other value is
+ * `invalid`.
  */
-function classifyDependency(entry: Json, currentRepositoryId: Json) {
-  if (typeof entry !== 'string') return { kind: 'invalid' };
-  if (WORK_ITEM_ID.test(entry)) return { kind: 'current', workItemId: entry };
-  const match = GLOBAL_WORK_ITEM.exec(entry);
-  if (!match || match[2] !== match[3]) return { kind: 'invalid' };
-  let repositoryId;
-  try {
-    repositoryId = decodeURIComponent(match[1]);
-  } catch {
-    return { kind: 'invalid' };
-  }
-  return { kind: repositoryId === currentRepositoryId ? 'current' : 'foreign', repositoryId, workItemId: match[2] };
-}
-
-/**
- * The repository ID of the repository at `root`, as `repositoryIdentifier` of src/core/global-reference.ts computes
- * it: the normalized origin URL, otherwise `local/<basename of root>`. One local git process.
- */
-function repositoryIdentifier(root: Json) {
-  const origin = git(root, ['config', '--get', 'remote.origin.url'])?.trim();
-  if (origin) {
-    const normalized = origin
-      .replace(/^[a-z]+:\/\//u, '')
-      .replace(/^git@/u, '')
-      .replace(/^[^:]+:/u, (prefix: Json) => prefix.slice(0, -1) + '/')
-      .replace(/\.git$/u, '')
-      .replace(/^\/+|\/+$/gu, '');
-    if (normalized) return normalized;
-  }
-  return `local/${basename(root)}`;
+function classifyDependency(entry: Json, context: Json) {
+  const stored = parseStoredDependency(entry);
+  if (stored === null) return { kind: 'invalid' };
+  const { repositoryId, identity } = stored.repositoryId === null
+    ? { repositoryId: context.currentRepositoryId, identity: context.currentRepositoryId }
+    : context.repositories.compared(stored.repositoryId);
+  return { kind: identity === context.currentRepositoryId ? 'current' : 'foreign', repositoryId, workItemId: stored.workItemId };
 }
 
 /**
@@ -442,39 +418,29 @@ function sdlcRepositories() {
   return Object.entries(registry);
 }
 
-function isDirectory(path: Json) {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
+/** The repositories as this classification of `root` sees them: the own one and the registered checkouts. */
+function dependencyRepositories(root: Json): DependencyRepositories {
+  return new DependencyRepositories(root, Object.fromEntries(sdlcRepositories() as [string, string][]));
 }
 
 /**
  * Reads the work items `wanted` names (repository ID to work-item IDs) from the registered checkouts of other
- * repositories, as the CLI's ForeignWorkItemReader finds them: the first registered checkout, in registry order, that
- * is an existing directory and whose repository ID matches; its primary branch is master when it exists, otherwise
- * main. Each repository costs one git process per registered checkout whose ID is computed and one `git cat-file
- * --batch` for the branch choice and every record, whatever the number of work items; nothing is fetched. Returns the
- * cause each work item blocks with, by the JSON key of [repository ID, work-item ID]; undefined when it is complete.
+ * repositories, located as the CLI's ForeignWorkItemReader locates them (`DependencyRepositories`); the primary branch
+ * is master when it exists, otherwise main. Each repository costs the git processes that locate it and one `git
+ * cat-file --batch` for the branch choice and every record, whatever the number of work items; nothing is fetched.
+ * Returns the cause each work item blocks with, by the JSON key of [repository ID, work-item ID]; undefined when it is
+ * complete.
  */
-function foreignCauses(wanted: Json) {
+function foreignCauses(wanted: Json, repositories: DependencyRepositories) {
   const causes = new Map();
-  if (wanted.size === 0) return causes;
-  const registry = sdlcRepositories();
-  const identifiers = new Map();
-  const identifierOf = (root: Json) => {
-    if (!identifiers.has(root)) identifiers.set(root, repositoryIdentifier(root));
-    return identifiers.get(root);
-  };
   for (const [repositoryId, workItemIds] of wanted) {
     const key = (workItemId: Json) => JSON.stringify([repositoryId, workItemId]);
-    const checkout = registry.find(([, root]: Json) => isDirectory(root) && identifierOf(root) === repositoryId)?.[1];
-    if (checkout === undefined) {
+    const location = repositories.locate(repositoryId);
+    if (location.kind !== 'found') {
       for (const workItemId of workItemIds) causes.set(key(workItemId), 'repository unavailable');
       continue;
     }
-    const objects = new CommittedObjects(checkout as string);
+    const objects = new CommittedObjects(location.checkout.root);
     const files = (ref: Json) => [...workItemIds].flatMap((workItemId: Json) => [`${ref}:${WORK_ITEMS}/${workItemId}/work-item.json`, `${ref}:${WORK_ITEMS}/${workItemId}/work-item-request.md`]);
     prefetchSafely(objects, () => ['refs/heads/master^{commit}', 'refs/heads/main^{commit}', ...files('refs/heads/master'), ...files('refs/heads/main')]);
     const branch = ['master', 'main'].find((name: Json) => refExists(objects, `refs/heads/${name}`));
@@ -506,18 +472,18 @@ function evaluatedEntries(record: Json) {
  * What the dependsOn entries of the classified records need beyond the primary branch, or undefined when every entry
  * is a bare ID: then the registry is not read and no repository ID is computed.
  */
-function dependencyContext(root: Json, records: Json) {
+function dependencyContext(records: Json, repositories: DependencyRepositories) {
   const entries = records.flatMap(evaluatedEntries);
   if (entries.every((entry: Json) => typeof entry === 'string' && WORK_ITEM_ID.test(entry))) return undefined;
-  const currentRepositoryId = repositoryIdentifier(root);
+  const context = { repositories, currentRepositoryId: repositories.currentId };
   const wanted = new Map();
   for (const entry of entries) {
-    const dependency = classifyDependency(entry, currentRepositoryId);
+    const dependency = classifyDependency(entry, context);
     if (dependency.kind !== 'foreign') continue;
     if (!wanted.has(dependency.repositoryId)) wanted.set(dependency.repositoryId, new Set());
     wanted.get(dependency.repositoryId).add(dependency.workItemId);
   }
-  return { currentRepositoryId, foreign: foreignCauses(wanted) };
+  return { ...context, foreign: foreignCauses(wanted, repositories) };
 }
 
 /**
@@ -534,7 +500,7 @@ function incompleteDependencies(objects: Json, primary: Json, record: Json, cont
       continue;
     }
     const declared = typeof entry === 'string' ? entry : JSON.stringify(entry) ?? String(entry);
-    const dependency = context === undefined ? { kind: 'invalid' } : classifyDependency(entry, context.currentRepositoryId);
+    const dependency = context === undefined ? { kind: 'invalid' } : classifyDependency(entry, context);
     let cause;
     if (dependency.kind === 'invalid') {
       cause = 'invalid';
@@ -548,7 +514,7 @@ function incompleteDependencies(objects: Json, primary: Json, record: Json, cont
       else if (dependencyRecord === null) cause = 'missing';
       else if (dependencyRecord.status !== 'complete') cause = 'incomplete';
     }
-    if (cause !== undefined) incomplete.push({ entry: declared, text: `${declared} (${cause})` });
+    if (cause !== undefined) incomplete.push({ entry: declared, text: context === undefined ? `${declared} (${cause})` : context.repositories.causeText(entry, cause) });
   }
   return incomplete;
 }
@@ -629,11 +595,36 @@ function waitingSets(items: Json, waits: Json, ranks: Json) {
 
 /**
  * The work items a request-only work item's recorded planning wait names (`wait-planning` of
- * sdlc-orchestrator-state.mjs), in the order recorded; a state without one, or a malformed one, names none.
+ * sdlc-orchestrator-state.mjs), in the order recorded, each a bare identifier or a global work-item reference
+ * (WI-0384); a state without one, or a malformed one, names none.
  */
-function recordedPlanningWait(state: Json) {
+function recordedPlanningWait(state: Json): string[] {
   const on = state?.planningWait?.on;
-  return Array.isArray(on) ? on.filter((id: Json) => typeof id === 'string' && WORK_ITEM_ID.test(id)) : [];
+  return Array.isArray(on) ? on.filter((entry: Json) => parseStoredDependency(entry) !== null) : [];
+}
+
+/**
+ * The work items a request-only work item waits for: its front-matter `dependsOn` (WI-0156) in declaration order,
+ * then its recorded planning wait (WI-0233) in the order recorded, each work item once under its first spelling.
+ */
+function requestWaitEntries(declared: readonly string[], recorded: readonly string[], repositories: DependencyRepositories): string[] {
+  const entries = [...new Set([...declared, ...recorded])];
+  if (entries.every((entry) => WORK_ITEM_ID.test(entry))) return entries;
+  const keys = entries.map((entry) => repositories.key(parseStoredDependency(entry)!));
+  return entries.filter((_entry, index) => keys.indexOf(keys[index]!) === index);
+}
+
+/**
+ * `value`, an `--on` value of `wait-planning`, as it is recorded (WI-0384): a bare identifier or a global work-item
+ * reference as given, one to the current repository as its bare identifier; null for every other value.
+ */
+export function planningWaitEntry(root: string, value: string): string | null {
+  return parseStoredDependency(value) === null ? null : dependencyRepositories(root).normalize(value);
+}
+
+/** The recorded planning wait after a call: the recorded entries, then the added ones, each work item once. */
+export function planningWaitUnion(root: string, recorded: readonly string[], added: readonly string[]): string[] {
+  return requestWaitEntries(recorded.filter((entry) => parseStoredDependency(entry) !== null), added, dependencyRepositories(root));
 }
 
 /**
@@ -760,7 +751,8 @@ function validAcceptance(value: Json) {
 /**
  * The front matter of a work-item-request.md as parseRequestDocument of src/core/work-item-request.ts reads it: a
  * front matter holding a valid `title` and `priority`, optionally `authoredBy` and `fromRepository` (WI-0150), each a
- * non-empty single-line string, a `dependsOn` that is a sequence of distinct bare work-item identifiers (WI-0156),
+ * non-empty single-line string, a `dependsOn` that is a sequence of distinct bare work-item identifiers (WI-0156) and
+ * global work-item references (WI-0384),
  * `status: withdrawn` (WI-0143), and an `acceptance` mapping that follows the rule (WI-0265), and no other key.
  * A `# Title` document and a document that breaks the rule have none (undefined).
  */
@@ -788,7 +780,7 @@ function requestFrontMatter(text: Json): Json {
   if ('dependsOn' in value) {
     const declared = value.dependsOn;
     if (!Array.isArray(declared)) return undefined;
-    if (!declared.every((entry: Json, index: Json) => typeof entry === 'string' && WORK_ITEM_ID.test(entry) && declared.indexOf(entry) === index)) return undefined;
+    if (!declared.every((entry: Json, index: Json) => parseStoredDependency(entry) !== null && declared.indexOf(entry) === index)) return undefined;
   }
   return value;
 }
@@ -1818,7 +1810,7 @@ export function integrationPreconditionProblems(root: Json, workItemId: Json, op
       if (blocking.length > 0) problems.push(`its latest review ${review.path} has open high findings: ${blocking.join(', ')}`);
       if (decision === 'changes_requested') problems.push(`its latest review ${review.path} requests changes`);
     }
-    const context = dependencyContext(root, [record]);
+    const context = dependencyContext([record], dependencyRepositories(root));
     for (const dependency of incompleteDependencies(objects, primary, record, context)) problems.push(`its dependency ${dependency.text} is not complete on ${primary}`);
     const guidelines = show(objects, primary, GUIDELINES_PATH);
     if (guidelines !== undefined) {
@@ -1921,14 +1913,15 @@ function classify(root: Json, options: Json, collected?: Json) {
   const completed: Json[] = [];
   const priorityRanks = new Map();
   const records = workItemIds.map((workItemId: Json) => readJson(objects, fallbackPrimary, `${WORK_ITEMS}/${workItemId}/work-item.json`));
-  const context = dependencyContext(root, records);
+  const repositories = dependencyRepositories(root);
+  const context = dependencyContext(records, repositories);
   // Global references to this repository, once classified, are read with one batch like the bare IDs.
   if (context !== undefined) {
     prefetchSafely(objects, () => records.flatMap((record: Json) => {
       const primary = options.primary ?? record?.context?.mergeTarget?.branch ?? fallbackPrimary;
       return evaluatedEntries(record).flatMap((entry: Json) => {
         if (typeof entry === 'string' && WORK_ITEM_ID.test(entry)) return [];
-        const dependency = classifyDependency(entry, context.currentRepositoryId);
+        const dependency = classifyDependency(entry, context);
         return dependency.kind === 'current' ? [`${primary}:${WORK_ITEMS}/${dependency.workItemId}/work-item.json`, `${primary}:${WORK_ITEMS}/${dependency.workItemId}`] : [];
       });
     }));
@@ -1939,6 +1932,17 @@ function classify(root: Json, options: Json, collected?: Json) {
   // What each `needs-user` item is, for the `ask` list (WI-0311): its condition's kind, and for a review round limit the
   // open `blocker` and `required` findings of its latest review record. Kept beside the items, which stay as they were.
   const conditions = new Map<string, Json>();
+  // The entries each request-only work item waits for, and their waits on other repositories (WI-0384).
+  const requestWaits = new RequestWaits(repositories);
+  const entriesOfRequest = (request: Json, state: Json) => requestWaitEntries(requestDependencies(request), recordedPlanningWait(state), repositories);
+  const ownRequestDependencies = (workItemId: string): readonly string[] | undefined => {
+    const index = workItemIds.indexOf(workItemId);
+    if (index < 0 || records[index] !== undefined) return undefined;
+    const request = show(objects, fallbackPrimary, `${WORK_ITEMS}/${workItemId}/work-item-request.md`);
+    if (request === undefined || requestStatus(request) === 'withdrawn' || requestDecision(request) === 'rejected') return undefined;
+    return entriesOfRequest(request, readItemState(root, workItemId));
+  };
+  requestWaits.prefetch(workItemIds.flatMap((workItemId: string) => ownRequestDependencies(workItemId) ?? []));
 
   for (const workItemId of workItemIds) {
     const base = `${WORK_ITEMS}/${workItemId}`;
@@ -1999,10 +2003,10 @@ function classify(root: Json, options: Json, collected?: Json) {
           push({ stage: 'other', reason: 'work item is rejected (request only)' });
           continue;
         }
-        // The work items a request waits for: its front-matter `dependsOn` (WI-0156) in declaration order, then
-        // its recorded planning wait (WI-0233) in the order recorded, each once.
-        const waitsFor = [...new Set([...requestDependencies(request), ...recordedPlanningWait(state)])];
-        addWaits(waits, workItemId, waitsFor);
+        const declared: readonly string[] = requestDependencies(request);
+        const waitsFor = entriesOfRequest(request, state);
+        // A work item of this repository is ranked by its identifier, however the entry spells it.
+        addWaits(waits, workItemId, waitsFor.map((entry) => repositories.normalize(entry)));
         // With the acceptance setting on, a request without a decision is checked before any dependency wait and before
         // planning (WI-0267): `accept`, or `blocked` while the guidelines it is checked against are missing or invalid.
         // A planning branch with planning commits counts as accepted; every other request is classified as before.
@@ -2017,14 +2021,44 @@ function classify(root: Json, options: Json, collected?: Json) {
         // A request is not planned while a work item it waits for has no work-item.json on the primary branch,
         // whatever that work item's status; a work-item.json on a planning branch does not count. Once each has
         // one the request is `plan` again; nothing is written when a wait ends.
-        const unplanned = planning.stage === 'plan' || planning.stage === 'score'
-          ? waitsFor.filter((dependency: Json) => readJson(objects, fallbackPrimary, `${WORK_ITEMS}/${dependency}/work-item.json`) === undefined)
-          : [];
+        // A work item of another repository is waited for on that repository's primary branch (WI-0384).
         // A work item whose request records the decision `rejected` is named `<ID> (rejected)` in the reason (WI-0265).
         const named = (dependency: Json) => requestDecision(show(objects, fallbackPrimary, `${WORK_ITEMS}/${dependency}/work-item-request.md`)) === 'rejected' ? `${dependency} (rejected)` : dependency;
-        push(unplanned.length > 0
-          ? { stage: 'blocked', reason: `waits for planning of ${unplanned.map(named).join(', ')}`, dependsOn: unplanned }
-          : planning, { kind: `strategy-round-limit:${(planning as Json).round}` });
+        const unplanned: string[] = [];
+        const texts: string[] = [];
+        const foreign: ForeignWait[] = [];
+        for (const entry of planning.stage === 'plan' || planning.stage === 'score' ? waitsFor : []) {
+          const wait = requestWaits.of(entry);
+          if (wait === undefined) {
+            const dependency = repositories.normalize(entry);
+            if (readJson(objects, fallbackPrimary, `${WORK_ITEMS}/${dependency}/work-item.json`) !== undefined) continue;
+            unplanned.push(entry);
+            texts.push(named(dependency));
+            continue;
+          }
+          // A recorded wait on a work item that will never be planned ends: it is as if it were not recorded.
+          if (wait.ended !== undefined && !declared.includes(entry)) continue;
+          foreign.push(wait);
+          if (wait.cause === null) continue;
+          unplanned.push(entry);
+          texts.push(foreignWaitText(wait));
+        }
+        if (unplanned.length === 0) {
+          const note = releasedWaitNote(foreign);
+          push(note === '' ? planning : { ...planning, reason: `${(planning as Json).reason}; ${note}` }, { kind: `strategy-round-limit:${(planning as Json).round}` });
+          continue;
+        }
+        // A wait that cannot end by itself is the user's: a declared work item of another repository that will not be
+        // planned, and a cycle of requests across repositories.
+        const ended = foreign.filter((wait) => wait.ended !== undefined);
+        const cycle = ended.length > 0 ? undefined : requestWaits.cycle(workItemId, ownRequestDependencies);
+        if (ended.length > 0) {
+          push({ stage: 'needs-user', reason: endedWaitReason(workItemId, ended), dependsOn: unplanned }, { kind: 'dependency-ended' });
+        } else if (cycle !== undefined) {
+          push({ stage: 'needs-user', reason: requestCycleReason(cycle), dependsOn: unplanned }, { kind: 'dependency-cycle' });
+        } else {
+          push({ stage: 'blocked', reason: `waits for planning of ${texts.join(', ')}`, dependsOn: unplanned });
+        }
       }
       continue;
     }
@@ -2043,7 +2077,7 @@ function classify(root: Json, options: Json, collected?: Json) {
     // Every dependsOn entry naming a work item of this repository makes this work item wait on it.
     addWaits(waits, workItemId, (Array.isArray(record.dependsOn) ? record.dependsOn : []).flatMap((entry: Json) => {
       if (typeof entry === 'string' && WORK_ITEM_ID.test(entry)) return [entry];
-      const dependency = context === undefined ? { kind: 'invalid' } : classifyDependency(entry, context.currentRepositoryId);
+      const dependency = context === undefined ? { kind: 'invalid' } : classifyDependency(entry, context);
       return dependency.kind === 'current' ? [dependency.workItemId] : [];
     }));
     if (record.status !== 'planned' && record.status !== 'active') {

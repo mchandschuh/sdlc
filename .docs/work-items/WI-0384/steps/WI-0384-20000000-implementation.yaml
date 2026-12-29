@@ -156,7 +156,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -358,4 +358,316 @@ task:
       - Do not change the earlier versions of the request schema, and rewrite no existing request.
       - Do not add `dependsOn` to request drafts or to the request filer.
       - Read only checkouts registered on this machine; fetch nothing, and write no other repository, registry or binding.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: A request can declare a work item of another registered repository, in the request rule and its new schema version, in the three dependency options and in wait-planning --on; next and both dispatch classifications hold it until that work item has a work-item.json on its primary branch, report the waits that cannot end, and name it as <repository>/<WI>. One shared module reads and resolves the references, by normalized origin or, without a remote, by the committed binding id.
+      changes:
+        - id: WI-0384-20000000_CHANGE-001
+          type: production-code
+          summary: "New module, synchronous, the one place that reads, stores, compares and displays a dependsOn entry: the stored and the <name>/<WI> forms, the global reference of an id, the work items committed on a primary branch (one ls-tree and one cat-file --batch), and DependencyRepositories, which finds a repository by normalized origin, else by the binding repositoryId committed on its primary branch, resolves a stored local/<directory> only while exactly one repository has that name and no origin, and gives the replacing references otherwise. Its Git processes drop the repository-locating variables and set GIT_NO_LAZY_FETCH=1."
+          objectiveRefs:
+            - WI-0384-20000000_OBJ-001
+            - WI-0384-20000000_OBJ-002
+            - WI-0384-20000000_OBJ-004
+          paths:
+            - src/core/dependency-reference.ts
+        - id: WI-0384-20000000_CHANGE-002
+          type: production-code
+          summary: The request rule accepts distinct bare identifiers and global work-item references; --depends-on, --file, --add-dependency and --remove-dependency accept the new forms, compare work items by repository and identifier, and refuse with one line before anything is written.
+          objectiveRefs:
+            - WI-0384-20000000_OBJ-001
+          paths:
+            - src/core/work-item-request.ts
+            - src/core/work-item-new.ts
+            - src/core/work-item-new-edit.ts
+        - id: WI-0384-20000000_CHANGE-003
+          type: production-code
+          summary: Every reader resolves a reference through the shared module. RequestWaits gives the wait of a request on another repository (not planned, missing, repository unavailable), the ends that cannot be waited for (withdrawn or rejected request, released withdrawn or abandoned record) and the cycle of requests across repositories; next and both dispatch classifications apply it. The agents classification loses its own copy of the reference parsing.
+          objectiveRefs:
+            - WI-0384-20000000_OBJ-002
+            - WI-0384-20000000_OBJ-003
+            - WI-0384-20000000_OBJ-005
+          paths:
+            - src/core/foreign-work-items.ts
+            - src/core/work-item-dependencies.ts
+            - src/core/work-item-dependents.ts
+            - src/core/work-item-next.ts
+            - src/core/work-item-dispatch.ts
+            - src/core/work-item-dispatch-agents.ts
+        - id: WI-0384-20000000_CHANGE-004
+          type: production-code
+          summary: wait-planning --on takes a global work-item reference, records a reference to the own repository as the bare identifier, and adds values to the recorded wait by work item, not by spelling; bare values need no build.
+          objectiveRefs:
+            - WI-0384-20000000_OBJ-003
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0384-20000000_CHANGE-005
+          type: production-code
+          summary: "list and summary show a Depends on: line and an optional dependsOn member for a work item that declares a work item of another repository; next names a blocker as <repository>/<WI>."
+          objectiveRefs:
+            - WI-0384-20000000_OBJ-004
+          paths:
+            - src/core/work-item-summary.ts
+            - src/cli/commands/work-item/list.command.ts
+            - src/cli/commands/work-item/summary.command.ts
+            - src/cli/commands/work-item/next.command.ts
+        - id: WI-0384-20000000_CHANGE-006
+          type: schema
+          summary: work-item-request/v3 equals v2 except for the items of dependsOn (and $id, title, descriptions, examples). list/v1 and summary/v2 gain the optional dependsOn in place; next/v3, dispatch/v1 and dispatch-agents/v1 change descriptions only.
+          objectiveRefs:
+            - WI-0384-20000000_OBJ-001
+            - WI-0384-20000000_OBJ-004
+          paths:
+            - schemas/work-item-request/v3/work-item-request.schema.json
+            - schemas/sdlc-cli-work-item-list/v1/sdlc-cli-work-item-list.schema.json
+            - schemas/sdlc-cli-work-item-summary/v2/sdlc-cli-work-item-summary.schema.json
+            - schemas/sdlc-cli-work-item-next/v3/sdlc-cli-work-item-next.schema.json
+            - schemas/sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json
+            - schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
+        - id: WI-0384-20000000_CHANGE-007
+          type: documentation
+          summary: SKILL.md section 3.1 and 5, the planner and the strategy reviewer, and the help of new, new edit, list, summary, next and dispatch describe the forms, the holds, the refusals and the display.
+          objectiveRefs:
+            - WI-0384-20000000_OBJ-004
+          paths:
+            - SKILL.md
+            - .claude/agents/sdlc-planner.md
+            - .claude/agents/sdlc-strategy-reviewer.md
+            - src/cli/commands/work-item/new.command.ts
+            - src/cli/commands/work-item/new-edit.command.ts
+            - src/cli/commands/work-item/dispatch.command.ts
+        - id: WI-0384-20000000_CHANGE-008
+          type: test-code
+          summary: The 23 executable cases of the strategy, one marked test each, in five new files.
+          objectiveRefs:
+            - WI-0384-20000000_OBJ-001
+            - WI-0384-20000000_OBJ-002
+            - WI-0384-20000000_OBJ-003
+            - WI-0384-20000000_OBJ-004
+            - WI-0384-20000000_OBJ-005
+          paths:
+            - tests/work-item-new/WI-0384.test.ts
+            - tests/work-item-dispatch/WI-0384.test.ts
+            - tests/claude-entry-dispatch/WI-0384.test.ts
+            - tests/work-item-summary/WI-0384.test.ts
+            - tests/agent-definitions/WI-0384.test.ts
+        - id: WI-0384-20000000_CHANGE-009
+          type: test-code
+          summary: 'Only the changes the task names: the row "a global reference" leaves WI-0156-10000000_TC-DECLARATION-MALFORMED (with its now unused constant), four tests are re-pinned to the readable form of a dependency, and the six help golden files follow the help. No marker or title changes.'
+          objectiveRefs:
+            - WI-0384-20000000_OBJ-005
+          paths:
+            - tests/work-item-summary.test.ts
+            - tests/work-item-next.test.ts
+            - tests/work-item-dispatch.test.ts
+            - tests/claude-entry-dispatch.test.ts
+            - tests/claude-entry-dispatch/WI-0281.test.ts
+            - tests/fixtures/cli-help/work-item-new.txt
+            - tests/fixtures/cli-help/work-item-new-edit.txt
+            - tests/fixtures/cli-help/work-item-list.txt
+            - tests/fixtures/cli-help/work-item-summary.txt
+            - tests/fixtures/cli-help/work-item-next.txt
+            - tests/fixtures/cli-help/work-item-dispatch.txt
+        - id: WI-0384-20000000_CHANGE-010
+          type: production-code
+          summary: "Rework of review round 1, WI-0384-30000000_FIND-001: whether an entry is the own repository's comes from where the reference is found. DependencyRepositories.compared gives the id a work item is read and named by and a separate identity, which for an unavailable repository is never that of the own or a found one; validate, next, both dispatch classifications and the dependents map compare by it. The dependents map reads the registered checkouts when a record holds a local/ entry."
+          objectiveRefs:
+            - WI-0384-20000000_OBJ-002
+          paths:
+            - src/core/dependency-reference.ts
+            - src/core/work-item-dependencies.ts
+            - src/core/work-item-dependents.ts
+            - src/core/work-item-dispatch-agents.ts
+            - src/core/work-item-dispatch.ts
+            - src/core/work-item-next.ts
+        - id: WI-0384-20000000_CHANGE-011
+          type: production-code
+          summary: "Rework, FIND-002: a registered checkout that does not exist counts as a repository of its directory name, unless its registry id is that of a checkout that is there, in the resolution of a local/ entry, in the refusal of a local/ value and in the displayed name. Where a repository the entry may mean has no reference to give, the reason names sdlc bind and origin. The shared module reads the registry ids from the registry file, because the registry its readers hand it holds roots only."
+          objectiveRefs:
+            - WI-0384-20000000_OBJ-002
+          paths:
+            - src/core/dependency-reference.ts
+            - src/core/work-item-new.ts
+        - id: WI-0384-20000000_CHANGE-012
+          type: production-code
+          summary: "Rework, FIND-003: the command in the needs-user reason of a dead wait names the work item as <name>/<WI> when new edit accepts that name as one repository, and otherwise as <registry id>/<WI>; the unique name is counted as <name>/<WI> matches it."
+          objectiveRefs:
+            - WI-0384-20000000_OBJ-003
+          paths:
+            - src/core/dependency-reference.ts
+            - src/core/foreign-work-items.ts
+        - id: WI-0384-20000000_CHANGE-013
+          type: documentation
+          summary: "Rework: SKILL.md states the local/ rule with missing checkouts and the fix, the value the removal command uses and the dependents map's reading of local/ entries; and, for FIND-007, section 5 no longer says that the classifiers read the registry only for an entry that is not a bare ID."
+          objectiveRefs:
+            - WI-0384-20000000_OBJ-004
+          paths:
+            - SKILL.md
+        - id: WI-0384-20000000_CHANGE-014
+          type: test-code
+          summary: "Rework: the marked test of TC-LOCAL-REFERENCE gains the own repository without an origin beside another of its directory name (with and without an origin, the dependents map included), a missing checkout (resolution, both refusals, the displayed name) and a missing checkout with the registry id of one that is there; the marked test of TC-DEAD-DEPENDENCY runs the printed command for a shared name and for a missing second checkout. No title or marker changes."
+          objectiveRefs:
+            - WI-0384-20000000_OBJ-005
+          paths:
+            - tests/work-item-dispatch/WI-0384.test.ts
+      testImplementations:
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-REQUEST-FORMS
+          path: tests/work-item-new/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-REQUEST-FORMS the request rule and the new schema version accept both forms and reject every other entry
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-REQUEST-FORMS"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-NEW-DECLARES
+          path: tests/work-item-new/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-NEW-DECLARES work-item new stores one global reference for each form of a foreign work item and the bare id for its own
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-NEW-DECLARES"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-NEW-REFUSALS
+          path: tests/work-item-new/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-NEW-REFUSALS work-item new refuses every dependency it cannot keep, with one line and no change
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-NEW-REFUSALS"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-NEW-FILE
+          path: tests/work-item-new/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-NEW-FILE work-item new --file commits global references byte for byte and checks them
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-NEW-FILE"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-EDIT-DEPENDENCIES
+          path: tests/work-item-new/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-EDIT-DEPENDENCIES new edit adds and removes a foreign work item whatever form names it
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-EDIT-DEPENDENCIES"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-EDIT-REFUSALS
+          path: tests/work-item-new/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-EDIT-REFUSALS new edit refuses the values it cannot keep and changes nothing
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-EDIT-REFUSALS"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-DISPATCH-HOLDS
+          path: tests/work-item-dispatch/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-DISPATCH-HOLDS dispatch holds a request until the foreign work item is planned on its primary branch
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-DISPATCH-HOLDS"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-NEXT-HOLDS
+          path: tests/work-item-dispatch/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-NEXT-HOLDS next skips a request until the foreign work item is planned on its primary branch
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-NEXT-HOLDS"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-REPOSITORY-GETS-REMOTE
+          path: tests/work-item-dispatch/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-REPOSITORY-GETS-REMOTE a reference to a repository without a remote keeps naming it after it gets one or moves
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-REPOSITORY-GETS-REMOTE"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-LOCAL-REFERENCE
+          path: tests/work-item-dispatch/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-LOCAL-REFERENCE a stored local/ reference never resolves to a repository it may not mean
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-LOCAL-REFERENCE"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-FOREIGN-READS
+          path: tests/work-item-dispatch/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-FOREIGN-READS the readers run as many git processes in a foreign repository for five requests as for one
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-FOREIGN-READS"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-DEAD-DEPENDENCY
+          path: tests/work-item-dispatch/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-DEAD-DEPENDENCY a withdrawn or rejected foreign request needs the user and an ended work item releases
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-DEAD-DEPENDENCY"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-CYCLE
+          path: tests/work-item-dispatch/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-CYCLE requests that wait for each other across repositories are reported with their path
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-CYCLE"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-READABLE-DEPENDENCIES
+          path: tests/work-item-dispatch/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-READABLE-DEPENDENCIES next and dispatch name a dependency as repository and work item
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-READABLE-DEPENDENCIES"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-PREVIEW-HOLDS
+          path: tests/claude-entry-dispatch/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-PREVIEW-HOLDS the preview holds a request on a foreign work item and starts no planner
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-PREVIEW-HOLDS"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-PREVIEW-DEAD-DEPENDENCY
+          path: tests/claude-entry-dispatch/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-PREVIEW-DEAD-DEPENDENCY the preview asks the user for a dead declared wait and ends a recorded one
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-PREVIEW-DEAD-DEPENDENCY"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-PREVIEW-CYCLE
+          path: tests/claude-entry-dispatch/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-PREVIEW-CYCLE the preview reports a declared or recorded cycle across repositories
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-PREVIEW-CYCLE"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-WAIT-PLANNING
+          path: tests/claude-entry-dispatch/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-WAIT-PLANNING wait-planning records a global reference and holds the item until it is planned
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-WAIT-PLANNING"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-WAIT-PLANNING-REFUSALS
+          path: tests/claude-entry-dispatch/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-WAIT-PLANNING-REFUSALS wait-planning refuses other forms and the waiting item itself
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-WAIT-PLANNING-REFUSALS"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-BARE-UNCHANGED
+          path: tests/claude-entry-dispatch/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-BARE-UNCHANGED dependencies on bare identifiers are declared, held and shown as before
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-BARE-UNCHANGED"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-LIST-AND-SUMMARY
+          path: tests/work-item-summary/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-LIST-AND-SUMMARY list and summary show the dependencies of an item that waits on another repository
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-LIST-AND-SUMMARY"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-DEFINITIONS
+          path: tests/agent-definitions/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-DEFINITIONS the planner and the strategy reviewer treat a foreign dependency as a declared one
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-DEFINITIONS"
+        - testCaseRef: WI-0384-10000000#test-case/WI-0384-10000000_TC-DOCUMENTATION
+          path: tests/agent-definitions/WI-0384.test.ts
+          selector: WI-0384-10000000_TC-DOCUMENTATION SKILL.md and the help describe the forms, the holds and the display
+          traceMarker: "SDLC-TEST-CASE: WI-0384-10000000_TC-DOCUMENTATION"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0384-20000000_OBJ-001
+        - WI-0384-20000000_OBJ-002
+        - WI-0384-20000000_OBJ-003
+        - WI-0384-20000000_OBJ-004
+        - WI-0384-20000000_OBJ-005
+      tests:
+        - id: WI-0384-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-REQUEST-FORMS
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-NEW-DECLARES
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-NEW-REFUSALS
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-NEW-FILE
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-EDIT-DEPENDENCIES
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-EDIT-REFUSALS
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-REPOSITORY-GETS-REMOTE
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-LOCAL-REFERENCE
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-DISPATCH-HOLDS
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-NEXT-HOLDS
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-PREVIEW-HOLDS
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-FOREIGN-READS
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-DEAD-DEPENDENCY
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-PREVIEW-DEAD-DEPENDENCY
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-CYCLE
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-PREVIEW-CYCLE
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-WAIT-PLANNING
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-WAIT-PLANNING-REFUSALS
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-READABLE-DEPENDENCIES
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-LIST-AND-SUMMARY
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-DEFINITIONS
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-DOCUMENTATION
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-BARE-UNCHANGED
+          target: The five new test files tests/{work-item-new,work-item-dispatch,claude-entry-dispatch,work-item-summary,agent-definitions}/WI-0384.test.ts
+          command: yarn test (through STATE gate-run, the whole suite, after the final code edit)
+          status: passed
+          result: "Exit 0: 170 test files passed, 2056 tests passed, 1 skipped (.claude/.scratch/WI-0384/implementer-final-test.txt); it includes the 23 marked tests. Fail without the change: the five files on a copy of the merge base c1d8c456d, built there with tsc, gave 21 failed and 2 passed (.claude/.scratch/WI-0384/implementer-base-proof.txt). Passing either way: TC-BARE-UNCHANGED, which pins behavior that must not change, and TC-WAIT-PLANNING-REFUSALS, because the unchanged wait-planning already refuses every value the case gives it. sdlc work-item proof-check reports 22 fails and 1 passes-without-change (.claude/.scratch/WI-0384/implementer-proof-check.json), but it does not build dist/, which the cases of tests/claude-entry-dispatch/WI-0384.test.ts load, so for those the built copy above is the evidence."
+        - id: WI-0384-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-SCOPE-GATES
+          target: The WI-0384 context branch
+          command: yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0384 --json (each through its own STATE gate-run, after the final code edit); git diff --name-only master...HEAD; git diff master...HEAD of the existing test files
+          status: passed
+          result: typecheck exit 0, build exit 0, test exit 0 (170 files, 2056 passed, 1 skipped), validate exit 0 (.claude/.scratch/WI-0384/implementer-final-exits.txt and implementer-final-*.txt). Every changed path is an owned path or lies under .docs/work-items/WI-0384/, and none is one a non-goal forbids. The diff of the existing tests holds only the removed row of WI-0156-10000000_TC-DECLARATION-MALFORMED with its then unused constant and the re-pinned expected texts of four tests; no marker or title changes.
+        - id: WI-0384-20000000_EXEC-003
+          type: integration
+          testCaseRefs:
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-LOCAL-REFERENCE
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-DEAD-DEPENDENCY
+            - WI-0384-10000000#test-case/WI-0384-10000000_TC-SCOPE-GATES
+          target: The rework of review round 1 on the WI-0384 context branch
+          command: yarn typecheck; yarn build; yarn test (each through STATE gate-run, after the final code edit); the two extended tests before the production change
+          status: passed
+          result: "typecheck exit 0, build exit 0, test exit 0: 170 files, 2056 passed, 1 skipped (.claude/.scratch/WI-0384/implementer-r2-exits.txt and implementer-r2-final-*.txt). Fail without the change: with the round 1 code (744e0cb5d) both extended tests failed, TC-LOCAL-REFERENCE at 'the own repository shares its name' (implement instead of blocked) and TC-DEAD-DEPENDENCY because the printed command was refused (.claude/.scratch/WI-0384/implementer-r2-red.txt); the states after the first failing one were not run separately against that code. The dependents-map assertion was also run with buildWorkItemDependents made to ignore the registry and failed there ({ WI-0001: [WI-0002] } instead of an empty map; implementer-r2-dependents-red.txt). Copies of the reviewer's three reproductions give repository unavailable in S1, S1b and both states of S2, exit 0 for both printed commands of S4 and, in S5, no reference of the other repository (implementer-repro*-output.txt)."
+    limitations:
+      - "work-item start, work-item abandon and task validate validate without a registry, so for them a local/<own directory name> entry still counts as the own repository's when another registered repository has that name, as on master; their files are not owned and REQ_004 does not name them."
+      - "A registry keeps the root of a checkout that was deleted or moved. Such a root now makes a local/ reference and the name of its directory ambiguous unless its registry id is that of a checkout that is there; a repository without an origin or binding that moved to another directory of the same name has a new id, so its local/ entry is reported until the entry is replaced."
+      - "plan-currency at this rework reports the landings named below and, as overlapping by ownedPaths with SKILL.md, WI-0159; this rework needed no change for any of them. WI-0347 (the repository index, INDEX.md and index/) landed while the final gates ran; git merge-tree of this branch with that master reported no conflict, and no index entry was added for src/core/dependency-reference.ts, because this branch has no index and its plan does not own index/; amendments reports every requirement in force. The branch was not rebased in this rework."
+      - "plan-currency reports landings since the plan: WI-0345 (item-state lock) changed .claude/scripts/sdlc-orchestrator-state.mjs, WI-0327 changed SKILL.md and tests/claude-entry-dispatch.test.ts, and WI-0355 changed SKILL.md and README.md. The branch was rebased onto master at c1d8c456d, without conflicts, because a test of the suite failed against master's new .sdlc/config.json (WI-0327); wait-planning still records inside the locked updateItemState. WI-0355 landed after the rebase; git merge-tree of this branch with that master reported no conflict, and the branch was not rebased again."
+      - A global reference whose repository segment is not decodable percent-encoding (for example %C3) is refused by the request parser and accepted by the pattern of the new schema version, as for work-item/v4, where work-item validate reports it. The documents of WI-0384_REQ_001_AC_001 get the same verdict from both.
+      - "README.md is an owned path and is unchanged: it has no text about work-item new edit or about dependsOn that the change makes wrong."
+      - work-item list reads the repository facts again for each item that declares an entry that is not a bare identifier; the constant number of processes is required, and tested, for next and the two dispatch classifications only.
+      - TC-FOREIGN-READS counts processes with a POSIX shell script named git ahead of the real one in PATH.

@@ -75,11 +75,11 @@ describe('sdlc-claude-entry dispatch preview with the repository registry (WI-02
     const active = await classifyWithRegistry(root, { [idOfForeign]: [foreign] });
     expect(active.get('WI-0010')?.stage).toBe('blocked');
     expect(active.get('WI-0010')?.dependsOn).toEqual([entry]);
-    expect(active.get('WI-0010')?.reason).toContain(`${entry} (incomplete)`);
+    expect(active.get('WI-0010')?.reason).toContain(`${foreign.split('/').at(-1)}/WI-0002 (incomplete)`);
 
     // The registry does not name the repository: it is unavailable, not found some other way.
     const unnamed = await classifyWithRegistry(root, { [createHash('sha256').update(root).digest('hex').slice(0, 32)]: [root] });
     expect(unnamed.get('WI-0010')?.stage).toBe('blocked');
-    expect(unnamed.get('WI-0010')?.reason).toContain(`${entry} (repository unavailable)`);
+    expect(unnamed.get('WI-0010')?.reason).toContain(`${FOREIGN_ID}/WI-0002 (repository unavailable)`);
   }, TIMEOUT);
 });

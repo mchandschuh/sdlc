@@ -1,12 +1,23 @@
 import { execFile } from 'node:child_process';
 import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import YAML from 'yaml';
 import { CommittedButNotStagedError } from '../git/git.js';
 import { Git } from '../git/index.js';
+import { parseNamedDependency, parseStoredDependency, type StoredDependency } from './dependency-reference.js';
 import { DiscoveryError } from './discovery.js';
-import { assertDependenciesExist, commitFailure, dependsOnValues, removeGeneratedRequest, requestContent, titleValue } from './work-item-new.js';
+import {
+  assertDependenciesExist,
+  commitFailure,
+  declaringRepositories,
+  dependsOnValues,
+  namedCheckout,
+  removeGeneratedRequest,
+  requestContent,
+  storedDependencies,
+  titleValue,
+} from './work-item-new.js';
 import { parseRequestDocument, type RequestDocument } from './work-item-request.js';
 
 const TARGET_BRANCH = 'master';
@@ -59,7 +70,7 @@ const LINE_BREAK_END = /\r?\n$/u;
 
 function invalidRequestDocument(requestPath: string): DiscoveryError {
   return new DiscoveryError(
-    `Invalid work-item request document on ${TARGET_BRANCH}: ${requestPath}; only a front-matter document with exactly a single-line title, a priority, optionally single-line authoredBy and fromRepository values, a dependsOn sequence of distinct work-item identifiers, a workItemOverrides mapping, a \`status: withdrawn\`, an \`acceptance\` decision mapping, and no other key, or a legacy "# <title>" heading document, can be edited.`,
+    `Invalid work-item request document on ${TARGET_BRANCH}: ${requestPath}; only a front-matter document with exactly a single-line title, a priority, optionally single-line authoredBy and fromRepository values, a dependsOn sequence of distinct work-item identifiers and global work-item references, a workItemOverrides mapping, a \`status: withdrawn\`, an \`acceptance\` decision mapping, and no other key, or a legacy "# <title>" heading document, can be edited.`,
   );
 }
 
@@ -100,6 +111,59 @@ function frontMatterWithTitle(frontMatter: string, title: string): string {
 /** The front-matter `dependsOn` after an edit: the declared entries without the removed ones, then the added ones not declared yet. */
 function editedDependencies(declared: readonly string[], add: readonly string[], remove: readonly string[]): string[] {
   return [...declared.filter((entry) => !remove.includes(entry)), ...add.filter((entry) => !declared.includes(entry))];
+}
+
+/**
+ * The entries an edit adds to and removes from the declared `dependsOn`, comparing work items by repository and
+ * identifier, not by spelling (WI-0384): an added value of a work item declared under any spelling is not added, and a
+ * removed value removes every entry that names its work item. A value equal to a declared entry is removed without
+ * reading its repository. Bare identifiers alone are compared as they are, without reading the registry.
+ */
+async function dependencyEdit(
+  repositoryRoot: string,
+  workItemId: string,
+  declared: readonly string[],
+  addValues: readonly string[],
+  removeValues: readonly string[],
+): Promise<{ readonly add: readonly string[]; readonly remove: readonly string[] }> {
+  const add = await storedDependencies(repositoryRoot, addValues, '--add-dependency');
+  const bareOnly = [...declared, ...add, ...removeValues].every((entry) => parseStoredDependency(entry)?.repositoryId === null);
+  const declaring = bareOnly ? undefined : await declaringRepositories(repositoryRoot);
+  // The identity of a stored entry: the pair (repository, work item), one key for every spelling of it.
+  const keyOf = (stored: StoredDependency): string => declaring === undefined ? stored.workItemId : declaring.repositories.key(stored);
+  const entryKey = (entry: string): string => keyOf(parseStoredDependency(entry)!);
+  if (add.some((entry) => entryKey(entry) === keyOf({ repositoryId: null, workItemId }))) {
+    throw new DiscoveryError(`--add-dependency cannot name the edited work item ${workItemId}.`);
+  }
+  const removeKeys = new Map<string, string>();
+  for (const value of removeValues) {
+    const stored = parseStoredDependency(value);
+    if (stored !== null) {
+      removeKeys.set(keyOf(stored), value);
+      continue;
+    }
+    // Only `<name>/<WI>` remains: it names a registered repository, whatever the request declares.
+    const named = parseNamedDependency(value)!;
+    const refuse = (reason: string): never => {
+      throw new DiscoveryError(`--remove-dependency ${value}: ${reason}; nothing was written or committed.`);
+    };
+    const { repositories } = declaring!;
+    const root = namedCheckout(declaring!, named.name, refuse);
+    const repositoryId = repositories.isOwn(root) ? null : repositories.stableId(root) ?? `local/${basename(root)}`;
+    removeKeys.set(keyOf({ repositoryId, workItemId: named.workItemId }), value);
+  }
+  const both = add.filter((entry) => removeKeys.has(entryKey(entry)));
+  if (both.length > 0) {
+    throw new DiscoveryError(`--add-dependency and --remove-dependency both name ${both.map((entry) => {
+      const other = removeKeys.get(entryKey(entry))!;
+      return other === entry ? entry : `${entry} and ${other}`;
+    }).join(', ')}; give each work item to one of them.`);
+  }
+  const declaredKeys = new Set(declared.map(entryKey));
+  return {
+    add: add.filter((entry) => !declaredKeys.has(entryKey(entry))),
+    remove: declared.filter((entry) => removeValues.includes(entry) || removeKeys.has(entryKey(entry))),
+  };
 }
 
 /** What an edit changes in the front matter: a new title, and the added and removed `dependsOn` entries. */
@@ -436,15 +500,16 @@ export async function editWorkItemRequest(repositoryRoot: string, options: WorkI
   }
   const title = options.title === undefined ? undefined : titleValue(options.title);
   const content = options.request === undefined ? undefined : await requestContent(options.request);
-  const add = dependsOnValues(addValues, '--add-dependency');
-  const remove = dependsOnValues(removeValues, '--remove-dependency');
-  if (add.includes(workItemId)) throw new DiscoveryError(`--add-dependency cannot name the edited work item ${workItemId}.`);
-  const both = add.filter((entry) => remove.includes(entry));
-  if (both.length > 0) throw new DiscoveryError(`--add-dependency and --remove-dependency both name ${both.join(', ')}; give each work item to one of them.`);
+  dependsOnValues(addValues, '--add-dependency');
+  dependsOnValues(removeValues, '--remove-dependency');
+  // The same value is refused before anything is read; other spellings of one work item are told apart later.
+  if (addValues.includes(workItemId)) throw new DiscoveryError(`--add-dependency cannot name the edited work item ${workItemId}.`);
+  const repeated = addValues.filter((entry) => removeValues.includes(entry));
+  if (repeated.length > 0) throw new DiscoveryError(`--add-dependency and --remove-dependency both name ${repeated.join(', ')}; give each work item to one of them.`);
   const fields: WorkItemNewEditField[] = [
     ...(title === undefined ? [] : ['title' as const]),
     ...(content === undefined ? [] : ['request' as const]),
-    ...(add.length > 0 || remove.length > 0 ? ['dependsOn' as const] : []),
+    ...(addValues.length > 0 || removeValues.length > 0 ? ['dependsOn' as const] : []),
   ];
 
   const workItemDirectory = `.docs/work-items/${workItemId}`;
@@ -462,15 +527,19 @@ export async function editWorkItemRequest(repositoryRoot: string, options: WorkI
     throw new DiscoveryError(`${workItemId} is qualified (it has work-item.json on ${TARGET_BRANCH}); only request-only work items can be edited.`);
   }
 
-  if (add.length > 0 || remove.length > 0) {
+  let dependencies: { readonly add: readonly string[]; readonly remove: readonly string[] } = { add: [], remove: [] };
+  if (addValues.length > 0 || removeValues.length > 0) {
     // A legacy "# <title>" request has no front matter to hold dependsOn.
-    if (readRequestDocument(current, requestPath).document.priority === undefined) {
+    const { document } = readRequestDocument(current, requestPath);
+    if (document.priority === undefined) {
       throw new DiscoveryError(`${requestPath} is a legacy "# <title>" request without front matter, so --add-dependency and --remove-dependency cannot edit it; nothing was written or committed.`);
     }
+    dependencies = await dependencyEdit(repositoryRoot, workItemId, document.dependsOn ?? [], addValues, removeValues);
     // The rule `work-item new --depends-on` applies: an added work item must have a request or a work-item.json on master.
-    await assertDependenciesExist(repositoryRoot, add, '--add-dependency', parent);
+    const own = dependencies.add.filter((entry) => parseStoredDependency(entry)?.repositoryId === null);
+    await assertDependenciesExist(repositoryRoot, own, '--add-dependency', parent);
   }
-  const edited = editedRequest(current, requestPath, title, content, add, remove);
+  const edited = editedRequest(current, requestPath, title, content, dependencies.add, dependencies.remove);
   const report = { schema: WORK_ITEM_NEW_EDIT_SCHEMA, workItemId, requestPath, fields } as const;
   if (edited.bytes.equals(current)) return { ...report, changed: false, commit: null, message: null };
 

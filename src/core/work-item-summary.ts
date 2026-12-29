@@ -1,6 +1,7 @@
 import { lstat, readFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import YAML from 'yaml';
+import { DependencyRepositories, parseStoredDependency, type RegisteredCheckouts } from './dependency-reference.js';
 import { DiscoveryError, enumerateWorkItemObjects } from './discovery.js';
 import { parseRequestDocument, type RequestAcceptance } from './work-item-request.js';
 
@@ -40,6 +41,11 @@ export interface WorkItemSummaryReport {
    * the request has none; absent when the work item has no recorded decision. The status is not changed by it.
    */
   readonly acceptance?: RequestAcceptance;
+  /**
+   * The declared `dependsOn` entries, as declared, when at least one names a work item of another repository
+   * (WI-0384); absent otherwise.
+   */
+  readonly dependsOn?: readonly string[];
   readonly source: WorkItemSummarySource;
   /** The repository-relative path of the one file that supplied the title and request. */
   readonly path: string;
@@ -159,14 +165,46 @@ export function formatTaskTable(tasks: readonly WorkItemSummaryTask[]): string[]
   return rows.map((row) => row.map((cell, column) => (column < widths.length ? padCodePoints(cell, widths[column] ?? 0) : cell)).join('  '));
 }
 
+/** The `dependsOn` value of the work-item.json or request document at `path`; undefined when it cannot be read. */
+export async function workItemDependsOn(repositoryRoot: string, path: string): Promise<unknown> {
+  try {
+    const source = await readFile(join(repositoryRoot, path), 'utf8');
+    return path.endsWith('/work-item.json') ? objectValue(JSON.parse(source))?.dependsOn : parseRequestDocument(source)?.dependsOn;
+  } catch {
+    // The command has just read this file; a file that changed in between is treated as declaring nothing.
+    return undefined;
+  }
+}
+
+/** The registered checkouts, read only when a declared entry is not a bare identifier. */
+export type CheckoutRegistry = () => Promise<RegisteredCheckouts | undefined>;
+
+/**
+ * The entries of a `dependsOn` value, and the `Depends on:` line that lists them as `<repository>/<WI>` (WI-0384), when
+ * at least one names a work item of another repository; undefined otherwise, so that every other work item is shown as
+ * before. A record's entry that is not a string is left out: validation reports it.
+ */
+export async function otherRepositoryDependencies(
+  repositoryRoot: string,
+  declared: unknown,
+  registry: CheckoutRegistry,
+): Promise<{ readonly entries: readonly string[]; readonly line: string } | undefined> {
+  if (!Array.isArray(declared)) return undefined;
+  const entries = declared.filter((entry): entry is string => typeof entry === 'string');
+  if (entries.every((entry) => (parseStoredDependency(entry)?.repositoryId ?? null) === null)) return undefined;
+  const repositories = new DependencyRepositories(repositoryRoot, await registry() ?? {});
+  if (!entries.some((entry) => repositories.isForeign(entry))) return undefined;
+  return { entries, line: `Depends on: ${entries.map((entry) => repositories.display(entry)).join(', ')}` };
+}
+
 /**
  * The plain output lines, each wrapped to SUMMARY_LINE_WIDTH: `<id>: <title>`, `Status: <status>`, the decision
  * lines of a request with an `acceptance` mapping (`Decision:`, `Reason:`, `Clauses:` only when it has some,
- * `Guidelines version:` with `none` for null, `Decided by:`, `Decided at:`), `Objective: <objective>` when there is
- * one, a blank line, the task table or `Tasks: none`, and a blank line and
+ * `Guidelines version:` with `none` for null, `Decided by:`, `Decided at:`), the `Depends on:` line when `dependsOn`
+ * is given, `Objective: <objective>` when there is one, a blank line, the task table or `Tasks: none`, and a blank line and
  * the request when it is non-empty.
  */
-export function formatWorkItemSummary(report: WorkItemSummaryReport): string[] {
+export function formatWorkItemSummary(report: WorkItemSummaryReport, dependsOn?: string): string[] {
   const lines = wrapSummaryText(`${report.workItemId}: ${report.title}`);
   lines.push(...wrapSummaryText(`Status: ${report.status}`));
   if (report.acceptance !== undefined) {
@@ -178,6 +216,7 @@ export function formatWorkItemSummary(report: WorkItemSummaryReport): string[] {
     lines.push(...wrapSummaryText(`Decided by: ${acceptance.decidedBy}`));
     lines.push(...wrapSummaryText(`Decided at: ${acceptance.decidedAt}`));
   }
+  if (dependsOn !== undefined) lines.push(...wrapSummaryText(dependsOn));
   if (report.objective !== null) lines.push(...wrapSummaryText(`Objective: ${report.objective}`));
   lines.push('');
   if (report.tasks.length === 0) lines.push('Tasks: none');

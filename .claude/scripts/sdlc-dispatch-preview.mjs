@@ -526,6 +526,21 @@ export function fallbackPrimaryBranch(root) {
   return refExists(new CommittedObjects(root), 'refs/heads/master') ? 'master' : 'main';
 }
 
+/**
+ * What `wait-planning` records for the `--on` value `value` (WI-0384): a bare identifier or a global work-item reference,
+ * one to the repository at `root` as its bare identifier; null for every other value. A bare identifier needs no build.
+ */
+export function planningWaitEntry(root, value) {
+  return WORK_ITEM_ID.test(value) ? value : dispatchAgents().planningWaitEntry(root, value);
+}
+
+/** The recorded planning wait of `root` after `added` joins `recorded`, each work item once however it is spelled. */
+export function planningWaitUnion(root, recorded, added) {
+  return [...recorded, ...added].every((entry) => WORK_ITEM_ID.test(entry))
+    ? [...new Set([...recorded, ...added])]
+    : dispatchAgents().planningWaitUnion(root, recorded, added);
+}
+
 /** `reviewLimitState` of the command's code: what `merge-as-is` of sdlc-orchestrator-state.mjs needs to know about `workItemId`. */
 export function reviewLimitState(root, workItemId, options = {}) {
   return dispatchAgents().reviewLimitState(root, workItemId, options);

@@ -150,15 +150,22 @@ worktree.
    from identifiers, order, or prose alone. The `dependsOn` of the request's front matter is the
    requester's hint, input to confirm, extend or correct, not authoritative: confirm each work item it
    names, add those it misses, and leave out those this item does not need, giving the reason in the
-   Decisions section. A dependency may name a work item in another registered
+   Decisions section. The request's `dependsOn` may hold global references to work items of other
+   repositories; confirm, extend or correct them as you do bare entries, and copy a global reference you keep
+   to work-item.json unchanged. A dependency may name a work item in another registered
    repository: declare it in the global form `sdlc://repo/<repository-id>/<WI>#work-item.json%23work-item/<WI>`,
-   and never write a bare ID for another repository's work item. Every repository numbers its items
+   and never write a bare ID for another repository's work item. `<repository-id>` is the percent-encoded
+   normalized origin of that repository and, for a repository without a remote, the `repositoryId` of its
+   `.sdlc/binding.json`. Every repository numbers its items
    `WI-####`, and a bare ID always names the current repository's work item. A work item this item needs
    that has no work-item.json on the primary branch of its own repository cannot be declared, because
    `work-item validate` rejects a `dependsOn` entry that names a request-only or missing work item: do not
    declare it in `dependsOn`, write and commit no plan, run
    `STATE wait-planning --work-item <ID> --on <ID> [--on <ID> ...] --by sdlc-planner --reason "<each dependency's ID and why this item needs it>"`
-   with one `--on` for every such work item, report it, and stop. The classification then holds this work
+   with one `--on` for every such work item, report it, and stop. For a work item of another repository that
+   has no work-item.json there, `--on` takes its global reference in place of `<ID>`. A work item that was
+   withdrawn, rejected or abandoned is not waited for: leave it out and give the reason in the Decisions
+   section, or flag this item when the request still needs it. The classification then holds this work
    item `blocked` until each of them has a work-item.json on the primary branch, and a planner starts
    again from the current primary branch. A later run may record a new wait when its analysis finds
    further unplanned dependencies; the new work items are added to the recorded wait. A dependency that
@@ -333,6 +340,9 @@ proportion>"`, where `<n>` is the `Findings round` from your prompt, not `Round`
 the integrator, which records your reason in the merge commit. Report the decision and stop.
 
 ## sdlc defects and missing features
+A dependency on another repository's work item is declared in `dependsOn` (the `--depends-on` option of the
+command that files a request accepts `<name>/<WI>`) and not only written as prose. A draft's header carries no
+dependency, so name such a dependency in the draft as the one to declare when it is filed.
 A bug, defect, or missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator
 scripts, agent definitions, schemas, SKILL.md) is queued as a request draft for the sdlc repository, where
 the sdlc agents implement it, whatever repository you work in.

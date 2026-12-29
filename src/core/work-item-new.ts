@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { statSync } from 'node:fs';
 import { cp, lstat, mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -7,7 +8,17 @@ import { promisify } from 'node:util';
 import YAML from 'yaml';
 import { CommittedButNotStagedError } from '../git/git.js';
 import { Git } from '../git/index.js';
+import {
+  DependencyRepositories,
+  committedWorkItems,
+  globalDependency,
+  parseNamedDependency,
+  parseStoredDependency,
+  type NamedDependency,
+  type RegisteredCheckouts,
+} from './dependency-reference.js';
 import { DiscoveryError } from './discovery.js';
+import { matchRegisteredRoots, registrySource, type RegisteredRoot } from './repository-registry.js';
 import {
   assertNoRefusedOverride,
   overrideDocument,
@@ -20,7 +31,6 @@ import {
 import { validateAgainstSchema } from './work-item-validation.js';
 import {
   DEFAULT_REQUEST_PRIORITY,
-  REQUEST_DEPENDENCY_ID,
   REQUEST_PRIORITIES,
   formatRequestDocument,
   isRequestPriority,
@@ -79,17 +89,170 @@ export function priorityValue(value: string | undefined): RequestPriority {
 
 /**
  * The values of a dependency option (`--depends-on` of `work-item new`; `--add-dependency` and `--remove-dependency`
- * of `work-item new edit`, WI-0261), in the given order: each must be a bare work-item identifier, given once. Every
- * value is checked before anything is written; the first that breaks the rule is refused with one line naming `option`.
+ * of `work-item new edit`, WI-0261), in the given order: each must be a bare work-item identifier, a global work-item
+ * reference, or `<name>/<WI>` (WI-0384), given once. Every value is checked for its form before anything is read or
+ * written; the first that breaks the rule is refused with one line naming `option`.
  */
 export function dependsOnValues(values: readonly string[], option = '--depends-on'): string[] {
   const identifiers: string[] = [];
   for (const value of values) {
-    if (!REQUEST_DEPENDENCY_ID.test(value)) throw new DiscoveryError(`${option} must be a work-item identifier such as WI-0001: ${JSON.stringify(value)}`);
+    if (parseStoredDependency(value) === null && (/[\r\n]/u.test(value) || parseNamedDependency(value) === null)) {
+      throw new DiscoveryError(`${option} must be a work-item identifier such as WI-0001, a global work-item reference, or <name>/<WI> of a registered repository: ${JSON.stringify(value)}`);
+    }
     if (identifiers.includes(value)) throw new DiscoveryError(`${option} names ${value} more than once.`);
     identifiers.push(value);
   }
   return identifiers;
+}
+
+/** The registered repositories as the dependency options name them: the checkouts, and each one's registry id and name. */
+export interface DeclaringRepositories {
+  readonly repositories: DependencyRepositories;
+  readonly roots: readonly RegisteredRoot[];
+}
+
+/** The registry the commands that declare dependencies read, once, when a value or an entry is not a bare identifier. */
+export async function declaringRepositories(repositoryRoot: string): Promise<DeclaringRepositories> {
+  const source = await registrySource();
+  const roots = source.kind === 'registry'
+    ? source.roots
+    : source.kind === 'legacy' ? Object.entries(source.map).map(([name, root]) => ({ id: '', slug: name, root })) : [];
+  const checkouts: RegisteredCheckouts = source.kind === 'legacy' ? source.map : Object.fromEntries(roots.map(({ root }) => [root, root]));
+  return { repositories: new DependencyRepositories(repositoryRoot, checkouts), roots };
+}
+
+const NOTHING_WRITTEN = 'nothing was written or committed.';
+
+function stableIdFixes(root: string): string {
+  return `${root} has neither an origin nor a committed binding, so no reference to it would stay valid; run \`sdlc bind <id>\` in that repository or add an \`origin\``;
+}
+
+/**
+ * The registered checkout `<name>` names, as `sdlc --repository <name>` matches it: by registry id, otherwise by
+ * directory name. Refused, with `refuse`, when no repository has the name or repositories with different identities
+ * share it, or when no checkout of the repository exists.
+ */
+export function namedCheckout({ repositories, roots }: DeclaringRepositories, name: string, refuse: (reason: string) => never): string {
+  const matches = matchRegisteredRoots(roots, name);
+  if (matches.length === 0) {
+    const names = [...new Set(roots.map((root) => root.slug))];
+    refuse(`${name} is not a registered repository; ${names.length === 0 ? 'no repository is registered' : `the registered names are ${names.join(', ')}`}`);
+  }
+  if (new Set(matches.map((match) => match.id || match.root)).size > 1) {
+    refuse(`${name} is ambiguous, it names several repositories: ${matches.map((match) => `${match.id} ${match.root}`).join(', ')}; name one by its id`);
+  }
+  const existing = matches.find((match) => statSync(match.root, { throwIfNoEntry: false })?.isDirectory() === true);
+  return existing === undefined
+    ? refuse(`the registered checkout of ${name} does not exist: ${matches.map((match) => match.root).join(', ')}`)
+    : existing.root;
+}
+
+/** Refuse a work item the primary branch of the checkout at `root` holds neither as a request nor with a work-item.json. */
+function assertForeignWorkItem(root: string, workItemId: string, refuse: (reason: string) => never): void {
+  const committed = committedWorkItems(root);
+  if (committed === undefined) refuse(`${root} has neither a master nor a main branch`);
+  else if (!committed.records.has(workItemId) && !committed.requests.has(workItemId)) {
+    refuse(`${workItemId} has neither work-item-request.md nor work-item.json on ${committed.branch} of ${root}`);
+  }
+}
+
+/** Refuse a `local/<directory name>` reference, with the reference to use instead where exactly one can be told. */
+function refuseLocalReference(repositories: DependencyRepositories, repositoryId: string, workItemId: string, refuse: (reason: string) => never): never {
+  const candidates = repositories.localCandidates(repositoryId.slice('local/'.length));
+  const reason = `a ${repositoryId} reference does not survive a new origin or a new directory name`;
+  const [candidate] = candidates;
+  // Where the repository cannot be told, or the one that may be meant is not there, no reference is offered for it.
+  if (candidates.length !== 1 || !candidate!.present) {
+    const stable = candidates.some((each) => each.present && repositories.stableId(each.root) !== null);
+    const fix = stable || candidates.length === 0 ? '' : ', after running `sdlc bind <id>` or adding an `origin` in it';
+    return refuse(`${reason}; name the repository as <name>/<WI> or by the reference with its origin or binding id${fix}`);
+  }
+  if (candidate!.own) return refuse(`${reason}; use ${workItemId} instead`);
+  const stable = repositories.stableId(candidate!.root);
+  return refuse(stable === null ? `${reason}; ${stableIdFixes(candidate!.root)}` : `${reason}; use ${globalDependency(stable, workItemId)} instead`);
+}
+
+/** The repository-relative identity of a value: the bare identifier for the own repository, else its global reference. */
+function storedValue(declaring: DeclaringRepositories, value: string, refuse: (reason: string) => never): string {
+  const { repositories } = declaring;
+  const stored = parseStoredDependency(value);
+  let root: string;
+  let workItemId: string;
+  if (stored !== null) {
+    if (stored.repositoryId === null) return stored.workItemId;
+    workItemId = stored.workItemId;
+    if (stored.repositoryId.startsWith('local/')) refuseLocalReference(repositories, stored.repositoryId, workItemId, refuse);
+    const location = repositories.locate(stored.repositoryId);
+    if (location.kind === 'current') return workItemId;
+    if (location.kind === 'unavailable') return refuse(location.detail);
+    root = location.checkout.root;
+  } else {
+    const named = parseNamedDependency(value) as NamedDependency;
+    workItemId = named.workItemId;
+    root = namedCheckout(declaring, named.name, refuse);
+    if (repositories.isOwn(root)) return workItemId;
+  }
+  const stable = repositories.stableId(root);
+  if (stable === null) return refuse(stableIdFixes(root));
+  assertForeignWorkItem(root, workItemId, refuse);
+  return globalDependency(stable, workItemId);
+}
+
+/**
+ * The stored entries of the values of a dependency option, in the given order (WI-0384): a bare identifier as given,
+ * a value of the own repository as its bare identifier, and a value of another repository as the global reference of
+ * its origin or, without one, of its committed binding, after the work item was found on the primary branch of the
+ * registered checkout. Refused with one line naming the option and the value, before anything is written; that a bare
+ * identifier exists is left to {@link assertDependenciesExist}.
+ */
+export async function storedDependencies(repositoryRoot: string, values: readonly string[], option: string): Promise<string[]> {
+  if (values.every((value) => parseStoredDependency(value)?.repositoryId === null)) return [...values];
+  const declaring = await declaringRepositories(repositoryRoot);
+  const entries: string[] = [];
+  for (const value of values) {
+    const refuse = (reason: string): never => {
+      throw new DiscoveryError(`${option} ${value}: ${reason}; ${NOTHING_WRITTEN}`);
+    };
+    const entry = storedValue(declaring, value, refuse);
+    const first = entries.indexOf(entry);
+    if (first >= 0) refuse(`names the same work item as ${values[first]}`);
+    entries.push(entry);
+  }
+  return entries;
+}
+
+/**
+ * Check the front-matter `dependsOn` of a `--file` document, which is committed unchanged (WI-0384): every entry of
+ * another repository names a work item that exists on the primary branch of its registered checkout, and no work item
+ * stands there twice. Returns the bare identifiers of the entries of the own repository, whose existence
+ * {@link assertDependenciesExist} checks.
+ */
+async function checkedFileDependencies(repositoryRoot: string, dependencies: readonly string[], source: string): Promise<string[]> {
+  if (dependencies.every((entry) => parseStoredDependency(entry)?.repositoryId === null)) return [...dependencies];
+  const declaring = await declaringRepositories(repositoryRoot);
+  const own: string[] = [];
+  const keys = new Map<string, string>();
+  for (const entry of dependencies) {
+    const refuse = (reason: string): never => {
+      throw new DiscoveryError(`${source} names ${entry}: ${reason}; ${NOTHING_WRITTEN}`);
+    };
+    const stored = parseStoredDependency(entry)!;
+    const { repositories } = declaring;
+    const key = repositories.key(stored);
+    const first = keys.get(key);
+    if (first !== undefined) refuse(`the same work item as ${first}`);
+    keys.set(key, entry);
+    if (stored.repositoryId === null) {
+      own.push(stored.workItemId);
+      continue;
+    }
+    if (stored.repositoryId.startsWith('local/')) refuseLocalReference(repositories, stored.repositoryId, stored.workItemId, refuse);
+    const location = repositories.locate(stored.repositoryId);
+    if (location.kind === 'current') own.push(stored.workItemId);
+    else if (location.kind === 'unavailable') refuse(location.detail);
+    else assertForeignWorkItem(location.checkout.root, stored.workItemId, refuse);
+  }
+  return own;
 }
 
 const FRONT_MATTER_FENCE = '---';
@@ -169,7 +332,7 @@ export async function requestFile(path: string): Promise<RequestFile> {
   const document = parseRequestDocument(bytes.toString('utf8'));
   if (document?.priority === undefined || document.authoredBy === undefined || document.fromRepository === undefined) {
     throw new DiscoveryError(
-      `Request file is not a front-matter work-item request document: ${path}; it must start with a --- line, hold a non-empty single-line title, a priority (one of ${REQUEST_PRIORITIES.join(', ')}), non-empty single-line authoredBy and fromRepository values, and optionally a dependsOn sequence of distinct work-item identifiers and a workItemOverrides mapping, and nothing else, and close with a --- line.`,
+      `Request file is not a front-matter work-item request document: ${path}; it must start with a --- line, hold a non-empty single-line title, a priority (one of ${REQUEST_PRIORITIES.join(', ')}), non-empty single-line authoredBy and fromRepository values, and optionally a dependsOn sequence of distinct work-item identifiers and global work-item references and a workItemOverrides mapping, and nothing else, and close with a --- line.`,
     );
   }
   return { title: document.title, bytes, dependsOn: document.dependsOn ?? [], workItemOverrides: document.workItemOverrides ?? {} };
@@ -392,10 +555,11 @@ export async function createWorkItemNew(
     fromRepository: originValue('from-repository', origin.fromRepository),
   };
   const requestPriority = priorityValue(priority);
-  const dependencies = dependsOnValues(dependsOn);
+  const values = dependsOnValues(dependsOn);
   const content = await requestContent(request);
-  await assertOverridesAccepted(workItemOverrides, dependencies, '--override', '--depends-on');
-  await assertDependenciesExist(repositoryRoot, dependencies, '--depends-on');
+  await assertOverridesAccepted(workItemOverrides, values, '--override', '--depends-on');
+  const dependencies = await storedDependencies(repositoryRoot, values, '--depends-on');
+  await assertDependenciesExist(repositoryRoot, dependencies.filter((entry) => parseStoredDependency(entry)?.repositoryId === null), '--depends-on');
   const markdown = formatRequestDocument(normalizedTitle, requestPriority, content, requestOrigin, dependencies, workItemOverrides);
   return commitNewRequest(repositoryRoot, normalizedTitle, markdown, messageLines);
 }
@@ -407,7 +571,8 @@ export async function createWorkItemNew(
 export async function createWorkItemNewFromFile(repositoryRoot: string, path: string, messageLines: readonly string[] = []): Promise<WorkItemNewReport> {
   const { title, bytes, dependsOn, workItemOverrides } = await requestFile(path);
   await assertOverridesAccepted(workItemOverrides, dependsOn, `The workItemOverrides of ${path}:`, `The dependsOn of ${path}`);
-  await assertDependenciesExist(repositoryRoot, dependsOn, `The dependsOn of ${path}`);
+  const own = await checkedFileDependencies(repositoryRoot, dependsOn, `The dependsOn of ${path}`);
+  await assertDependenciesExist(repositoryRoot, own, `The dependsOn of ${path}`);
   // The subject title is trimmed as a --title value is; the bytes stay as read.
   return commitNewRequest(repositoryRoot, title.trim(), bytes, messageLines);
 }

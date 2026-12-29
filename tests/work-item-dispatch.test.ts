@@ -639,7 +639,7 @@ describe('work-item dispatch with dependencies on other repositories (WI-0152)',
         const blocked = item(report, id);
         expect(blocked?.stage, `${cause} ${id}`).toBe('blocked');
         expect(blocked?.dependsOn, `${cause} ${id}`).toEqual([entry]);
-        expect(blocked?.reason, `${cause} ${id}`).toContain(`${entry} (${cause})`);
+        expect(blocked?.reason, `${cause} ${id}`).toContain(`${cause === 'repository unavailable' ? localId(foreign) : 'other'}/WI-0002 (${cause})`);
       }
     }
     for (const [name, report] of reports) {
