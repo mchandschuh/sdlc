@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -105,4 +105,165 @@ task:
         ref: .docs/work-items/WI-0172/steps/WI-0172-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1, branch tip 5db63d428. No high finding. On main or master, after the sdlc.releasePolicy opt-out, pre-push
+      refuses in one line a push that updates main, master or a SemVer tag on a remote other than the release remote
+      (sdlc.releaseRemote of the local Git configuration, origin by default), and the push strategy is written in
+      .docs/release-methodology.md and SKILL.md section 7. The full suite passed (2047 passed, 1 skipped), proof-check
+      reports 3 fails, 1 passes-without-change (the opt-out case, shown able to fail by mutation) and 0 not-run. The
+      findings are not fixed here; one is drafted as a request.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: >-
+          WI-0172_REQ_001_AC_001: the "Push strategy" section states the refs, the release remote and its setting, that only
+          the operator pushes, that agents never push, that nothing pushes automatically, the release tag by reference to
+          SKILL.md section 7, the checkout scope and the opt-out, and names pre-push, the agent guard or neither for each.
+          Checked against the code: checkUniversal of the agent guard refuses every git push subcommand for every role; a
+          search of src, scripts, bin and .claude/scripts found no call that runs git push; prePush returns before the new
+          rule from another branch and after the opt-out. The githooks manual of git 2.53.0 says both hook parameters are the
+          same value without a named remote. WI-0172_REQ_001_AC_002: the SKILL.md bullet states the refusal, the origin
+          default, git config --local sdlc.releaseRemote, and that the opt-out skips the rule.
+        evidenceRefs:
+          - WI-0172-20000000#result/implementation
+        findingRefs:
+          - '#finding/WI-0172-30000000_FIND-002'
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: >-
+          WI-0172_REQ_002_AC_001, WI-0172_REQ_002_AC_002 and WI-0172_REQ_002_AC_003 are met by the code: the rule follows the
+          opt-out, reads both settings from the local configuration only, matches the remote ref of each update, prints one
+          finding that names the remote, the release remote and the setting, and returns 1; a push to the release remote
+          reaches the unchanged release checks. The hook gains no remote access. The hook command of the CLI passes the
+          arguments on as text (parse-numbers off). Mutants of a scratch copy: with the rule moved above the opt-out the
+          opt-out test fails. WI-0338 declares an amends link on WI-0172_REQ_002 and is not complete, so main and master stay
+          the primary branch.
+        evidenceRefs:
+          - WI-0172-20000000#result/implementation
+        findingRefs:
+          - '#finding/WI-0172-30000000_FIND-001'
+          - '#finding/WI-0172-30000000_FIND-003'
+      - criterionRef: '#criterion/CRIT-003'
+        status: satisfied
+        summary: >-
+          WI-0172_REQ_003_AC_001: paths-check reports six changed paths, each owned or a WI-0172 record, and no forbidden path.
+          The prePush change is one inserted block and two helpers, so the other-branch handling, completed work-item
+          detection, version calculation and tag checks are unchanged. In the tests only the signatures and bodies of
+          runDispatcher and runPrePush change, with defaults that keep the old callers;
+          tests/foreign-repository-hooks.test.ts is unchanged. Each of the four executable cases has one marker directly above
+          its test; trace reports 15 rows, 0 gaps and 0 unresolved references. The case added during implementation,
+          TC-RELEASE-REMOTE-EMPTY-SETTING, bounds WI-0172_REQ_002 and is covered by COV-002. The inspection case and the
+          operational case were reproduced. The tests run under the isolated Git configuration of the suite and their own
+          empty global file; their slowest took under 0.5 s against a 30 s limit. typecheck, build and test exit 0 through
+          STATE gate-run.
+        evidenceRefs:
+          - WI-0172-20000000#result/implementation
+        findingRefs:
+          - '#finding/WI-0172-30000000_FIND-004'
+    findings:
+      - id: WI-0172-30000000_FIND-001
+        severity: advisory
+        status: waived
+        message: >-
+          Lesser. No test pins refs/heads/master or the SemVer boundary of isReleaseRef: with `refs/heads/master` removed, and
+          separately with every tag ref treated as a release ref, all four tests passed. The code is correct and every
+          acceptance criterion, which names the main branch and SemVer tags, has a passing test. Drafted as
+          WI-0172-sdlc-reviewer-release-remote-ref-tests.
+        criterionRefs:
+          - '#criterion/CRIT-002'
+        affectedRefs:
+          - tests/git-hooks.test.ts
+        evidenceRefs: []
+      - id: WI-0172-30000000_FIND-002
+        severity: informational
+        status: not-applicable
+        message: >-
+          Not pursued. Row 1 of "Path forward" in .docs/release-methodology.md still gives WI-0172 as planned, and the strategy
+          summary and the implementation step still name three tests where there are four. The table is a snapshot read at
+          f3aec3f93, as the document says, and the implementation result records the fourth test.
+        criterionRefs:
+          - '#criterion/CRIT-001'
+        affectedRefs:
+          - .docs/release-methodology.md
+        evidenceRefs: []
+      - id: WI-0172-30000000_FIND-003
+        severity: informational
+        status: not-applicable
+        message: >-
+          Not pursued, predates this work item. validatePrimaryTagUpdates ends with a git ls-remote whose outcome changes
+          nothing. WI-0218, planned and depending on this work item, rewrites the tag checks of pre-push.
+        criterionRefs:
+          - '#criterion/CRIT-002'
+        affectedRefs:
+          - scripts/git_hooks.mjs
+        evidenceRefs: []
+      - id: WI-0172-30000000_FIND-004
+        severity: informational
+        status: not-applicable
+        message: >-
+          Not pursued, an effect the requirement asks for. The sdlc repository's main checkout has a second remote, win. Once
+          this lands, a push of master or a SemVer tag to it from a checkout of master is refused unless the clone sets
+          sdlc.releaseRemote to it or opts out, and a clone has one release remote, so origin and win are not both accepted.
+          The implementation result records the mirror case as a limitation.
+        criterionRefs:
+          - '#criterion/CRIT-003'
+        affectedRefs:
+          - scripts/git_hooks.mjs
+        evidenceRefs: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0172-20000000#result/implementation
+        claim: >-
+          git diff master...HEAD at tip 5db63d428 was read: the hook, both documents, the tests and the two records.
+          paths-check reports no finding.
+        tier: static
+        source: agent
+      - id: EVID-002
+        kind: validation
+        ref: WI-0172-20000000#result/implementation
+        claim: >-
+          Through STATE gate-run at 5db63d428: typecheck, build and test exit 0; 167 test files, 2047 tests passed, 1 skipped
+          (WI-0056 TC-SUITE-WITHOUT-LIVE-DATA), the four WI-0172 tests passed (.claude/.scratch/WI-0172/reviewer-test.json,
+          reviewer-gate-typecheck.log, reviewer-gate-build.log, reviewer-gate-test.log).
+        tier: integration
+        source: agent
+      - id: EVID-003
+        kind: test
+        ref: WI-0172-20000000#result/implementation
+        claim: >-
+          Fail-without-change reproduced with work-item proof-check through STATE gate-run: DEFAULT, CONFIGURED and
+          EMPTY-SETTING fail, OPT-OUT passes without the change, no removed test (reviewer-proof-check.json).
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: WI-0172-20000000#result/implementation
+        claim: >-
+          Three mutants of the hook in a scratch copy against the four tests: the opt-out order mutant fails one test; the
+          master and SemVer-tag mutants pass all four (reviewer-mutant-optout.log, reviewer-mutant-master.log,
+          reviewer-mutant-tags.log).
+        tier: unit
+        source: agent
+    limitations:
+      - >-
+        The pre-push input is simulated. No remote was configured or contacted and nothing was pushed.
+      - >-
+        The branch was not rebased. Master moved to 33208654c during the review; the landings change none of this work item's
+        source, test or document paths and git merge-tree reports no conflict. The gates on the rebased tip are the
+        integrator's.
+      - >-
+        sdlc work-item merge-check is not registered in this build. The repository has no .docs/repository-guidelines.md, so it
+        declares no escalation area and nothing escalated.
+    nonClaims:
+      - This decision does not approve a push, a release tag, deployment, remote publication or production readiness.
+    executionReceipt:
+      executionId: WI-0172-30000000_EXEC-REVIEW-001
+      status: succeeded
