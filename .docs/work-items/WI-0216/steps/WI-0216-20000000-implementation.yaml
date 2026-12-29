@@ -4,7 +4,7 @@ taskUid: WI-0216-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Add sdlc release check
 objective: Add the read-only command `sdlc release check` with its cli-release-check/v1 response schema, which computes the release version for the `master` tip by the release rule, refuses without a baseline, checks gates R1 to R4, prints every value and gate outcome and exits 0 only when every gate passes; add its help files and characterization rows, and the tests of the WI-0216 strategy.
 references:
@@ -50,6 +50,8 @@ governance:
   - tests/command-discovery.test.ts
   - tests/collection-list-removal.test.ts
   - tests/agent-definitions.test.ts
+  - tests/support/cli-command-fixtures/release-check.json
+  - tests/support/cli-command-fixtures/root-and-groups.json
   commitSubject: 'WI-0216: feat(release): add sdlc release check'
   commitBody:
     requiredSections:
@@ -89,7 +91,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -178,6 +180,8 @@ task:
     - tests/command-discovery.test.ts
     - tests/collection-list-removal.test.ts
     - tests/agent-definitions.test.ts
+    - tests/support/cli-command-fixtures/release-check.json
+    - tests/support/cli-command-fixtures/root-and-groups.json
     nonGoals:
     - Do not create a commit or tag, run gates R5 or R6, or change package.json or yarn.lock.
     - Do not change the Git hooks, the agent guard, the agent definitions, the orchestrator scripts, the installer or the launcher.
@@ -194,4 +198,143 @@ task:
     - Add tests/fixtures/cli-help/release.txt and release-check.txt, the `sdlc release` line of tests/fixtures/cli-help/root.txt, the characterization rows (with a success row on a fixture repository that has an annotated baseline and a completed work item) in tests/support/cli-command-fixture.ts, `release` in the expected top-level list of tests/cli-help.test.ts, and `cli/commands/release/check.command.ts` in the expected command modules of tests/command-discovery.test.ts and of WI-0050-10000000_TC-COMMAND-REGRESSION in tests/collection-list-removal.test.ts; these entries get no marker.
     - 'Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0216-10000000_TC-* id, with the id at the start of the test title.'
     - Run the gates after the final edit and record verification.tests entries for TC-HELP-STANDARD and TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`sdlc release check [--json]` is implemented with its cli-release-check/v1 response schema, golden help files, characterization rows in tests/support/cli-command-fixtures/release-check.json and eleven marked tests. Strategy addition: test case WI-0216-10000000_TC-UNREADABLE-RECORD (required, covers WI-0216_REQ_001) was added during implementation, because the command cannot tell whether a work item whose work-item.json at the tip is not JSON is complete, so it refuses instead of computing a version without it. Review round 1 (FIND-001) added test case WI-0216-10000000_TC-HIGHEST-BASELINE (required, covers WI-0216_REQ_001): no earlier test had more than one annotated SemVer tag reachable from master, so none held that the highest is the baseline or that versions compare as numbers. The fix is that test only; no production file changed. The test-strategy intent and the task steps were written before both additions and still say nine tests."
+      changes:
+      - id: WI-0216-20000000_CHANGE-001
+        type: production-code
+        summary: "src/core/release-check.ts: checkRelease reads the master tip, takes the highest annotated X.Y.Z tag reachable from it as baseline (refusing without one), builds the completed set from the work-item.json blobs that differ between the two commits (read by one `git cat-file --batch`), refuses a record at the tip that is not a JSON object, raises the baseline by the highest impact as nextVersion of scripts/git_hooks.mjs does, and checks R1 (with `git --no-optional-locks status --untracked-files=no`), R2, R3 (validateWorkItem for each completed work item with an impact) and R4 (every SemVer tag, reachable or not; not-checked without a version). formatReleaseCheck prints the report as text."
+        objectiveRefs:
+        - WI-0216-20000000_OBJ-001
+        - WI-0216-20000000_OBJ-002
+        - WI-0216-20000000_OBJ-003
+        paths:
+        - src/core/release-check.ts
+      - id: WI-0216-20000000_CHANGE-002
+        type: production-code
+        summary: "src/cli/commands/release/check.command.ts (`release check`, option --json, help metadata, exit 0 only when every gate passed) and the `release` group summary in src/cli/help.ts. `release` is in no section of ROOT_HELP_SECTIONS, so the root help lists it under Other."
+        objectiveRefs:
+        - WI-0216-20000000_OBJ-002
+        - WI-0216-20000000_OBJ-004
+        paths:
+        - src/cli/commands/release/check.command.ts
+        - src/cli/help.ts
+      - id: WI-0216-20000000_CHANGE-003
+        type: schema
+        summary: "schemas/sdlc-cli-release-check/v1/sdlc-cli-release-check.schema.json: a closed response with schema, baseline, version (or null), workItems (workItemId, impact or null), the four gates in order (id, outcome passed, failed or not-checked, detail or null) and firstFailingGate (or null)."
+        objectiveRefs:
+        - WI-0216-20000000_OBJ-002
+        paths:
+        - schemas/sdlc-cli-release-check/v1/sdlc-cli-release-check.schema.json
+      - id: WI-0216-20000000_CHANGE-004
+        type: test-code
+        summary: "tests/release-check.test.ts (eleven marked tests in temporary repositories); golden help files release.txt and release-check.txt and the `sdlc release` line of root.txt; the fixture-repository kind `release` (FIX-RELEASE) and `release` in INFORMATIONAL_GROUPS of tests/support/cli-command-fixture.ts; tests/support/cli-command-fixtures/release-check.json (the four rows of `release check`, the parser entry and its ten captured literals) and the six captured literals of the `release` group help rows in tests/support/cli-command-fixtures/root-and-groups.json; the `release` entry of the pinned top-level list of tests/cli-help.test.ts and `cli/commands/release/check.command.ts` in the pinned command lists of tests/command-discovery.test.ts and tests/collection-list-removal.test.ts."
+        objectiveRefs:
+        - WI-0216-20000000_OBJ-001
+        - WI-0216-20000000_OBJ-002
+        - WI-0216-20000000_OBJ-003
+        - WI-0216-20000000_OBJ-004
+        paths:
+        - tests/release-check.test.ts
+        - tests/fixtures/cli-help/release.txt
+        - tests/fixtures/cli-help/release-check.txt
+        - tests/fixtures/cli-help/root.txt
+        - tests/support/cli-command-fixture.ts
+        - tests/cli-help.test.ts
+        - tests/command-discovery.test.ts
+        - tests/collection-list-removal.test.ts
+        - tests/support/cli-command-fixtures/release-check.json
+        - tests/support/cli-command-fixtures/root-and-groups.json
+      testImplementations:
+      - testCaseRef: WI-0216-10000000#test-case/WI-0216-10000000_TC-VERSION-RULE
+        path: tests/release-check.test.ts
+        selector: "WI-0216-10000000_TC-VERSION-RULE ignores lightweight and off-master tags and takes only the work items completed since the baseline"
+        traceMarker: "SDLC-TEST-CASE: WI-0216-10000000_TC-VERSION-RULE"
+      - testCaseRef: WI-0216-10000000#test-case/WI-0216-10000000_TC-IMPACT-LEVELS
+        path: tests/release-check.test.ts
+        selector: "WI-0216-10000000_TC-IMPACT-LEVELS raises the baseline by the highest impact, major also while the major version is 0"
+        traceMarker: "SDLC-TEST-CASE: WI-0216-10000000_TC-IMPACT-LEVELS"
+      - testCaseRef: WI-0216-10000000#test-case/WI-0216-10000000_TC-NO-BASELINE
+        path: tests/release-check.test.ts
+        selector: "WI-0216-10000000_TC-NO-BASELINE refuses with one line when no annotated SemVer tag is reachable from master"
+        traceMarker: "SDLC-TEST-CASE: WI-0216-10000000_TC-NO-BASELINE"
+      - testCaseRef: WI-0216-10000000#test-case/WI-0216-10000000_TC-METHODOLOGY-CASE
+        path: tests/release-check.test.ts
+        selector: "WI-0216-10000000_TC-METHODOLOGY-CASE passes every gate with off-master tags above the baseline and prints every value"
+        traceMarker: "SDLC-TEST-CASE: WI-0216-10000000_TC-METHODOLOGY-CASE"
+      - testCaseRef: WI-0216-10000000#test-case/WI-0216-10000000_TC-GATE-R1
+        path: tests/release-check.test.ts
+        selector: "WI-0216-10000000_TC-GATE-R1 fails R1 on another branch and with an uncommitted change and names it first"
+        traceMarker: "SDLC-TEST-CASE: WI-0216-10000000_TC-GATE-R1"
+      - testCaseRef: WI-0216-10000000#test-case/WI-0216-10000000_TC-GATE-R2
+        path: tests/release-check.test.ts
+        selector: "WI-0216-10000000_TC-GATE-R2 fails R2 for an empty completed set and for a set without an impact"
+        traceMarker: "SDLC-TEST-CASE: WI-0216-10000000_TC-GATE-R2"
+      - testCaseRef: WI-0216-10000000#test-case/WI-0216-10000000_TC-GATE-R3
+        path: tests/release-check.test.ts
+        selector: "WI-0216-10000000_TC-GATE-R3 fails R3 for an invalid work item with an impact and ignores one without"
+        traceMarker: "SDLC-TEST-CASE: WI-0216-10000000_TC-GATE-R3"
+      - testCaseRef: WI-0216-10000000#test-case/WI-0216-10000000_TC-GATE-R4
+        path: tests/release-check.test.ts
+        selector: "WI-0216-10000000_TC-GATE-R4 fails R4 for a tag of the version's name and for a SemVer tag above the version"
+        traceMarker: "SDLC-TEST-CASE: WI-0216-10000000_TC-GATE-R4"
+      - testCaseRef: WI-0216-10000000#test-case/WI-0216-10000000_TC-READ-ONLY
+        path: tests/release-check.test.ts
+        selector: "WI-0216-10000000_TC-READ-ONLY changes no ref, index entry or file when it passes, fails or refuses"
+        traceMarker: "SDLC-TEST-CASE: WI-0216-10000000_TC-READ-ONLY"
+      - testCaseRef: WI-0216-10000000#test-case/WI-0216-10000000_TC-UNREADABLE-RECORD
+        path: tests/release-check.test.ts
+        selector: "WI-0216-10000000_TC-UNREADABLE-RECORD refuses instead of dropping a work-item.json at the tip that is not JSON"
+        traceMarker: "SDLC-TEST-CASE: WI-0216-10000000_TC-UNREADABLE-RECORD"
+      - testCaseRef: WI-0216-10000000#test-case/WI-0216-10000000_TC-HIGHEST-BASELINE
+        path: tests/release-check.test.ts
+        selector: "WI-0216-10000000_TC-HIGHEST-BASELINE takes the highest reachable annotated tag as the baseline, comparing versions as numbers"
+        traceMarker: "SDLC-TEST-CASE: WI-0216-10000000_TC-HIGHEST-BASELINE"
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0216-20000000_OBJ-001
+      - WI-0216-20000000_OBJ-002
+      - WI-0216-20000000_OBJ-003
+      - WI-0216-20000000_OBJ-004
+      tests:
+      - id: WI-0216-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0216-10000000#test-case/WI-0216-10000000_TC-VERSION-RULE
+        - WI-0216-10000000#test-case/WI-0216-10000000_TC-IMPACT-LEVELS
+        - WI-0216-10000000#test-case/WI-0216-10000000_TC-NO-BASELINE
+        - WI-0216-10000000#test-case/WI-0216-10000000_TC-METHODOLOGY-CASE
+        - WI-0216-10000000#test-case/WI-0216-10000000_TC-GATE-R1
+        - WI-0216-10000000#test-case/WI-0216-10000000_TC-GATE-R2
+        - WI-0216-10000000#test-case/WI-0216-10000000_TC-GATE-R3
+        - WI-0216-10000000#test-case/WI-0216-10000000_TC-GATE-R4
+        - WI-0216-10000000#test-case/WI-0216-10000000_TC-READ-ONLY
+        - WI-0216-10000000#test-case/WI-0216-10000000_TC-UNREADABLE-RECORD
+        - WI-0216-10000000#test-case/WI-0216-10000000_TC-HIGHEST-BASELINE
+        status: passed
+        result: "`STATE gate-run ... --command \"yarn vitest run tests/release-check.test.ts\"`: before src/core/release-check.ts and the command module existed, 10 of 10 failed (exit 1); with them, 10 of 10 passed (exit 0). `sdlc work-item proof-check --work-item WI-0216 --json` at tip 02575be01 (merge base c0a99f74c): 10 `fails`, 0 `passes-without-change`, 0 `not-run`, exit 0. Rework of review round 1: TC-HIGHEST-BASELINE was added; `yarn vitest run tests/release-check.test.ts` passed 11 of 11 on the unchanged source, and under each of four mutants of src/core/release-check.ts (the lowest tag, a string sort, a string compareVersions, the nearest tag by `git describe`) it failed with the other ten passing; the source was restored after each. `proof-check` on the rework commit as it was before the amend that recorded these numbers (the amend changed only this record): 11 `fails`, 0 `passes-without-change`, 0 `not-run`, exit 0. All eleven pass in the `yarn test` run of WI-0216-20000000_EXEC-003."
+      - id: WI-0216-20000000_EXEC-002
+        type: cli-audit
+        testCaseRefs:
+        - WI-0216-10000000#test-case/WI-0216-10000000_TC-HELP-STANDARD
+        status: passed
+        result: "Inspection: src/cli/commands/release/check.command.ts exports HELP (summary, description, the --json option, two examples, exit statuses 0 and 1); tests/fixtures/cli-help/release.txt and release-check.txt exist; tests/support/cli-command-fixtures/release-check.json holds the rows of `release check` (success, json, invalid without a baseline, unknown option), its parser entry and the captured literals. After the last edit of a source, test or fixture file, `STATE gate-run ... --command \"yarn vitest run tests/cli-help.test.ts tests/cli-command-behavior.test.ts tests/cli-command-fixtures/ tests/cli-help/ tests/release-check.test.ts\"`: exit 0, 45 of 45 tests passed in 5 files (run again in the rework of review round 1)."
+      - id: WI-0216-20000000_EXEC-003
+        type: cli-audit
+        testCaseRefs:
+        - WI-0216-10000000#test-case/WI-0216-10000000_TC-SCOPE-AND-GATES
+        status: passed
+        result: "One run after the last edit of a source, test or fixture file, each command through `STATE gate-run`: `yarn typecheck` exit 0; `yarn build` exit 0; `yarn test` exit 0 (169 files passed; 2065 tests passed, 1 skipped); `HOME=\"$PWD/.schema-validate-home\" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort)` exit 0; `node ./bin/cli.js work-item validate --work-item WI-0216 --json` exit 0, valid. `git diff --name-only master...HEAD` lists only ownedPaths and .docs/work-items/WI-0216/, none under a forbiddenFileWrites entry. The diffs of the pinned lists add only the `release` entries, root.txt gains only the `release` line, cli-command-fixture.ts only the release fixture kind and group entries, and cli-command-fixtures/ only release-check.json and the six release literals of root-and-groups.json (the previous last line gains its comma); tests/agent-definitions.test.ts is unchanged. These counts and results are of the run in the rework of review round 1; after its gates only this record changed."
+    limitations:
+    - "SKILL.md is not an ownedPath and no requirement asks for it: its section 9 still lists `sdlc release check` as not implemented and its section 2 table has no row for it. .docs/release-methodology.md still calls the command planned."
+    - "R3 calls validateWorkItem once for each completed work item with an impact, and it runs `git ls-remote` for the merge target on the configured remotes in turn until one has it: in a repository with a remote the check contacts it and takes longer with a larger completed set."
+    - "R3 validates the working tree of the checkout, as `work-item validate` does, not the tree of the master tip. R1 looks at tracked files only, so the two can differ while R1 passes: review round 1 (FIND-002) showed a completed work item whose dependsOn names a work item that master does not hold failing R3 and passing once that record was added as an untracked file. Drafted as WI-0216-sdlc-reviewer-release-r3-untracked-records."
+    - "The response schema requires four gates whose ids are among R1 to R4; it does not express that each id occurs once or their order. The command and its tests do."
+    - "`release` is in no section of ROOT_HELP_SECTIONS, so the root help lists it under Other; no requirement assigns it a section."
+    - "The implementation task steps, the statements of the test-strategy intent and the description of the help-standard scope entry still name tests/support/cli-command-fixture.ts for the characterization rows; none is an amendment target."
+    - "Plan currency: landings since the plan touched the pinned lists, help.ts, root.txt and the CLI fixtures. WI-0277 moved characterization rows into contribution files (handled by the approved scope and amendment requests); WI-0302 grouped the root help. WI-0340 (planned) amends WI-0216 requirements and changes nothing in force yet. The R3 row of .docs/release-methodology.md on master still limits R3 to work items with an impact."
+    - "Plan currency at the rework of review round 1: the findings name later priority changes of this work item and landings on the pinned lists, help.ts, root.txt, the CLI fixtures, scripts/git_hooks.mjs, work-item-validation.ts and other referenced files. In scripts/git_hooks.mjs the bodies of nextVersion, highestAnnotatedSemverTag and compareVersions and the SEMVER_TAG pattern are the same on master (cf33a420a) as at the merge base, and the signature of validateWorkItem is the same on master. WI-0340 is still planned, so its amendments of WI-0216 requirements are not in force."
+    - "The branch was not rebased in the rework of review round 1: the gates ran on the branch as it is, so they do not cover the merge with master. At cf33a420a (67 commits ahead of the branch), after WI-0367 landed, `git merge-tree` reports conflicts in tests/cli-help.test.ts and tests/fixtures/cli-help/root.txt; at 99fd1c2f5, before that landing, it reported none. The repository index on master (INDEX.md, index/, WI-0347) is not on this branch; its entry for src/cli/commands/ needs no change for a new command."

@@ -1,0 +1,235 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.handschuh.dev/sdlc/cli-release-check/v1",
+  "title": "SDLC CLI Release Check v1",
+  "description": "Closed JSON response envelope for the release check command, which computes the release version of the master tip by the release rule and checks the release gates R1 to R4. It is emitted when there is a release baseline, whether the gates pass or fail; a refusal prints no response.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "baseline",
+    "version",
+    "workItems",
+    "gates",
+    "firstFailingGate"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://schemas.handschuh.dev/sdlc/cli-release-check/v1",
+      "description": "The versioned response contract used by the release check command.",
+      "examples": [
+        "https://schemas.handschuh.dev/sdlc/cli-release-check/v1"
+      ]
+    },
+    "baseline": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "The highest annotated SemVer tag reachable from the master tip.",
+      "examples": [
+        "0.12.0"
+      ]
+    },
+    "version": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "The baseline raised by the highest impact of the completed set, or null when the set has no impact.",
+      "examples": [
+        "1.0.0",
+        null
+      ]
+    },
+    "workItems": {
+      "type": "array",
+      "description": "The completed set: every work item whose work-item.json is complete at the master tip and not complete, or absent, at the baseline, in work-item ID order.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workItemId",
+          "impact"
+        ],
+        "description": "One work item of the completed set.",
+        "properties": {
+          "workItemId": {
+            "type": "string",
+            "pattern": "^[A-Z]{1,10}-[0-9]+$",
+            "description": "The work item.",
+            "examples": [
+              "WI-0042"
+            ]
+          },
+          "impact": {
+            "enum": [
+              "major",
+              "minor",
+              "revision",
+              null
+            ],
+            "description": "The versionSuggestion.impact of its record at the master tip, or null when it states none.",
+            "examples": [
+              "minor",
+              null
+            ]
+          }
+        },
+        "examples": [
+          {
+            "workItemId": "WI-0042",
+            "impact": "minor"
+          }
+        ]
+      },
+      "examples": [
+        [],
+        [
+          {
+            "workItemId": "WI-0042",
+            "impact": "minor"
+          }
+        ]
+      ]
+    },
+    "gates": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "description": "The release gates R1 to R4, each once, in that order.",
+      "items": {
+        "$ref": "#/$defs/Gate"
+      },
+      "examples": [
+        [
+          {
+            "id": "R1",
+            "outcome": "passed",
+            "detail": null
+          },
+          {
+            "id": "R2",
+            "outcome": "passed",
+            "detail": null
+          },
+          {
+            "id": "R3",
+            "outcome": "passed",
+            "detail": null
+          },
+          {
+            "id": "R4",
+            "outcome": "passed",
+            "detail": null
+          }
+        ]
+      ]
+    },
+    "firstFailingGate": {
+      "enum": [
+        "R1",
+        "R2",
+        "R3",
+        "R4",
+        null
+      ],
+      "description": "The first gate, in the order R1 to R4, whose outcome is failed, or null when no gate failed.",
+      "examples": [
+        "R4",
+        null
+      ]
+    }
+  },
+  "$defs": {
+    "Gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "outcome",
+        "detail"
+      ],
+      "description": "The outcome of one release gate.",
+      "properties": {
+        "id": {
+          "enum": [
+            "R1",
+            "R2",
+            "R3",
+            "R4"
+          ],
+          "description": "R1 primary branch, R2 something to release, R3 records valid, R4 name free and increasing.",
+          "examples": [
+            "R1"
+          ]
+        },
+        "outcome": {
+          "enum": [
+            "passed",
+            "failed",
+            "not-checked"
+          ],
+          "description": "not-checked is the outcome of R4 when there is no version.",
+          "examples": [
+            "passed"
+          ]
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "Why the gate failed or was not checked; null when it passed.",
+          "examples": [
+            "the tag 1.0.0 exists",
+            null
+          ]
+        }
+      },
+      "examples": [
+        {
+          "id": "R4",
+          "outcome": "failed",
+          "detail": "the tag 1.0.0 exists"
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "schema": "https://schemas.handschuh.dev/sdlc/cli-release-check/v1",
+      "baseline": "0.12.0",
+      "version": "1.0.0",
+      "workItems": [
+        {
+          "workItemId": "WI-0001",
+          "impact": "major"
+        }
+      ],
+      "gates": [
+        {
+          "id": "R1",
+          "outcome": "passed",
+          "detail": null
+        },
+        {
+          "id": "R2",
+          "outcome": "passed",
+          "detail": null
+        },
+        {
+          "id": "R3",
+          "outcome": "passed",
+          "detail": null
+        },
+        {
+          "id": "R4",
+          "outcome": "passed",
+          "detail": null
+        }
+      ],
+      "firstFailingGate": null
+    }
+  ]
+}

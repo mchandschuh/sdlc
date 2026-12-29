@@ -834,6 +834,7 @@ describe('remaining commands', () => {
       'cli/commands/ref/migrate-work-item-up.command.ts',
       'cli/commands/ref/resolve.command.ts',
       'cli/commands/ref/validate.command.ts',
+      'cli/commands/release/check.command.ts',
       'cli/commands/repository/info.command.ts',
       'cli/commands/repository/list.command.ts',
       'cli/commands/skill/install.command.ts',
