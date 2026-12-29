@@ -61,17 +61,19 @@ section 2, means those files; section 5 names what has changed them since.
   primary-gate results, merge-as-is decisions, session start and stop, and every tool call a guard blocked
   (`guard-block`, written by `.claude/hooks/sdlc-agent-guard.mjs`): the `logEvent` calls of `STATE`.
 - In practice the process reviews read other repositories by hand: `.docs/process-reviews/2026-11-28.md`
-  and `2026-11-29.md` name the sdlc repository as "the only repository with an orchestrator event log", and
-  `.docs/process-reviews/2026-11-30.md` names two other repositories whose event logs had no event since an
-  earlier review. No review has a section per repository.
+  and the first eight reviews in `2026-11-29.md` name the sdlc repository as "the only repository with an
+  orchestrator event log"; the later reviews in `2026-11-29.md` name one, then two, other repositories that have
+  one, and `.docs/process-reviews/2026-11-30.md` names the two as having no event since an earlier review. No
+  review has a section per repository.
 
 ### 1.3 Where it records the review and the work items it covered
 
 - The process review is written and committed in the sdlc repository, `.docs/process-reviews/<date>.md`,
-  whatever repository the prompt names (`.claude/agents/sdlc-steward.md`, "Record"). The steward may write
-  only under `.claude/agents`, `.claude/hooks`, `.claude/scripts` and `.docs/process-reviews` of the sdlc
-  repository (`STEWARD_PATHS` and `checkWrite` in `.claude/hooks/sdlc-agent-guard.mjs`), so it commits
-  nothing in a consumer.
+  whatever repository the prompt names (`.claude/agents/sdlc-steward.md`, "Record"). Apart from new request
+  drafts (next bullet) and files in the temporary directory outside any repository, the guard lets the steward's
+  Write and Edit tools write only under `.claude/agents`, `.claude/hooks`, `.claude/scripts` and
+  `.docs/process-reviews` of the sdlc repository (`STEWARD_PATHS` and `checkWrite` in
+  `.claude/hooks/sdlc-agent-guard.mjs`), and the definition has it commit nothing in a consumer ("Record").
 - Request drafts it writes go to `.claude/.scratch/sdlc-work-item-new/requires-approval/` of the sdlc
   repository, with `fromRepository` naming the repository where the need was observed
   (`.claude/agents/sdlc-steward.md`, "File sdlc improvement requests"; request drafts in
@@ -91,11 +93,12 @@ section 2, means those files; section 5 names what has changed them since.
   WI-0257).
 - L2. No evidence of how a repository uses sdlc. The definition does not name a consumer's binding
   (`.sdlc/version.json` and the entry scripts under `.sdlc/scripts/`, written by `scripts/install.mjs`,
-  `PIN_PATH` and `BINDING_PATHS`), its
-  own orchestrator file `.claude/sdlc-orchestrator.json` (`REPOSITORY_CONFIG_PATH` in
-  `sdlc-orchestrator-lib.mjs`), which can replace the gates and caps, or `STATE usage --repository`.
+  `PIN_PATH` and `BINDING_PATHS`) or `STATE usage --repository`. It names the repository's own orchestrator
+  file `.claude/sdlc-orchestrator.json` (`REPOSITORY_CONFIG_PATH` in `sdlc-orchestrator-lib.mjs`), which can
+  replace the gates and caps, only as the user's file that the steward never edits, not as evidence to read.
 - L3. No rule for the kinds of issue in section 2. The definition names wasted tokens, slowdown and wasted
-  time nowhere, and names human input and rework only as events to count (section 2 gives the details).
+  time nowhere; for human input and rework it does not use those terms, and names only some events and
+  transcript entries to read and some of them to count (section 2 gives the details).
 - L4. Coverage and evidence window disagree. The review reads every repository since one global
   `reviewedAt`, but records coverage only for "every work item named in your prompt", of the repository in
   the prompt (`.claude/agents/sdlc-steward.md`, "Record"; `'steward-reviewed'` in `STATE` takes one
