@@ -1,0 +1,396 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0360",
+  "status": "planned",
+  "title": "Publish stage: send a release's packages to several destinations with separate receipts",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "Claude Code session (owner request)",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Build the `publish` stage of the release stage contract (WI-0356) and the command `sdlc release status`. A repository lists named destinations under `publish.destinations`; a destination gains the members `type`, `settings` and `packages` beside its hooks and steps, and the hooks of the stage apply to every destination. The steps `check`, `upload` and `verify` of a destination run a built-in action or the commands of the user: this work item builds the one built-in destination `local-directory` and custom destinations, which run only commands. `publish` joins the delivery stages of `sdlc release deliver` (WI-0359) after `package`. Every destination gets the exact files of the package receipt, which sdlc checks against their hashes before the destination runs. Each destination has its own run, state and receipt, so that one failing destination neither stops nor undoes another and a later delivery runs only what is not published. A version that a destination already holds with the same content counts as published, and with other content it is refused. Before the first publication of a repository to a destination, sdlc names the destination and the files in one question of the human-questions inbox and publishes only after the user has confirmed. `sdlc release status` shows each release with its package files and the state of each destination. No GitHub, registry, container or cloud destination is built, and nothing is deployed.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0360-publish-stage-destinations",
+      "created": false,
+      "rationale": "Isolates the publish stage, the built-in destination, the schema addition, the status command and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nOne release may have to go to several places, such as GitHub, a package registry and a bucket. One failing destination must not\nhide or repeat the others.\n\nPart of the release delivery design the owner approved on 2026-12-23. The owner requires this set for the ongoing Vector\nintake work.\n\n## Required behavior\n\n- `publish` lists named destinations, each with its settings, the packages it takes and its own hooks. Hooks of the stage apply\n  to all of them.\n- A destination uses a built-in action or the user's own commands for its steps check, upload and verify.\n- Built in here: `local-directory`, and custom commands.\n- Every destination gets the exact files of the package stage, checked against their hashes first.\n- Each has its own receipt and state. One failing neither undoes nor stops the others, and a retry covers only what is missing.\n- A version that is already published with the same content counts as done; with other content it is refused.\n- Before the first publication of a repository to a destination, sdlc names the destination and the files and asks the user to\n  confirm once, through the question inbox.\n- `sdlc release status` shows each release with its packages and destinations.\n- Tests cover two destinations with one failing, an interruption during an upload, and a repeat.\n\n## Scope limits\n\nNo GitHub, registry, container or cloud destination. Each is a later work item or a custom command.\n",
+    "sha256": "eeff0e2e259a1c56e6c52d2ceb8dfd2e14a683e500b2de851941e74f592f76ae"
+  },
+  "dependsOn": [
+    "WI-0206",
+    "WI-0341",
+    "WI-0356",
+    "WI-0357",
+    "WI-0359"
+  ],
+  "scope": [
+    {
+      "name": "destination-configuration",
+      "description": "Add the optional members `type`, `settings` and `packages` to `Destination` of schemas/sdlc-release-config/v1/sdlc-release-config.schema.json (created by WI-0356), which `release.json` and `publish.stage.json` both use, and describe them in .docs/release-stage-contract.md.",
+      "reason": "Request: \"`publish` lists named destinations, each with its settings, the packages it takes and its own hooks. Hooks of the stage apply to all of them.\""
+    },
+    {
+      "name": "publish-stage",
+      "description": "Add the publish stage under src/core/release-publish/ (new directory): the delivery stage that joins the list of src/core/release-deliver.ts (created by WI-0359), the files of a destination and their check against the package receipt, the built-in layer of a destination, the check of a publish report, and the writer of the receipt of a destination. Extend the runner under src/core/release-runner/ and the package stage under src/core/release-package/ only where the steps of the implementation task say.",
+      "reason": "Request: \"Every destination gets the exact files of the package stage, checked against their hashes first.\" and \"Each has its own receipt and state. One failing neither undoes nor stops the others, and a retry covers only what is missing.\""
+    },
+    {
+      "name": "local-directory-destination",
+      "description": "Add the built-in destination `local-directory`: the built-in actions of its `check`, `upload` and `verify` steps, which publish a version to `<directory>/<version>/` and never overwrite what is there.",
+      "reason": "Request: \"A destination uses a built-in action or the user's own commands for its steps check, upload and verify.\" and \"Built in here: `local-directory`, and custom commands.\" and \"A version that is already published with the same content counts as done; with other content it is refused.\""
+    },
+    {
+      "name": "first-publication-confirmation",
+      "description": "Ask for the confirmation of the first publication to a destination through `askQuestion` of src/core/human-question-write.ts, with the origin values that WI-0359 adds, and read the confirmation from the inbox on the primary branch.",
+      "reason": "Request: \"Before the first publication of a repository to a destination, sdlc names the destination and the files and asks the user to confirm once, through the question inbox.\""
+    },
+    {
+      "name": "status-command",
+      "description": "Add `sdlc release status` (src/core/release-status.ts, src/cli/commands/release/status.command.ts) with its help metadata, golden help file and characterization rows.",
+      "reason": "Request: \"`sdlc release status` shows each release with its packages and destinations.\""
+    },
+    {
+      "name": "documentation",
+      "description": "Describe the publish stage, the destination members, the built-in destination, the file check, the receipts, the confirmation and `sdlc release status` in SKILL.md; bring .docs/release-stage-contract.md and .docs/release-methodology.md in line; and add the index entry of the publish code area.",
+      "reason": "SKILL.md section 2 lists every command; .docs/release-methodology.md says \"A work item that changes the release process updates this document in the same change.\"; and SKILL.md section 11 gives a new code area an index entry."
+    },
+    {
+      "name": "tests",
+      "description": "Add the marked tests in tests/release/WI-0360.test.ts and tests/release/WI-0360-process.test.ts with their helpers in tests/support/release-publish.ts, and change the two tests of tests/release/WI-0359.test.ts that pin that `sdlc release deliver` leaves `publish` alone.",
+      "reason": "Request: \"Tests cover two destinations with one failing, an interruption during an upload, and a repeat.\" Every acceptance criterion is proven by a marked test or a recorded command run."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-other-destination",
+      "description": "Build no GitHub, registry, container or cloud destination: `type` accepts `local-directory` only, nothing here contacts a network, and no command of a destination is shipped. Add no key to the sdlc configuration: a destination is configured under `.sdlc/release/` only.",
+      "reason": "Scope limit: \"No GitHub, registry, container or cloud destination. Each is a later work item or a custom command.\" WI-0361 adds `github-release`.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-config/",
+        "config/defaults.json",
+        ".claude/scripts/sdlc-configuration.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "rest-of-the-contract-unchanged",
+      "description": "Change the contract of WI-0356 only by the three members of a destination in the release configuration schema and by the text of .docs/release-stage-contract.md that describes them, the built-in actions of `local-directory`, the files a destination gets and their check, the check of a publish report (a rejected report stops the run of the destination whatever `onFailure` says), the place of the receipts of the destinations, the rule for a version that is already published, and the confirmation of the first publication. Do not change the other six schemas of WI-0356, the run record schema of WI-0357, the release receipt of WI-0341 or human-question/v1: the question uses the origin values that WI-0359 adds.",
+      "reason": "The request names the destinations, their settings and their packages; the stage, step, hook, invocation, layer, event and receipt rules are those of WI-0356, the run record is that of WI-0357, the release receipt that of WI-0341 and the question entry that of WI-0205.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-release-stage-config/",
+        "schemas/sdlc-release-environment/",
+        "schemas/sdlc-release-description/",
+        "schemas/sdlc-release-event/",
+        "schemas/sdlc-release-invocation-output/",
+        "schemas/sdlc-release-stage-receipt/",
+        "schemas/sdlc-release-run/",
+        "schemas/sdlc-release-receipt/",
+        "schemas/human-question/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-deploy-promote-or-rollback",
+      "description": "Build no `deploy` stage, environment, `promote` or `rollback`: a configured `deploy` stage is still not run by `sdlc release deliver` (WI-0362 joins it), and `sdlc release status` shows no environment (WI-0363 adds them). `sdlc release status` gets no `--json` and no option that selects a release.",
+      "reason": "The request asks for the publish stage and for a status of \"each release with its packages and destinations\"; deploying is WI-0362 and WI-0363.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-other-release-command-changes",
+      "description": "Do not change `sdlc release check`, `sdlc release create`, `sdlc release baseline` or `sdlc release run` and their reports, the version rule or the primary-branch resolver. `sdlc release run publish --destination <name>` behaves as before: it starts only the invocations of the configuration, asks for no confirmation and writes no receipt. The runner and the package stage change only where the implementation task says.",
+      "reason": "The request asks for the publish stage of the delivery and one new command; those commands belong to WI-0216, WI-0217, WI-0340, WI-0341 and WI-0357.",
+      "forbiddenFileWrites": [
+        "src/core/primary-branch.ts",
+        "src/core/release-check.ts",
+        "src/core/release-create.ts",
+        "src/core/release-baseline.ts",
+        "src/core/release-receipt.ts",
+        "src/cli/commands/release/check.command.ts",
+        "src/cli/commands/release/create.command.ts",
+        "src/cli/commands/release/baseline.command.ts",
+        "src/cli/commands/release/run.command.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-process-guard-or-installer-changes",
+      "description": "Do not change the agent guard, an agent definition, an orchestrator script, a Git hook, the installer, the shim or the launcher. The guard already refuses `sdlc release deliver` and `sdlc release run` to every role (WI-0359, WI-0357) and `sdlc question answer` to every agent but the dispatcher (WI-0312); `sdlc release status` only reads and gets no guard rule. Nothing starts a delivery automatically: WI-0343 does.",
+      "reason": "The request names no guard rule and no agent; publishing is reached only through commands the guard already refuses to agents.",
+      "forbiddenFileWrites": [
+        ".claude/hooks/",
+        ".claude/agents/",
+        ".claude/scripts/",
+        "scripts/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-publication-from-this-repository",
+      "description": "Do not run `sdlc release deliver` in this repository, commit no release configuration for it, and publish nothing from it. Tests do not read, copy or write this repository's own .docs data, tags or configuration, the user's HOME, sdlc home or Git configuration, or the network; they use temporary repositories, a temporary sdlc home and temporary directories as destinations.",
+      "reason": "Which destinations the sdlc repository publishes to is the owner's setting (WI-0366 releases sdlc itself), and the repository test policy.",
+      "forbiddenFileWrites": [
+        ".sdlc/",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0360_REQ_001",
+        "name": "destination-configuration",
+        "description": "The `publish` stage of the release configuration must list its destinations by name under `publish.destinations`, and a destination must hold, beside the hooks, the retry default and the steps that WI-0356 gives it, three new optional members: `type`, the built-in destination whose actions its steps use, for which this work item defines the one value `local-directory`; `settings`, the settings of that built-in destination, which a destination without `type` does not have and which for `local-directory` are exactly `directory`, an absolute path; and `packages`, the packages the destination takes, as names of entries of `package.packages` (WI-0359_REQ_001). A destination without `packages` takes every file of the package stage, and one with `packages` takes the files of the package receipt whose names are the file names of the paths those entries name. The members are added to `Destination` of schemas/sdlc-release-config/v1/sdlc-release-config.schema.json, so they are valid in `release.json` and in `publish.stage.json`. The `pre`, `post` and `retry` of the `publish` stage apply to every destination and those of a destination to that destination only, combined as the contract states: for each destination the `pre` of the stage runs before the `pre` of the destination and the `post` of the stage after the `post` of the destination.",
+        "reason": "Request: \"`publish` lists named destinations, each with its settings, the packages it takes and its own hooks. Hooks of the stage apply to all of them.\"",
+        "amends": [
+          {
+            "ref": "WI-0356_REQ_002_AC_001",
+            "kind": "amends",
+            "reason": "A destination of the release configuration schema also accepts the members `type`, `settings` and `packages` beside the `publish` steps `check`, `upload` and `verify`. The four stages, their steps, and the rejection of any other stage or step name stay as WI-0356_REQ_002_AC_001 states."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0360_REQ_001_AC_001",
+            "description": "The release configuration schema accepts a `publish` stage with two destinations: one with `type` `local-directory`, `settings` with an absolute `directory`, `packages` with two names, and a `pre`, a `post` and a `retry` of its own; and one without the three members whose `check`, `upload` and `verify` are commands. The stage file schema accepts the same stage in `publish.stage.json`. Both reject: a `type` other than `local-directory`, such as `github-release`; `settings` on a destination without `type`; a `local-directory` destination without `settings` or without `directory`; a `directory` that is not an absolute path; a member of `settings` other than `directory`; and a `packages` that is empty, names a package twice or holds a value that is not a name. A destination without the three members validates as before, and the examples of the schema include a `local-directory` destination."
+          },
+          {
+            "id": "WI-0360_REQ_001_AC_002",
+            "description": "For a release whose `publish` stage has a `pre` and a `post` invocation and two destinations that each have a `pre` and a `post` invocation of their own, a delivery runs for each destination, in this order: the `pre` of the stage, the `pre` of the destination, the steps of the destination, the `post` of the destination, the `post` of the stage. The invocations of the stage run once for each destination, each with an event that names that destination, and the invocations of a destination run for that destination only."
+          },
+          {
+            "id": "WI-0360_REQ_001_AC_003",
+            "description": "With the packages `a` and `b` configured, a destination with `packages` that names `a` only gets exactly the files of the package receipt whose names are the file names of the paths that entry `a` names: these are the `files` of the events of its invocations, the files of its receipt and, for a `local-directory` destination, the files of its location. A destination without `packages` gets every file of the package receipt. A configuration in which a destination names a package that is no entry of `package.packages` at the release commit is refused before any invocation starts, those of the package stage included: exit status 1, one line that names the destination and the package, and nothing stored, published or written."
+          }
+        ]
+      },
+      {
+        "id": "WI-0360_REQ_002",
+        "name": "built-in-or-custom-actions",
+        "description": "Each of the steps `check`, `upload` and `verify` of a destination must run either a built-in action or the commands of the user. A destination with the `type` `local-directory` uses the built-in actions of this work item, which publish a version to `<directory>/<version>/` below the directory its settings name: `check` compares what that location holds with the files to publish (WI-0360_REQ_005), `upload` puts the files of the destination there, each under its `name`, so that the location appears complete or not at all, and `verify` reads the published files and compares their SHA-256 with the files given. A destination without `type` is a custom destination: its steps run only the commands the configuration gives them, and a step without a command does nothing. A command that the configuration gives a step of a `local-directory` destination runs in place of the built-in action of that step, as the contract states for the most specific action. The invocations of a destination run through the runner of WI-0357 in a temporary checkout of the release commit that sdlc creates outside the repository's directory, as those of the package stage do (WI-0359_REQ_002), and each receives the files of the destination in the `files` of its event. What a destination reports follows the contract: when no action writes a publish report, the files given are reported unchanged; a report that an action writes names exactly the files given, with their hashes, and may give them new locations. A report that names another file, leaves out a file or gives a file another hash fails the invocation that returned it and stops the run of the destination, whatever the failure setting of the invocation says. A destination for which nothing uploads (no `type`, no action of its `upload` step, and no `action` of the destination or of the stage) is refused before anything starts.",
+        "reason": "Request: \"A destination uses a built-in action or the user's own commands for its steps check, upload and verify.\" and \"Built in here: `local-directory`, and custom commands.\"",
+        "amends": [
+          {
+            "ref": "WI-0356_REQ_003",
+            "kind": "amends",
+            "reason": "In a `publish` run of the delivery the failure setting of an action invocation does not override that sdlc keeps the file hashes: a publish report that names another file or gives a file another hash than the files given stops the run of the destination also when the invocation is set to warn (WI-0356_REQ_002). WI-0359_REQ_003 states the same for the package report. Every other failure of an invocation follows its failure setting as WI-0356_REQ_003 states."
+          },
+          {
+            "ref": "WI-0357_REQ_001_AC_003",
+            "kind": "amends",
+            "reason": "For a `publish` run that the delivery starts, which gives the runner a check of the reports as the package stage does (WI-0359_REQ_003), an action invocation whose publish report the check rejects stops the run also when its failure setting is warn. For a run without such a check, as `sdlc release run` starts it, WI-0357_REQ_001_AC_003 holds as worded."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0360_REQ_002_AC_001",
+            "description": "After a delivery to a `local-directory` destination whose directory is empty, the directory holds the one entry `<version>`, a directory that holds exactly the files of the destination, each under its `name` with the bytes of the package file. The receipt of the destination (WI-0360_REQ_004) gives each file the path of the published file as its `location` and records the three built-in actions that ran with the layer `built-in`, under the names of their steps `check`, `upload` and `verify`. Nothing is written below the repository's directory. When a file of the location of the version has other bytes than the package file when the `verify` step runs, the built-in `verify` fails: the run of the destination fails, the destination is pending, and no receipt is written."
+          },
+          {
+            "id": "WI-0360_REQ_002_AC_002",
+            "description": "For a custom destination whose `check`, `upload` and `verify` are commands, a delivery runs each command once, in that order, in a directory outside the repository's directory in which every tracked file has its content of the release commit, also while the main checkout has another commit checked out and holds an uncommitted change; `git status --porcelain` of the main checkout prints what it printed before. The event of each command names the destination and holds in `files` exactly the files of the destination, each with its `name`, its `sha256` and a `location` at which a file with those bytes can be read. When no command writes a report, the receipt of the destination lists those files unchanged; when the `upload` command writes a publish report that gives the same files new locations, the receipt lists the reported locations with the names and hashes of the files given."
+          },
+          {
+            "id": "WI-0360_REQ_002_AC_003",
+            "description": "When a command of a custom destination writes a publish report that gives a file another `sha256` than the file given, when it reports a file that was not given, and when it leaves out a file that was given, the run of the destination fails, also when the invocation is set to `onFailure: warn`: the command exits with status 1, no receipt is written for the destination, and the destination is pending. A second delivery with nothing changed fails in the same way."
+          },
+          {
+            "id": "WI-0360_REQ_002_AC_004",
+            "description": "A `local-directory` destination whose configuration gives its `verify` step a command runs the built-in `check` and `upload` and that command in place of the built-in `verify`: the command runs once, the version is published, and the receipt records the command and no built-in `verify`. A configuration with a destination for which nothing uploads is refused before any invocation starts, those of the package stage included: exit status 1, one line that names the destination, and nothing stored, published or written."
+          }
+        ]
+      },
+      {
+        "id": "WI-0360_REQ_003",
+        "name": "exact-package-files",
+        "description": "Every destination must get the exact files of the package stage: the files that the package receipt of the release records (WI-0359_REQ_003), read from the locations it gives and never built again. Before the first invocation of a run of a destination starts, on every delivery that runs the destination, sdlc reads each file the destination takes at its location and compares its size and its SHA-256 with the package receipt. When a file cannot be read there, has other bytes, or is not in the package receipt although a package that the destination names produces it, no invocation of that destination starts, the destination stays pending, and the command names the file and exits with status 1; destinations that do not take the file are still published. `publish` runs after `package`: while the package stage of the release is not delivered, no destination is run, and a configuration that holds destinations and no `package` stage is refused before anything starts.",
+        "reason": "Request: \"Every destination gets the exact files of the package stage, checked against their hashes first.\"",
+        "amends": [
+          {
+            "ref": "WI-0359_REQ_007_AC_001",
+            "kind": "amends",
+            "reason": "A release whose configuration at the release commit holds `publish` destinations and no `package` stage is refused with exit status 1, because the destinations have no files to get; the command no longer says for it that nothing is configured to deliver. A configuration that holds neither a `package` stage nor a destination is answered as WI-0359_REQ_007_AC_001 states, and so is every refusal it lists."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0360_REQ_003_AC_001",
+            "description": "For a release with a `local-directory` destination and a custom destination whose `upload` command copies the files it is given, each destination holds after the delivery, for every file of the package receipt, a file with the `sha256` and the `size` the receipt records, and each package command has run once in all: publishing builds nothing again."
+          },
+          {
+            "id": "WI-0360_REQ_003_AC_002",
+            "description": "When a file of the package store was given other bytes after packaging, and when it was removed, a delivery starts no invocation of a destination that takes the file: nothing is written at that destination, no receipt is written for it, it is pending, the output names the file, and the command exits with status 1. A destination that takes only another package is published in the same delivery. The same holds for a destination whose earlier run failed: when the file was changed since, the next delivery starts no invocation of it. After the file has its bytes again, the next delivery publishes the destination."
+          },
+          {
+            "id": "WI-0360_REQ_003_AC_003",
+            "description": "A destination whose `packages` names the entries `a` and `b`, while the package receipt holds the file of `a` and no file of `b`, is not started and gets no receipt, and the command exits with status 1. While the package stage of a release has failed, no invocation of a destination starts. A configuration that holds `publish` destinations and no `package` stage is refused before any invocation starts, with exit status 1 and one line that says so."
+          }
+        ]
+      },
+      {
+        "id": "WI-0360_REQ_004",
+        "name": "receipt-and-state-for-each-destination",
+        "description": "`publish` must join the delivery stages of `sdlc release deliver` (WI-0359_REQ_007) after `package`, with the destinations of the configuration of the release commit as its targets, and each destination must have its own run, its own state and its own receipt. A run of one destination is one run of the runner. The delivery runs the destinations one after another, and a destination that fails, is refused or waits neither stops nor undoes another: every other destination is still run, and what is published stays published. When the run of a destination has succeeded, sdlc writes its receipt: one JSON document valid against schemas/sdlc-release-stage-receipt/v1/sdlc-release-stage-receipt.schema.json (WI-0356) with the stage `publish`, the destination, the result `success`, the release, the commit whose configuration was used, the attempts of the run and the files of the destination with their names, sizes, hashes and locations. It is stored outside the release tree and outside the repository, as `<sdlc home>/repositories/<slug>-<id8>/``release-receipts/<version>/publish/<destination>/<run>.json`, beside the package receipt of WI-0359, and a written receipt is never changed. A run that has not succeeded writes no receipt. A destination is published when it has such a receipt that agrees with the package files (WI-0360_REQ_005). A later delivery runs only the destinations that are not published, continues an unfinished run as the runner resumes it, and does nothing when all is delivered; `--only <name>` names one destination. A receipt is written only for a run that the delivery itself started, after the file check of WI-0360_REQ_003 and the confirmation of WI-0360_REQ_006: a run of a destination that was started in another way, as `sdlc release run publish --destination <name>` starts it, is neither continued nor taken over by the delivery and never makes the destination published. The command prints one line for each destination with its state: `published`, `pending`, `waiting for confirmation`, `declined` or `conflict`.",
+        "reason": "Request: \"Each has its own receipt and state. One failing neither undoes nor stops the others, and a retry covers only what is missing.\" and \"Tests cover two destinations with one failing, an interruption during an upload, and a repeat.\"",
+        "amends": [
+          {
+            "ref": "WI-0359_REQ_007",
+            "kind": "amends",
+            "reason": "For a destination of the `publish` stage a receipt with the result `success` is not enough to count as delivered: its files must have the names and hashes of the package files (WI-0360_REQ_005), and the receipt is written only for a run that the delivery started. The run of the command still needs no option, variable or record that authorizes it, but the first publication of a repository to a destination waits for one confirmation of the user in the human-questions inbox (WI-0360_REQ_006). For the `package` stage WI-0359_REQ_007 holds as worded."
+          },
+          {
+            "ref": "WI-0359_REQ_008",
+            "kind": "amends",
+            "reason": "For the `publish` stage the command prints one line for each destination, with one of five states: `published`, which is the delivered state of a destination, `pending`, `waiting for confirmation`, `declined` and `conflict`. A pending destination that the file check did not start is printed with the file, not with a failed invocation. A destination that waits, is declined, is in conflict or was not started raises no question of a failed stage; a destination whose run failed raises it as WI-0359_REQ_008 states."
+          },
+          {
+            "ref": "WI-0359_REQ_010_AC_002",
+            "kind": "amends",
+            "reason": "`sdlc release deliver` now runs the destinations of a configured `publish` stage after `package` and writes a receipt for each destination that succeeded. For a configured `deploy` environment WI-0359_REQ_010_AC_002 holds as worded: none of its invocations runs and no `deploy` receipt is written (WI-0360_REQ_008_AC_002)."
+          },
+          {
+            "ref": "WI-0359_REQ_007_AC_006",
+            "kind": "amends",
+            "reason": "The list of delivery stages that the command uses holds `package` and `publish`, so `--only <name>` with the name of a destination of the release is accepted and runs that destination only. A name that is no destination or environment of a stage of the list is still refused before anything starts, and the behavior with a list that the caller gives stays as WI-0359_REQ_007_AC_006 states."
+          },
+          {
+            "ref": "WI-0359_REQ_010_AC_001",
+            "kind": "amends",
+            "reason": "SKILL.md says that `sdlc release deliver` delivers the `package` stage and then the destinations of the `publish` stage, no longer the `package` stage only. Every other statement of WI-0359_REQ_010_AC_001 holds as worded."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0360_REQ_004_AC_001",
+            "description": "After a delivery of a release with two destinations has succeeded, exactly one file exists below `release-receipts/<version>/publish/<destination>/` of the per-user directory of the repository in the sdlc home for each destination. Each is valid against the stage receipt schema, has the stage `publish`, its destination and the result `success`, names the release as the package receipt of the release does, has the release commit as `configurationCommit`, an attempt with an outcome for each invocation that ran, and each file of the destination with its name, its size, its `sha256` and its location. The command exits 0 and its output names each destination as published. A second delivery starts no invocation, writes no receipt, changes no published file, says that the release is delivered and exits 0."
+          },
+          {
+            "id": "WI-0360_REQ_004_AC_002",
+            "description": "For a release with two destinations of which one has an `upload` that fails on every attempt, a delivery publishes the other destination and writes its receipt, both when the failing destination is written first in the configuration and when it is written second. The command exits with status 1; its output names the failing destination as pending with the `id` of the failed invocation and the other as published; the failing destination has no receipt; and the files that the other destination holds have the hashes of the package receipt."
+          },
+          {
+            "id": "WI-0360_REQ_004_AC_003",
+            "description": "After that delivery, with the cause of the failure removed, the next delivery runs the failed destination only: no invocation of the published destination and no package command runs, no second receipt is written for the published destination, the steps that the failed run had completed are not run again, the failed destination gets its receipt, and the command exits 0. `sdlc release deliver <version> --only <name>` with the name of a destination runs that destination only, also while the other destination is not published, and a name that is no destination of the release is refused before anything starts, with exit status 1 and one line that names it."
+          },
+          {
+            "id": "WI-0360_REQ_004_AC_004",
+            "description": "After a run of a destination for which the runner was started without the delivery, as `sdlc release run publish --destination <name>` starts it, has succeeded, the destination has no receipt and is not published: the next delivery asks for the confirmation as for a destination that was never run, and once the destination is confirmed, a delivery makes the file check, runs the destination itself and writes the receipt of its own run. `sdlc release run` behaves as before."
+          },
+          {
+            "id": "WI-0360_REQ_004_AC_005",
+            "description": "When a delivery is interrupted after the run of a destination has succeeded and before its receipt is written, the next delivery starts no invocation of that destination, writes its receipt from the record of that run and exits 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0360_REQ_005",
+        "name": "already-published",
+        "description": "sdlc must never overwrite a published version. For every destination: a destination that has a receipt of the version with the result `success` whose files have the names and the hashes of the files it is to get counts as published and is not run; one whose receipt gives a file another hash, or lists other files, is a conflict and is refused: no invocation of it starts, the command names the destination and the files that differ and exits with status 1, and nothing is written. For a `local-directory` destination the built-in `check` also compares what the destination itself holds: when `<directory>/<version>/` holds exactly the files to publish, with the same bytes, the version counts as published, nothing there is written again, and the run succeeds with its receipt; when it holds anything else, the `check` step fails, every file there keeps its bytes, and no receipt is written. The location of a version appears complete or not at all, so an interrupted upload is never taken for a published version, and a repeat completes it. For a custom destination, sdlc knows what the destination holds only from its receipts: the `check` command of the user says whether the destination can take the version, and when it fails, the run of the destination fails as with any failed invocation.",
+        "reason": "Request: \"A version that is already published with the same content counts as done; with other content it is refused.\" and \"Tests cover two destinations with one failing, an interruption during an upload, and a repeat.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0360_REQ_005_AC_001",
+            "description": "When `<directory>/<version>/` of a `local-directory` destination already holds exactly the files to publish, with the same bytes, and the destination has no receipt, a delivery succeeds: the files there are not written again (their modification times are unchanged), nothing is added, and the receipt is written with their locations."
+          },
+          {
+            "id": "WI-0360_REQ_005_AC_002",
+            "description": "When that location holds a file of the same name with other bytes, and when it holds a further file, the run of the destination fails in its `check` step and the command exits with status 1: every file there has the bytes it had, nothing is added or removed, no receipt is written, and the destination is pending. Another destination of the release is published in the same delivery."
+          },
+          {
+            "id": "WI-0360_REQ_005_AC_003",
+            "description": "An upload of a `local-directory` destination that is interrupted after it has written files and before the location of the version exists leaves no `<directory>/<version>/`; the next delivery publishes the version: the location holds exactly the files to publish, and the receipt is written."
+          },
+          {
+            "id": "WI-0360_REQ_005_AC_004",
+            "description": "When the command is killed (SIGKILL) while the `upload` command of a custom destination runs, no receipt exists for that destination. The next delivery runs that `upload` command again with the key of its earlier attempt (`SDLC_ATTEMPT_KEY`), runs neither the `check` command of that destination nor an invocation of a published destination again, writes the receipt and exits 0."
+          },
+          {
+            "id": "WI-0360_REQ_005_AC_005",
+            "description": "When a destination has a receipt of the version with the result `success` that gives one of its files another `sha256` than the package receipt, a delivery starts no invocation of that destination, shows it as a conflict, names the destination and the file, writes no receipt and exits with status 1."
+          }
+        ]
+      },
+      {
+        "id": "WI-0360_REQ_006",
+        "name": "first-publication-confirmation",
+        "description": "Before the first publication of a repository to a destination, sdlc must ask the user to confirm it once, through the human-questions inbox. A destination is confirmed when the inbox on the primary branch holds an entry with the key `release-first-publication:<destination>` whose state is `answered` or `resolved` and whose answer chose the option `A`. When a delivery reaches a destination that is not published and not confirmed, it runs nothing for it and, unless an `open` or `answered` entry with that key exists, raises one question with `askQuestion` (WI-0206) under that key: its origin is the agent `sdlc-release` and the stage `release-deliver` (WI-0359_REQ_008), it blocks no work item, its title names the destination, its text names the repository, the destination (for a `local-directory` destination with its directory), the version and every file the destination is to get with its name, its size and its `sha256`, and it has exactly two options, `A` to publish and `B` not to publish, and takes no free text. The destination is then shown as waiting for confirmation, or as declined while an `answered` entry chose `B`; the command exits with status 1, and no question of a failed stage (WI-0359_REQ_008) is raised for it. Other destinations are not held. Once the user has answered `A`, the next delivery publishes the destination, and neither this release nor a later one asks again for that destination. Only an answer confirms: the user gives it with `sdlc question answer`, which the agent guard refuses to every agent but the dispatcher that records an answer of the user (WI-0312). Resolving or withdrawing an entry never confirms, a withdrawn entry confirms nothing whatever its answer was, and after the entry is withdrawn the next delivery asks again. The confirmation belongs to `sdlc release deliver`; `sdlc release run`, which the guard refuses to every agent, is unchanged.",
+        "reason": "Request: \"Before the first publication of a repository to a destination, sdlc names the destination and the files and asks the user to confirm once, through the question inbox.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0360_REQ_006_AC_001",
+            "description": "A delivery of a release with the destinations `x`, which is not confirmed, and `y`, which is confirmed, publishes `y`, starts no invocation of `x`, writes nothing at `x` and no receipt for it, shows `x` as waiting for confirmation with the id of the question, and exits with status 1. Exactly one new entry exists in `.docs/human-questions/` on the primary branch: it is `open` and valid against human-question/v1, has the key `release-first-publication:x`, the origin agent `sdlc-release` and stage `release-deliver`, an empty `blocks`, a title that names `x`, a text that names `x`, the version and each file `x` is to get with its name and its `sha256`, exactly the options `A` and `B`, and `allowOther` false. A second delivery while the entry is `open` adds no entry and again starts no invocation of `x`."
+          },
+          {
+            "id": "WI-0360_REQ_006_AC_002",
+            "description": "After the user has answered that question with `A`, the next delivery publishes `x`, adds no entry and exits 0. A delivery of a later release of the same repository publishes to `x` without a new entry, also after the entry was resolved."
+          },
+          {
+            "id": "WI-0360_REQ_006_AC_003",
+            "description": "After the user has answered the question with `B`, a delivery starts no invocation of `x`, shows it as declined, adds no entry and exits with status 1. After that entry is withdrawn, the next delivery adds a new `open` entry with the key and does not publish `x`. An `open` entry that is withdrawn without an answer, and an entry that was answered with `A` and then withdrawn, do not confirm either: the next delivery asks again and does not publish `x`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0360_REQ_007",
+        "name": "release-status",
+        "description": "`sdlc release status` must show each release of the repository with its packages and its destinations. A release is a version whose annotated tag and release receipt exist and name each other (WI-0359_REQ_007). For each release, the highest version first, the command prints the version and the release commit; the package stage as delivered, with each file of the package receipt by its name, its size and its `sha256`, as pending, or, for a release whose configuration at the release commit holds no `package` stage, as not configured; and each destination of the `publish` stage of the configuration at the release commit with its state, as `sdlc release deliver` prints it: `published`, `pending`, `waiting for confirmation`, `declined` or `conflict`. The command reads the tags, the release receipts, the configuration of each release commit, the stage receipts in the sdlc home and the inbox on the primary branch. It writes nothing, raises no question and starts no invocation, and it follows the command help standard of SKILL.md section 2. It takes no option of its own: this work item adds no `--json`.",
+        "reason": "Request: \"`sdlc release status` shows each release with its packages and destinations.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0360_REQ_007_AC_001",
+            "description": "In a repository with three releases, the newest with nothing delivered, the second with its package delivered and five destinations (one published; one confirmed and not published; one neither confirmed nor published; one whose confirmation was declined; one whose receipt gives a file another `sha256` than the package receipt), and the oldest with no `package` stage in the configuration at its release commit, `sdlc release status` exits 0 and prints the releases from the newest to the oldest. For the second it prints each file of the package receipt with its name, its size and its `sha256`, and the five destinations with the states `published`, `pending`, `waiting for confirmation`, `declined` and `conflict`. For the newest it prints the package stage as pending and none of its destinations as published. For the oldest it says that no package stage is configured and does not show the package stage as pending. In a repository without a release it says that there is none and exits 0."
+          },
+          {
+            "id": "WI-0360_REQ_007_AC_002",
+            "description": "`sdlc release status` declares its help as help metadata in its command module, with at least one example and every exit status it produces; it has a golden help file and characterization rows with a success row, and is listed in the help of the `release` group. An unknown option ends it with a non-zero exit status and one line on standard error. Running it changes nothing: the refs of the repository, `git status --porcelain`, the files of the sdlc home and the entries of the inbox are the same before and after, also when a destination is not confirmed."
+          }
+        ]
+      },
+      {
+        "id": "WI-0360_REQ_008",
+        "name": "documents-and-scope",
+        "description": "The documents that describe releasing must describe what this work item adds. The work item builds no GitHub, registry, container or cloud destination: `type` accepts `local-directory` only (WI-0360_REQ_001_AC_001), each other destination is a later work item or a custom destination, and nothing here contacts a network. No `deploy` stage is built or run. Apart from the publish stage of the delivery, the three members of a destination, the command `sdlc release status` and what the requirements of this work item declare in `amends`, existing behavior is unchanged and the gates pass.",
+        "reason": "Scope limit: \"No GitHub, registry, container or cloud destination. Each is a later work item or a custom command.\", with the one criterion that existing behavior is otherwise unchanged; .docs/release-methodology.md says \"A work item that changes the release process updates this document in the same change.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0360_REQ_008_AC_001",
+            "description": "The SKILL.md section 2 command table has a `release status` row, and SKILL.md says that `sdlc release deliver` delivers the `package` stage and then the destinations of `publish`; how a destination is configured (`type`, `settings`, `packages`); that `local-directory` is the one built-in destination and that a destination without `type` runs the commands of the user; that the files are checked against the package receipt before a destination runs; where the receipt of a destination is kept; that a published version is never overwritten; and that the first publication to a destination waits for one confirmation in the human-questions inbox. .docs/release-stage-contract.md describes the three members with an example, the built-in `check`, `upload` and `verify` of `local-directory`, the file check, the place of the receipts of the destinations and the confirmation. .docs/release-methodology.md describes publishing and `sdlc release status` as this work item builds them. The index has an entry for the code area src/core/release-publish."
+          },
+          {
+            "id": "WI-0360_REQ_008_AC_002",
+            "description": "For a release whose configuration also holds a `deploy` environment with an invocation that would leave a trace, `sdlc release deliver <version>` delivers the package stage and the destinations, runs no invocation of the environment, writes no `deploy` receipt and exits 0."
+          },
+          {
+            "id": "WI-0360_REQ_008_AC_003",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only the ownedPaths of the implementation task and paths under .docs/work-items/WI-0360/, none under a forbiddenFileWrites entry; existing tests keep their assertions apart from the changes that the implementation task names for tests/release/WI-0359.test.ts and the re-pins that the implementation result names; and `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 and `node ./bin/cli.js work-item validate --work-item WI-0360 --json` exit 0 on the final tip."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0360/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the publish stage to `sdlc release deliver`, the built-in destination `local-directory`, the members `type`, `settings` and `packages` of a destination in the release configuration, the receipts of the destinations and the command `sdlc release status`. Every release configuration that validated before still validates; a release whose configuration holds `publish` destinations is now published by `sdlc release deliver`, which left them alone before.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
