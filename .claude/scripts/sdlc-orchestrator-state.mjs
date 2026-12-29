@@ -453,6 +453,35 @@
 //            they wait for the user. A setting that is relative, empty, names a directory that does not exist or one
 //            outside every Git repository exits 1 with one line on standard error naming `sdlcSourceRepository`
 //            and nothing on standard output.
+//   progress [--work-item <ID>] [--repeat <n>] [--stage-age <minutes>] [--event-gap <minutes>] [--json]
+//            Read-only (WI-0349): report from the event log, the claims, the locks and Git what produced no progress,
+//            and change nothing. The logic is in sdlc-orchestrator-progress.mjs. The commits of a work item are those
+//            reachable from its context branch, its planning branch `<ID>-planning` or the primary branch whose
+//            subject starts with `<ID>:`, and the merge commits of the primary branch that bring such commits in,
+//            dated by author date. The kinds of finding:
+//              runs-without-progress  at least --repeat (default 2) consecutive runs of one work item by the same agent
+//                                     and stage, a run being a claim with the next release or release-ended event of
+//                                     that work item, with no commit of the work item authored from the claim through
+//                                     the release. The runs of `steward` and `stability-improver` are not counted.
+//              repeated-rereviews     at least --repeat `rereview` events since the last review commit of a work item
+//                                     that is not itself a re-review; a review commit changes `task.result` of its
+//                                     review task record. It counts the reviews that followed and those of them that
+//                                     added a finding.
+//              stage-age              a work item the classification lists in a stage other than `other` whose newest
+//                                     commit and newest event are both older than --stage-age (default 1440) minutes.
+//                                     `stageEnteredAt` is "unknown": the log records no such time.
+//              event-gap              more than --event-gap (default 3) minutes between two consecutive events of the
+//                                     log, at least one of which is a release, release-ended or agent-finished event.
+//                                     `agentEndedAt` is the earlier event's time when it is one of those, otherwise
+//                                     "unknown"; `startAvailable` is "unknown": the log does not record it.
+//              main-checkout          the main checkout does not have the primary branch checked out, or has tracked
+//                                     files with staged or unstaged changes (the first 10 lines of `git status
+//                                     --porcelain`), or a lock the classification reports as `stale-lock` is held.
+//            Text, or with --json one document of schema sdlc-orchestrator-progress/v1 that states the thresholds used.
+//            With --work-item only that work item's runs-without-progress, repeated-rereviews and stage-age findings.
+//            Exit 0 without findings, 1 with any. A threshold that is not an integer of at least 1, a --work-item that
+//            is malformed or names no work item of the primary branch, and an unknown option each exit 1 with one line
+//            on standard error and nothing on standard output. It logs no event and writes no file.
 //   usage [--transcripts <dir>]           Print one usage record per agent run the dispatcher started in this
 //            repository (work item, task, stage, round, agent, model, start and end, duration, finished,
 //            model turns, output and input tokens), built from the Claude Code subagent transcripts under
@@ -505,6 +534,7 @@ import {
   amendmentRequestCheck, classifyRepository, fallbackPrimaryBranch, pausableStages, planningOverlap, planningWaitEntry, planningWaitUnion, reviewLimitState, scopeRequestCheck,
 } from './sdlc-dispatch-preview.mjs';
 import { defaultTranscriptsDirectory, isDirectory, mainWorkingTree, planningTiers, runRecords, usageReport } from './sdlc-run-usage.mjs';
+import { DEFAULT_THRESHOLDS, progressReport, progressText } from './sdlc-orchestrator-progress.mjs';
 import {
   acquireLock, claimPath, COMMITTED_STEWARD_STATE_PATH, entryOwner, git, isAlive, isStale, itemStatePath, listClaims, loadConfig, LOCK_NAMES,
   lockOwner, logEvent, integratorLockName, integratorLocks, isSdlcRepository, mainCheckout, mainCheckoutFindings, MERGE_TRAIN_OWNER, masterBrokenPath, primaryGatesPassedPath, primaryGatesPath, readItemState, readJsonFile, readMasterBroken, readPrimaryGates,
@@ -525,14 +555,20 @@ const REPEATABLE = new Set(['path', 'file']);
 const REPEATABLE_FOR = { 'amend-request': new Set([...REPEATABLE, 'target', 'text', 'conflicts-with']), 'steward-reviewed': new Set([...REPEATABLE, 'work-item']), 'wait-planning': new Set([...REPEATABLE, 'on']), 'gate-run': new Set([...REPEATABLE, 'command']), 'merge-as-is': new Set([...REPEATABLE, 'finding']), escalate: new Set([...REPEATABLE, 'area']) };
 // Pseudo work items: agents that do not work on one work item, claimed under these names.
 const PSEUDO_WORK_ITEMS = ['steward', 'stability-improver'];
+// The options `progress` takes, with the threshold each sets; any other option is refused.
+const PROGRESS_THRESHOLDS = { repeat: 'repeat', 'stage-age': 'stageAgeMinutes', 'event-gap': 'eventGapMinutes' };
 
 class UsageError extends Error {}
 
-function parse(argv, repeatable = REPEATABLE) {
+function parse(argv, repeatable = REPEATABLE, flags = new Set()) {
   const options = {};
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (!token.startsWith('--')) throw new UsageError(`unexpected argument "${token}"`);
+    if (flags.has(token.slice(2))) {
+      options[token.slice(2)] = true;
+      continue;
+    }
     const value = argv[index + 1];
     if (value === undefined || value.startsWith('--')) throw new UsageError(`option ${token} needs a value`);
     const name = token.slice(2);
@@ -2608,6 +2644,22 @@ const commands = {
   },
 
   // Read-only: no logEvent, no file and no directory; see the usage above.
+  progress(root, options) {
+    const { json, ...values } = options;
+    const unknown = Object.keys(values).find((name) => name !== 'work-item' && !(name in PROGRESS_THRESHOLDS));
+    if (unknown !== undefined) throw new UsageError(`unknown option --${unknown}`);
+    const thresholds = { ...DEFAULT_THRESHOLDS };
+    for (const [option, threshold] of Object.entries(PROGRESS_THRESHOLDS)) {
+      if (values[option] !== undefined) thresholds[threshold] = integer(values, option);
+    }
+    const id = values['work-item'] === undefined ? null : workItem(values);
+    const report = progressReport(root, { workItemId: id, thresholds });
+    if (json) print(report);
+    else console.log(progressText(report));
+    return report.findings.length === 0 ? 0 : 1;
+  },
+
+  // Read-only: no logEvent, no file and no directory; see the usage above.
   'filing-target'(root) {
     const target = filingTarget(root);
     if (target.problem !== undefined) throw new Error(target.problem);
@@ -2722,7 +2774,8 @@ export async function runCommandLine(argv) {
       const { action, key, options: parsed } = requestArguments(rest);
       options = { ...parsed, request: { action, key } };
     } else {
-      options = parse(rest, REPEATABLE_FOR[name]);
+      // `--json` of `progress` takes no value; every other command's options each take one.
+      options = parse(rest, REPEATABLE_FOR[name], name === 'progress' ? new Set(['json']) : undefined);
     }
     const start = options.repository ?? process.cwd();
     const root = repositoryRoot(start);

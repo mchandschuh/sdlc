@@ -3333,6 +3333,41 @@ or publish from a context branch. No agent tags, pushes, releases, publishes or
 deploys; `.docs/release-methodology.md` of the sdlc repository says who does, today
 and once the planned automation exists.
 
+### The progress report
+
+`STATE progress [--repository <path>] [--work-item <ID>] [--repeat <n>] [--stage-age <minutes>] [--event-gap <minutes>]
+[--json]` of the orchestrator state script (`STATE`, section 6) reports, from the event log, the claims, the locks and
+Git, what produced no progress and what holds integrations (WI-0349). It is a report only: it starts, stops and flags
+nothing, writes no file, logs no event, and is wired into no hook, guard or dispatch rule. The `sdlc-steward` runs it for
+each repository a process review reads and records its findings. It judges the main checkout and classifies from there,
+from whichever worktree of the repository it runs.
+
+**The commits of a work item** are those reachable from its context branch, its planning branch `<ID>-planning` or the
+primary branch whose subject starts with `<ID>:`, and the merge commits on the primary branch's first-parent history that
+bring such commits in. They are dated by author date, to the second, so a rebase moves none. The report reads only what
+the log and Git still hold: a commit that a later reset or rebase removed from its branch is not found (a planner
+replaces its planning commits), so an earlier planning or strategy-review run can read as a run without progress.
+
+| Kind | What it reports | Threshold |
+| --- | --- | --- |
+| `runs-without-progress` | At least `--repeat` consecutive runs of one work item by the same agent in the same stage, none of which has a commit of the work item authored from its claim through its release. A run is a `claim` event with the next `release` or `release-ended` event of the work item; a claim without one is not a run, and the runs of `steward` and `stability-improver` are not counted. Each run is given with its claim and release times. | `--repeat`, default 2 |
+| `repeated-rereviews` | At least `--repeat` `rereview` events of a work item since its last review commit that is not a re-review. A review commit changes `task.result` of its review task record; it is a re-review when a `rereview` event lies between the previous review commit and it. The finding gives the number of events (`rereviews`), of the review commits that followed (`reviews`) and of those that added a finding (`reviewsWithFindings`). | `--repeat`, default 2 |
+| `stage-age` | A work item the dispatch classification lists in a stage other than `other` whose newest commit and newest event that names it are both older than `--stage-age` minutes, with that stage, commit and event (`null` when the log has none). `stageEnteredAt` is `"unknown"`: the log records no time at which a work item entered a stage. A work item without a commit of its own is not reported. | `--stage-age`, default 1440 minutes |
+| `event-gap` | More than `--event-gap` minutes between two consecutive events of the log when at least one of them is a `release`, `release-ended` or `agent-finished` event. `agentEndedAt` is the time of the earlier event when that is one of the three, and `"unknown"` when only the later one is, because the log records no time at which an agent ended; `startAvailable` is `"unknown"`, because the log does not record whether a start entry was available. | `--event-gap`, default 3 minutes |
+| `main-checkout` | The main checkout does not have the primary branch checked out (`problem: branch`, `branch` null for a detached HEAD); it has tracked files with staged or unstaged changes (`modified-files`, the first 10 lines of `git status --porcelain`); or a lock the classification reports as `stale-lock` is held (`stale-lock`, the lock's name and owner record, a branch lock's also its work item). | none (`threshold: null`) |
+
+- A missing event log gives no finding from it, and a line of the log that is not a JSON object is passed over.
+- `--work-item <ID>` keeps only that work item's `runs-without-progress`, `repeated-rereviews` and `stage-age` findings.
+- Without `--json` the report is text: the thresholds used, each finding with its evidence, and their number. With
+  `--json` it is one document of the closed schema `sdlc-orchestrator-progress/v1`
+  (`schemas/sdlc-orchestrator-progress/v1/sdlc-orchestrator-progress.schema.json`): `schema`, `thresholds` (`repeat`,
+  `stageAgeMinutes`, `eventGapMinutes`), `workItemId` and `findings`.
+- Exit status 0 means no finding and 1 any finding. A threshold that is not an integer of at least 1, a `--work-item`
+  that is malformed or names no work item of the primary branch, and an unknown option also exit 1, with one line on
+  standard error and nothing on standard output.
+- It reads the whole event log, so a finding of the first two kinds or of `event-gap` stays in the report; the reader
+  picks the ones of its time window by their times.
+
 ### Orchestrator configuration
 
 `scripts/launch.mjs` (`.sdlc/scripts/launch.mjs` in a bound repository) starts
