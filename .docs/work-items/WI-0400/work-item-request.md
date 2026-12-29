@@ -5,7 +5,6 @@ authoredBy: sdlc-implementer WI-0244
 fromRepository: sdlc
 ---
 
-
 ## Observed need
 
 WI-0244 divides what a user needs from sdlc in a repository other than the sdlc repository into requirement
@@ -47,7 +46,8 @@ Must be complete before this work item starts: WI-0244, WI-0338 and WI-0387.
 Leave these to their work items and do not repeat their tests: the primary branch of work-item writes
 (WI-0338 and part `S01` of WI-0344); the rule that requires version 1.0.0 (WI-0387); several releases in one
 push (WI-0218); `sdlc release check` and `create` (WI-0216, WI-0217, WI-0340, WI-0341 and parts `S03` and
-`S04` of WI-0344); recognizing tests in C# files (WI-0388).
+`S04` of WI-0344); recognizing tests in C# files (WI-0388); the release remote that a push of the primary
+branch may go to (WI-0172).
 
 ## Scope limits
 
