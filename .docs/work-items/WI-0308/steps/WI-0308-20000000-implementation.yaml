@@ -70,7 +70,7 @@ governance:
         - --json
       expectedExitCode: 0
 task:
-  status: planned
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -135,4 +135,54 @@ task:
       - "Do not edit an assertion of tests/claude-entry-dispatch.test.ts or tests/work-item-dispatch.test.ts. If an assertion of one of them fails after the change, it pins behavior that the change alters and this plan did not name: request the file with `STATE scope-request` (`--path` for each file, `--reason` naming the assertion) and do not edit the assertion."
       - After the final edit, run `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0308 --json`, and record each exit status in the result as the gate evidence for the operational case.
       - Commit only the paths in ownedPaths, with the commit subject of governance.commitSubject and the required body sections.
-  result: null
+  result:
+    status: partially-implemented
+    implementation:
+      summary: "A work-item.json whose status is withdrawn or abandoned records no waits in the dispatch classification, so the work items its dependsOn names gain no effectivePriority, priorityFrom, unblocks or unblocksWeight from it, directly or through a chain of waiters; its own stage stays other. Every other status, deferred included, waits as before. The comment above START_ORDER and SKILL.md section 5 state this rule. The three executable cases of the strategy each have one marked test in tests/claude-entry-dispatch/WI-0308.test.ts. Recorded before the gates and the fail-without-change proof, which the next commit of this task records."
+      changes:
+        - id: WI-0308-20000000_CHANGE-001
+          type: production-code
+          summary: "In classify of src/core/work-item-dispatch-agents.ts, the work-item.json branch calls addWaits for its dependsOn entries only when its status is neither withdrawn nor abandoned; the status check that sets stage other is unchanged. The comment above START_ORDER states the same rule, with deferred waiting as before."
+          objectiveRefs:
+            - WI-0308-20000000_OBJ-001
+            - WI-0308-20000000_OBJ-002
+          paths:
+            - src/core/work-item-dispatch-agents.ts
+        - id: WI-0308-20000000_CHANGE-002
+          type: documentation
+          summary: "SKILL.md section 5, the sentence that lists the sources of unblocks, states that a work-item.json dependsOn makes a waiter unless the record is withdrawn or abandoned, and that a deferred one waits as before."
+          objectiveRefs:
+            - WI-0308-20000000_OBJ-002
+          paths:
+            - SKILL.md
+        - id: WI-0308-20000000_CHANGE-003
+          type: test-code
+          summary: "New file tests/claude-entry-dispatch/WI-0308.test.ts with the three executable cases of the strategy, one marked it each, on temporary repositories built with the shared helpers of tests/support/claude-entry-dispatch.ts."
+          objectiveRefs:
+            - WI-0308-20000000_OBJ-001
+            - WI-0308-20000000_OBJ-003
+          paths:
+            - tests/claude-entry-dispatch/WI-0308.test.ts
+      testImplementations:
+        - testCaseRef: WI-0308-10000000#test-case/WI-0308-10000000_TC-WITHDRAWN-WAITER
+          path: tests/claude-entry-dispatch/WI-0308.test.ts
+          selector: WI-0308-10000000_TC-WITHDRAWN-WAITER a withdrawn work-item.json raises none of the work items it depends on and starts nothing
+          traceMarker: "SDLC-TEST-CASE: WI-0308-10000000_TC-WITHDRAWN-WAITER"
+        - testCaseRef: WI-0308-10000000#test-case/WI-0308-10000000_TC-WITHDRAWN-CHAIN
+          path: tests/claude-entry-dispatch/WI-0308.test.ts
+          selector: WI-0308-10000000_TC-WITHDRAWN-CHAIN a withdrawn work item at the end of a chain raises no waiter along the chain
+          traceMarker: "SDLC-TEST-CASE: WI-0308-10000000_TC-WITHDRAWN-CHAIN"
+        - testCaseRef: WI-0308-10000000#test-case/WI-0308-10000000_TC-OTHER-STATUSES
+          path: tests/claude-entry-dispatch/WI-0308.test.ts
+          selector: WI-0308-10000000_TC-OTHER-STATUSES an abandoned work item raises nothing, and a deferred work item keeps raising its dependency
+          traceMarker: "SDLC-TEST-CASE: WI-0308-10000000_TC-OTHER-STATUSES"
+      verification:
+        status: not-run
+        objectiveRefs:
+          - WI-0308-20000000_OBJ-001
+          - WI-0308-20000000_OBJ-002
+          - WI-0308-20000000_OBJ-003
+        tests: []
+    limitations:
+      - "The gates, the fail-without-change proof and the evidence check have not run yet on this commit; they are recorded by the following commit of this task."
+      - "deferred keeps waiting, as the request's decision asks it to be stated; the decision is recorded here and in WI-0308_REQ_001."

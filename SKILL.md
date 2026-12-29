@@ -1967,12 +1967,13 @@ the order is discovery order. The orchestrator's dispatch start list orders the
 candidates of every role by effective priority, then by unblocks weight, then by
 unblocks count, then by stage, then by work-item id. A work item's unblocks are the
 open work items that transitively wait on it: through `dependsOn` of
-`work-item.json`, through the front-matter `dependsOn` and the recorded planning
-wait of a request-only work item, and through the re-review holds on
-integrations. Its effective priority is the highest priority among it and its
-unblocks, and its unblocks weight sums their own priorities (`nit` 0, `low` 1,
-`medium` 2, `high` 3, `urgent` 4); both rank higher first, and so does the
-count. One integrator per merge target serves the two integrator stages of
+`work-item.json`, unless that record is `withdrawn` or `abandoned` (WI-0308: such
+a record waits for nothing, while a `deferred` one waits as before), through the
+front-matter `dependsOn` and the recorded planning wait of a request-only work
+item, and through the re-review holds on integrations. Its effective priority is
+the highest priority among it and its unblocks, and its unblocks weight sums
+their own priorities (`nit` 0, `low` 1, `medium` 2, `high` 3, `urgent` 4); both
+rank higher first, and so does the count. One integrator per merge target serves the two integrator stages of
 that target, `plan-integrate` and `integrate`: the merge target of an
 `integrate` candidate is its work item's `context.mergeTarget.branch`, and that
 of a `plan-integrate` candidate is the primary branch. The start list starts at

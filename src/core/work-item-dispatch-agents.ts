@@ -128,9 +128,11 @@ const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 // target is its own, and integrators of different merge targets run together. Within each of the two stages
 // the keys above decide: planning merges that keep arriving cannot keep an integration from starting, and the
 // planning merges start in that order once no integration can.
-// A work item waits on another when its work-item.json `dependsOn` names it, while it is request-only when its
-// request's front-matter `dependsOn` or its recorded planning wait names it, and when a re-review hold keeps it
-// `blocked` for the other. The values are computed for each classification and never written into a record.
+// A work item waits on another when its work-item.json `dependsOn` names it, unless that record is `withdrawn` or
+// `abandoned` (WI-0308): such a record waits for nothing, so it raises no work item it depends on; a `deferred` record
+// waits as before. A request-only work item waits on another when its request's front-matter `dependsOn` or its
+// recorded planning wait names it, and a re-review hold keeps it `blocked` for the other. The values are computed for
+// each classification and never written into a record.
 // `accept` (WI-0267) stands directly before `plan`: a request without a decision is decided before a planner could be
 // started for it. Its role is `requestAcceptor` and its agent `sdlc-request-acceptor` (WI-0268), with the cap
 // `caps.requestAcceptor`, so the start list holds an entry for it within that cap.
@@ -2074,12 +2076,15 @@ function classify(root: Json, options: Json, collected?: Json) {
       completed.push(workItemId);
       continue;
     }
-    // Every dependsOn entry naming a work item of this repository makes this work item wait on it.
-    addWaits(waits, workItemId, (Array.isArray(record.dependsOn) ? record.dependsOn : []).flatMap((entry: Json) => {
-      if (typeof entry === 'string' && WORK_ITEM_ID.test(entry)) return [entry];
-      const dependency = context === undefined ? { kind: 'invalid' } : classifyDependency(entry, context);
-      return dependency.kind === 'current' ? [dependency.workItemId] : [];
-    }));
+    // Every dependsOn entry naming a work item of this repository makes this work item wait on it, unless the record is
+    // withdrawn or abandoned: such a record waits for nothing, so it raises no work item it depends on (WI-0308).
+    if (record.status !== 'withdrawn' && record.status !== 'abandoned') {
+      addWaits(waits, workItemId, (Array.isArray(record.dependsOn) ? record.dependsOn : []).flatMap((entry: Json) => {
+        if (typeof entry === 'string' && WORK_ITEM_ID.test(entry)) return [entry];
+        const dependency = context === undefined ? { kind: 'invalid' } : classifyDependency(entry, context);
+        return dependency.kind === 'current' ? [dependency.workItemId] : [];
+      }));
+    }
     if (record.status !== 'planned' && record.status !== 'active') {
       push({ title, stage: 'other', reason: `status ${record.status} is outside the dispatch lifecycle` });
       continue;
