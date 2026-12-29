@@ -49,7 +49,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -107,4 +107,180 @@ task:
         ref: .docs/work-items/WI-0326/steps/WI-0326-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1 review of branch tip b1b1f679b, merge base bd138a4ac. Accepted. No high finding. The golden help
+      files of the root and of the twelve command groups hold one marker line per block of entries, the entries are
+      built from the golden file of each listed path, and the printed help equals the result. The full suite and
+      the other gates pass on the reviewed tip. Four lesser findings: FIND-001 and FIND-002 are drafted as
+      requests, FIND-003 and FIND-004 are not pursued. master is at 1b0d3555e; since the merge base it changed
+      SKILL.md and agent definitions (WI-0335, WI-0193) and no help, golden file or test this work item touches,
+      and `git merge-tree` reports no conflict.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: >-
+          Read the golden diffs: each block of entry lines became one `{{commands}}` line and no other line
+          changed; no golden file of a single command is written. expectedListingHelp takes each summary from the
+          golden file of the listed path only and lays the entries out itself, so a new command or a reworded
+          summary writes that command's golden file. The one exception, stated in SKILL.md, is a subcommand of a
+          command (only work-item-new.txt and work-item-dispatch.txt hold a Commands block), which predates this
+          work item. Met: WI-0326_REQ_001_AC_001, WI-0326_REQ_001_AC_002.
+        evidenceRefs:
+          - WI-0326-20000000#result/implementation
+        findingRefs:
+          - '#finding/WI-0326-30000000_FIND-002'
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: >-
+          tests/support/cli-help-listing.ts imports only cli-help-checks.js. The `golden` helper is the only change
+          to tests/cli-help.test.ts besides the header comment and one import, and it throws on any builder
+          finding. TC-GOLDEN-HELP still compares every help target exactly, each command golden included, so a
+          listed summary is pinned by its command's own file. Which section of the root a command stands in now
+          comes from ROOT_HELP_SECTIONS for this comparison, and WI-0302-10000000_TC-ROOT-SECTIONS still pins the
+          named sections with literals, so a moved command still fails a test. The other readers of the golden
+          directory read single-command files only, so none passes vacuously on a marker line. Met:
+          WI-0326_REQ_002_AC_001, WI-0326_REQ_002_AC_002.
+        evidenceRefs:
+          - WI-0326-20000000#result/implementation
+        findingRefs:
+          - '#finding/WI-0326-30000000_FIND-003'
+          - '#finding/WI-0326-30000000_FIND-004'
+      - criterionRef: '#criterion/CRIT-003'
+        status: satisfied
+        summary: >-
+          The SKILL.md diff is one added paragraph under "Command help standard" in section 2 and states each
+          clause of the criterion; its statements on the marker line, the subcommand exception and the root blocks
+          agree with the golden files and src/cli/help.ts. The planner definition still says otherwise and was
+          outside what this work item may write. Met: WI-0326_REQ_003_AC_001.
+        evidenceRefs:
+          - WI-0326-20000000#result/implementation
+        findingRefs:
+          - '#finding/WI-0326-30000000_FIND-001'
+      - criterionRef: '#criterion/CRIT-004'
+        status: satisfied
+        summary: >-
+          paths-check reports 19 changed paths, each owned or a lifecycle file, and nothing under src/. skill.txt
+          and release.txt, the golden files of groups added after the plan, were added to ownedPaths by commit
+          7738badc7, which changes the implementation record only. Each of the seven executable cases has one
+          marker directly above a test whose title starts with its id; TC-ROOT-SECTION-BLOCKS, added during
+          implementation for the titled root sections of WI-0302, is in scope and covered. The operational case
+          has a verification entry, reproduced here, and every gate passes. Met: WI-0326_REQ_004_AC_001.
+        evidenceRefs:
+          - WI-0326-20000000#result/implementation
+        findingRefs: []
+    findings:
+      - id: WI-0326-30000000_FIND-001
+        severity: advisory
+        status: waived
+        message: >-
+          Lesser. .claude/agents/sdlc-planner.md still says a work item that adds or removes a CLI command owns the
+          command group's listing file, which such a work item no longer changes, so planned ownedPaths keep
+          recording a shared file. The work item's non-goal forbids writing .claude/agents/. Drafted as request
+          WI-0326-sdlc-reviewer-planner-group-golden-ownership.
+        criterionRefs:
+          - '#criterion/CRIT-003'
+        affectedRefs:
+          - .claude/agents/sdlc-planner.md
+        evidenceRefs:
+          - WI-0326-20000000#result/implementation
+      - id: WI-0326-30000000_FIND-002
+        severity: advisory
+        status: waived
+        message: >-
+          Lesser. Two work items that each add a top-level command or group still change the same one-line array of
+          WI-0060-10000000_TC-COMMAND-LISTINGS in tests/cli-help.test.ts. It is a literal in a test and not a test
+          fixture, and WI-0326_REQ_004_AC_001 forbids changing that test body here. Drafted as request
+          WI-0326-sdlc-reviewer-top-level-command-list-pin.
+        criterionRefs:
+          - '#criterion/CRIT-001'
+        affectedRefs:
+          - tests/cli-help.test.ts
+        evidenceRefs:
+          - WI-0326-20000000#result/implementation
+      - id: WI-0326-30000000_FIND-003
+        severity: advisory
+        status: waived
+        message: >-
+          Lesser. WI-0326_REQ_001_AC_002 and WI-0326_REQ_002_AC_001 were worded before WI-0302 split the root help
+          into titled sections: they say the entries stand in path order and name the golden files and command
+          paths as what the expectation is built from, while the root is in path order within each section and its
+          sections come from ROOT_HELP_SECTIONS. The printed layout, which the first of them also requires, is
+          what the code follows, so both can be met and WI-0302_REQ_001 is not contradicted. Not pursued: an
+          amendment round for the wording would change no behaviour or test.
+        criterionRefs:
+          - '#criterion/CRIT-002'
+        affectedRefs:
+          - tests/support/cli-help-listing.ts
+          - tests/cli-help.test.ts
+        evidenceRefs:
+          - WI-0326-20000000#result/implementation
+      - id: WI-0326-30000000_FIND-004
+        severity: advisory
+        status: waived
+        message: >-
+          Lesser. The six defective copies of WI-0326-10000000_TC-EXPECTED-HELP-STRICT are compared with a local
+          `matches` helper against a text already asserted equal to the literal, so those six assertions cannot
+          fail. The test still fails when the layout changes, through its hand-written literal. Not pursued: the
+          real comparison is an exact string comparison in tests/cli-help.test.ts.
+        criterionRefs:
+          - '#criterion/CRIT-002'
+        affectedRefs:
+          - tests/cli-help/WI-0326.test.ts
+        evidenceRefs:
+          - WI-0326-20000000#result/implementation
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0326-20000000#result/implementation
+        claim: >-
+          At b1b1f679b the golden diffs, the support module, the `golden` helper change, the new test file, the
+          SKILL.md paragraph and the record changes were read against src/cli/help.ts.
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0326-20000000#result/implementation
+        claim: >-
+          At b1b1f679b through `STATE gate-run`: `yarn typecheck` and `yarn build` exit 0; `yarn test` with the
+          JSON reporter exit 0 (190 files; 2209 tests, 2208 passed, 0 failed, 1 skipped, the skipped one being a
+          WI-0056 case; all 7 WI-0326 tests passed); the schema gate exit 0 (137 PASS, 0 FAIL). `STATE validate`
+          and `work-item validate` exit 0, trace 16 rows with 0 gaps, paths-check without a finding.
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: WI-0326-20000000#result/implementation
+        claim: >-
+          `sdlc work-item proof-check --work-item WI-0326` at b1b1f679b reports 7 fails, none passing without the
+          change or not run. It restores the new support module to the base too, so it shows little about each
+          assertion of the tests that import it; those were judged by reading their hand-written literals.
+        tier: integration
+        source: host
+    limitations:
+      - >-
+        No assertion was mutated by this reviewer. The implementer's second proof, with the support module kept,
+        has three tests failing and four passing without the work item, because those four test the new module on
+        made-up files.
+      - >-
+        Which section of the root help a command belongs to is no longer pinned by root.txt; the literal lists of
+        WI-0302-10000000_TC-ROOT-SECTIONS pin it.
+      - >-
+        The branch is behind master (1b0d3555e); the gates ran on b1b1f679b, not on a tip that holds WI-0335 and
+        WI-0193.
+      - >-
+        `sdlc work-item merge-check` is not registered in this build. The repository has no
+        .docs/repository-guidelines.md, so there was no escalation area to judge.
+      - >-
+        Only Linux was run.
+    nonClaims:
+      - This decision does not approve a release, deployment, remote publication or production readiness.
+    executionReceipt:
+      executionId: WI-0326-30000000_EXEC-REVIEW-001
+      status: succeeded
