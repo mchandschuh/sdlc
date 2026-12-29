@@ -4,7 +4,7 @@ taskUid: WI-0387-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Stop pre-push from requiring 1.0.0 for a completed major work item on a 0.x baseline
 objective: Make the release check of prePush in scripts/git_hooks.mjs accept a 0.x version from the next minor version on, or 1.0.0, when the baseline is 0.x and the highest completed impact is major, and update the two documents that state the rule.
 references:
@@ -67,7 +67,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -132,4 +132,104 @@ task:
       - "Create tests/git-hooks/WI-0387.test.ts with the three executable cases of the strategy, following createPrePushRepository, commitFiles and runPrePush of tests/git-hooks.test.ts; those helpers are not exported, so the file has its own. Each test carries exactly one `// SDLC-TEST-CASE: WI-0387-10000000_TC-...` line for its case."
       - Run the new tests once on the unchanged hook and record that ACCEPTED and REFUSED fail there; OTHER-RULES passes before and after, because it pins behavior that stays.
       - Run yarn typecheck, yarn build, yarn test and node ./bin/cli.js work-item validate --work-item WI-0387 --json after the final edit, record each outcome, and record the inspection of the two documents.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "pre-push no longer requires 1.0.0 for a completed major work item on a 0.x baseline: it also accepts a 0.x package.json version from the next minor version on and then requires the annotated tag of that version. SKILL.md section 7 and the release methodology state the rule."
+      changes:
+        - id: WI-0387-20000000_CHANGE-001
+          type: production-code
+          summary: "In prePush of scripts/git_hooks.mjs, when the major version of the baseline is 0 and the highest completed impact is major, a package.json version that is a plain 0.Y.Z version not below nextVersion(baseline, 2), or 1.0.0, becomes the expected version of the tag check. The refusal in that case names the lowest accepted version, 1.0.0 and the package.json version and gives a remediation. In every other case the expected version and the finding are as before; releaseBaseline and nextVersion are unchanged."
+          objectiveRefs:
+            - WI-0387-20000000_OBJ-001
+            - WI-0387-20000000_OBJ-003
+          paths:
+            - scripts/git_hooks.mjs
+        - id: WI-0387-20000000_CHANGE-002
+          type: test-code
+          summary: "New file tests/git-hooks/WI-0387.test.ts with one marked test for each executable case of the strategy, each run in a new temporary repository."
+          objectiveRefs:
+            - WI-0387-20000000_OBJ-001
+            - WI-0387-20000000_OBJ-003
+          paths:
+            - tests/git-hooks/WI-0387.test.ts
+        - id: WI-0387-20000000_CHANGE-003
+          type: documentation
+          summary: "The release version bullet of pre-push in SKILL.md section 7 names the case and the accepted versions. .docs/release-methodology.md: \"How the version is chosen\" says that pre-push does not require 1.0.0 there, and \"There is no override\" now says that it is the computation that has none; the sentence under \"Release gates\" that says a hand-made release meets the same version rule names the exception (advisory SR-1 of the strategy review). Step 4, the computed version, is unchanged."
+          objectiveRefs:
+            - WI-0387-20000000_OBJ-002
+          paths:
+            - SKILL.md
+            - .docs/release-methodology.md
+        - id: WI-0387-20000000_CHANGE-004
+          type: documentation
+          summary: "Task records. Strategy: WI-0387-10000000_TC-NUMERIC-PLAIN added during implementation (0.10.0 is accepted; 0.7.0-rc.1 and 0.07.0 are refused), with its coverage and minimum-required entries, and the task moves from defined to awaiting-review. Plan currency (work-item plan-currency, .claude/.scratch/WI-0387/implementer-plan-currency.txt): the context branch was cut after every reported landing, so no rebase was needed. WI-0172 added the release remote rule to prePush before the version check, which this change leaves as it is; WI-0367 changed the binding-change notice in scripts/git_hooks.mjs and passages of the two documents outside the version rule; the other landings changed SKILL.md and .docs/release-methodology.md outside the version rule. WI-0218 is planned and WI-0338 is not complete, so the check still runs once for each push on main or master."
+          objectiveRefs:
+            - WI-0387-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0387/steps/WI-0387-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0387/steps/WI-0387-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0387-10000000#test-case/WI-0387-10000000_TC-ACCEPTED
+          path: tests/git-hooks/WI-0387.test.ts
+          selector: WI-0387-10000000_TC-ACCEPTED accepts 0.x versions from the next minor version on, and 1.0.0, each with its annotated tag
+          traceMarker: WI-0387-10000000_TC-ACCEPTED
+        - testCaseRef: WI-0387-10000000#test-case/WI-0387-10000000_TC-REFUSED
+          path: tests/git-hooks/WI-0387.test.ts
+          selector: WI-0387-10000000_TC-REFUSED refuses a version below the next minor version or above 1.0.0, and an accepted version without its tag
+          traceMarker: WI-0387-10000000_TC-REFUSED
+        - testCaseRef: WI-0387-10000000#test-case/WI-0387-10000000_TC-NUMERIC-PLAIN
+          path: tests/git-hooks/WI-0387.test.ts
+          selector: WI-0387-10000000_TC-NUMERIC-PLAIN compares a 0.x version by its numbers and refuses one that is not a plain X.Y.Z version
+          traceMarker: WI-0387-10000000_TC-NUMERIC-PLAIN
+        - testCaseRef: WI-0387-10000000#test-case/WI-0387-10000000_TC-OTHER-RULES
+          path: tests/git-hooks/WI-0387.test.ts
+          selector: WI-0387-10000000_TC-OTHER-RULES keeps the exact version for a minor or revision impact and for a 1.x baseline
+          traceMarker: WI-0387-10000000_TC-OTHER-RULES
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0387-20000000_OBJ-001
+        - WI-0387-20000000_OBJ-002
+        - WI-0387-20000000_OBJ-003
+      tests:
+        - id: WI-0387-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0387-10000000#test-case/WI-0387-10000000_TC-ACCEPTED
+            - WI-0387-10000000#test-case/WI-0387-10000000_TC-REFUSED
+            - WI-0387-10000000#test-case/WI-0387-10000000_TC-NUMERIC-PLAIN
+            - WI-0387-10000000#test-case/WI-0387-10000000_TC-OTHER-RULES
+          command: "yarn test"
+          status: passed
+          result: "Run at 30ee9ddde through STATE gate-run: exit 0, 186 test files passed, 2170 tests passed, 1 skipped, the four tests of tests/git-hooks/WI-0387.test.ts among them."
+        - id: WI-0387-20000000_EXEC-002
+          type: integration
+          testCaseRefs:
+            - WI-0387-10000000#test-case/WI-0387-10000000_TC-ACCEPTED
+            - WI-0387-10000000#test-case/WI-0387-10000000_TC-REFUSED
+            - WI-0387-10000000#test-case/WI-0387-10000000_TC-NUMERIC-PLAIN
+            - WI-0387-10000000#test-case/WI-0387-10000000_TC-OTHER-RULES
+          command: "node bin/cli.js work-item proof-check --work-item WI-0387 --json"
+          status: passed
+          result: "Fail-without-change proof at tip 30ee9ddde against merge base b32de4511, through STATE gate-run (.claude/.scratch/WI-0387/implementer-proof-check.json): ACCEPTED, REFUSED and NUMERIC-PLAIN fail without the production change; OTHER-RULES passes without it, as expected, because it pins behavior that stays. No test removed, no file with fewer tests."
+        - id: WI-0387-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0387-10000000#test-case/WI-0387-10000000_TC-DOCS
+          target: "The release version bullet of pre-push in SKILL.md section 7 and \"How the version is chosen\" in .docs/release-methodology.md"
+          status: passed
+          result: "Read both passages against WI-0387_REQ_002_AC_001 and prePush. SKILL.md names the case (baseline 0.Y.Z, highest completed impact major), the accepted versions (any 0.x version from 0.(Y+1).0 on, or 1.0.0) and the annotated tag of the accepted package.json version. The methodology says that pre-push does not require 1.0.0 in that case, names the same accepted versions and the tag, and leaves step 4, the computed version, unchanged. The sentence under \"Release gates\" names the exception."
+        - id: WI-0387-20000000_EXEC-004
+          type: cli-audit
+          testCaseRefs:
+            - WI-0387-10000000#test-case/WI-0387-10000000_TC-GATES
+          command: "yarn typecheck; yarn build; yarn test"
+          status: passed
+          result: "Each gate through STATE gate-run at 30ee9ddde, after the last edit of code, tests and documents: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (186 files, 2170 passed, 1 skipped). git diff master...HEAD -- tests/git-hooks.test.ts tests/foreign-repository-hooks.test.ts is empty. work-item paths-check reports no finding."
+    limitations:
+      - "The pre-push input is simulated: no remote was configured or contacted and nothing was pushed, so the tests prove the decision of the hook, not what a remote accepts."
+      - "A 0.x version is accepted as a plain 0.Y.Z version without leading zeros; a pre-release or build suffix is refused, as before."
+      - "The new finding names the version 1.0.0 and the lowest accepted 0.x version; its remediation leaves the choice of the version to the person who releases, so it gives the git tag command with <version>."
+      - "A repository bound to an installed bundle runs the hook of that bundle. The llm repository, from which the request came, commits a binding to bundle 0.20.0-ad9cb0b33f42, so it gets the change only after a bundle that holds it is bound there."
+      - "WI-0218 has to apply the accepted range to each pushed tag when it lands (WI-0387_REQ_001 amends WI-0218_REQ_001)."

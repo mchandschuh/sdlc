@@ -64,7 +64,12 @@ For the tip `T` of the primary branch:
    `X.Y.(Z+1)`. A `major` impact raises the major version also while it is `0`.
 5. Without an impact there is no release.
 
-A different version needs a changed `versionSuggestion`, made through the normal process before the release. There is no override.
+A different computed version needs a changed `versionSuggestion`, made through the normal process before the release. The
+computation has no override.
+
+`pre-push` does not require the computed version in one case (WI-0387). While `B` is `0.Y.Z` and the impact is `major`, it does
+not require `1.0.0`: it accepts a `package.json` version that is any `0.x` version from `0.(Y+1).0` on, or `1.0.0`, and requires
+the annotated tag of that version. The version this rule computes there is still `1.0.0`.
 
 ### The release commit and the tag
 
@@ -95,8 +100,9 @@ and `sdlc release create` runs them again, then R5 and R6 (WI-0217); each stops 
 - R3 and old records: complete work items up to WI-0040 that name `main` as their merge target do not pass today's validation on
   `master`. R3 checks only what was completed since the baseline, and those records were complete before release 0.18.0,
   so a baseline of 0.18.0 or later leaves them out. They are history and are not rewritten.
-- `pre-push` checks a release again when it is pushed, so one made by hand meets the same version rule. WI-0218 lets one push carry
-  several releases, each checked against its own previous release.
+- `pre-push` checks a release again when it is pushed, so one made by hand meets the same version rule, except in the one case
+  that "How the version is chosen" names. WI-0218 lets one push carry several releases, each checked against its own previous
+  release.
 
 ## Push strategy
 
