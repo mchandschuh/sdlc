@@ -42,7 +42,7 @@ configuring (`configuration`), daily Git and work-item use (`records-and-hooks`)
 
 | Goal of the request | Primary class | Also tested in |
 | --- | --- | --- |
-| (a) `scripts/install.mjs` run inside the target repository gives it what it needs for agentic sdlc work | C1 | C7 |
+| (a) `scripts/install.mjs` run inside the target repository gives it what it needs for agentic sdlc work | C1 | C5, C7 |
 | (b) the target repository is bound to a specific sdlc version | C2 | C1, C6, C7 |
 | (c) `scripts/launch.mjs` run from the target repository launches everything properly | C3 | C2 |
 | (d) a dedicated `sdlc-orchestrator.json` for repository-specific counts, caps and settings | C4 | C3 |
@@ -138,7 +138,7 @@ Complete before the class's work item starts, because the class tests their beha
 Also add or change behavior of this class, and are not prerequisites (titles in "Open work items at the recorded
 commit"):
 
-WI-0344, WI-0364, WI-0365, WI-0366, WI-0385.
+WI-0344, WI-0364, WI-0365, WI-0366, WI-0385, WI-0386.
 
 **Left to open work items** (the class does not repeat their tests):
 
@@ -187,13 +187,15 @@ session in it runs, that the user can see which version that is, and what happen
 - A hook runs only when the worktree holds `.sdlc/binding.json`; `pre-commit` and `pre-push` fail when the shim
   is missing (`scripts/install.mjs`, `shimBlock`; WI-0285).
 - A linked worktree uses the binding committed on its own branch (`.docs/release-methodology.md`).
-- `sdlc version` names the id and the source; `sdlc doctor` checks the binding, bundle and `PATH`.
+- `sdlc version` names the id and the source (`scripts/sdlc-shim.mjs`, `main`); `sdlc doctor` checks the binding,
+  bundle and `PATH` (`src/core/doctor.ts`, `runDoctor`).
 - `sdlc launch` picks the bound bundle. `scripts/launch.mjs` itself reads no binding.
 
 **Where the recorded commit is known to differ (source reading):**
 
-- BND-04: in a worktree cut before the first binding, hooks do nothing and `sdlc` falls back to
-  `current.json`.
+- BND-04: in a worktree cut before the first binding, hooks do nothing, and `sdlc` takes the binding of a
+  directory above the worktree when one has it and otherwise falls back to `current.json`
+  (`.docs/release-methodology.md`, "Versions and installation").
 - BND-10: `node <home>/<other id>/scripts/launch.mjs` run for the repository is not compared with its binding.
 - BND-12: a session keeps the state scripts of the bundle it was launched from, while `sdlc` resolves the
   binding on each call.
@@ -207,7 +209,7 @@ Complete before the class's work item starts, because the class tests their beha
 Also add or change behavior of this class, and are not prerequisites (titles in "Open work items at the recorded
 commit"):
 
-WI-0338, WI-0344, WI-0354, WI-0368, WI-0385.
+WI-0338, WI-0344, WI-0354, WI-0364, WI-0365, WI-0368, WI-0385, WI-0386.
 
 **Left to open work items** (the class does not repeat their tests):
 
@@ -275,11 +277,11 @@ Complete before the class's work item starts, because the class tests their beha
 Also add or change behavior of this class, and are not prerequisites (titles in "Open work items at the recorded
 commit"):
 
-WI-0160, WI-0161, WI-0175, WI-0193, WI-0194, WI-0217, WI-0229, WI-0230, WI-0240, WI-0241, WI-0271, WI-0306,
-WI-0308, WI-0310, WI-0316, WI-0325, WI-0329, WI-0333, WI-0334, WI-0335, WI-0336, WI-0341, WI-0342, WI-0346,
-WI-0347, WI-0348, WI-0349, WI-0350, WI-0351, WI-0352, WI-0354, WI-0357, WI-0369, WI-0370, WI-0371, WI-0372,
-WI-0374, WI-0375, WI-0376, WI-0377, WI-0378, WI-0379, WI-0380, WI-0381, WI-0382, WI-0384, WI-0389, WI-0390,
-WI-0392, WI-0393, WI-0394, WI-0395.
+WI-0160, WI-0161, WI-0175, WI-0193, WI-0194, WI-0200, WI-0217, WI-0229, WI-0230, WI-0240, WI-0241, WI-0271,
+WI-0306, WI-0308, WI-0310, WI-0316, WI-0325, WI-0329, WI-0333, WI-0334, WI-0335, WI-0336, WI-0339, WI-0341,
+WI-0342, WI-0343, WI-0346, WI-0347, WI-0348, WI-0349, WI-0350, WI-0351, WI-0352, WI-0354, WI-0357, WI-0363,
+WI-0368, WI-0369, WI-0370, WI-0371, WI-0372, WI-0374, WI-0375, WI-0376, WI-0377, WI-0378, WI-0379, WI-0380,
+WI-0381, WI-0382, WI-0383, WI-0384, WI-0389, WI-0390, WI-0392, WI-0393, WI-0394, WI-0395.
 
 **Left to open work items** (the class does not repeat their tests):
 
@@ -318,7 +320,7 @@ WI-0392, WI-0393, WI-0394, WI-0395.
 live, what each accepts, which wins, how a user sees the result, and what is said about a mistake.
 
 **Leaves to other classes:** how gates are run (C3); a committed key that another bound version does not know
-(C6); converting legacy files during an upgrade (C7).
+(C6); converting legacy files during an upgrade (C7); what a release does with its settings (C5).
 
 **Behavior at the recorded commit:** (SKILL.md, "Orchestrator configuration"; WI-0283, WI-0295)
 
@@ -350,7 +352,9 @@ Complete before the class's work item starts, because the class tests their beha
 Also add or change behavior of this class, and are not prerequisites (titles in "Open work items at the recorded
 commit"):
 
-WI-0333, WI-0334, WI-0335, WI-0336, WI-0340, WI-0358, WI-0374.
+WI-0333, WI-0334, WI-0335, WI-0336, WI-0339, WI-0340, WI-0343, WI-0346, WI-0350, WI-0356, WI-0357, WI-0358,
+WI-0359, WI-0360, WI-0361, WI-0362, WI-0363, WI-0365, WI-0374, WI-0378, WI-0380, WI-0381, WI-0386, WI-0392,
+WI-0395.
 
 **Left to open work items** (the class does not repeat their tests):
 
@@ -421,8 +425,9 @@ Complete before the class's work item starts, because the class tests their beha
 Also add or change behavior of this class, and are not prerequisites (titles in "Open work items at the recorded
 commit"):
 
-WI-0172, WI-0216, WI-0217, WI-0218, WI-0339, WI-0340, WI-0341, WI-0343, WI-0344, WI-0350, WI-0356, WI-0357,
-WI-0358, WI-0359, WI-0360, WI-0361, WI-0362, WI-0363, WI-0367, WI-0382, WI-0384, WI-0388.
+WI-0172, WI-0216, WI-0217, WI-0218, WI-0310, WI-0339, WI-0340, WI-0341, WI-0343, WI-0344, WI-0350, WI-0356,
+WI-0357, WI-0358, WI-0359, WI-0360, WI-0361, WI-0362, WI-0363, WI-0367, WI-0381, WI-0382, WI-0384, WI-0388,
+WI-0394.
 
 **Left to open work items** (the class does not repeat their tests):
 
@@ -465,7 +470,8 @@ running one does not change the behavior or validation of another, and the machi
 - Bundles are installed side by side and are read-only and verified (WI-0280, WI-0282).
 - Each repository has a binding and a registry entry; `--repository <name>` selects a registered one and
   refuses an ambiguous name (`scripts/sdlc-shim.mjs`; WI-0281).
-- Each bundle validates with its own schemas.
+- Each bundle validates with its own schemas unless a configuration selects another schema registry
+  (`scripts/build-bundle.mjs`, `COPIED_DIRECTORIES`; SKILL.md, "Current CLI boundary").
 - Shared by all versions: `<home>/config.json`, `current.json`, the registry, the steward lock, the
   shim, `<home>/bin/init.mjs` and the skill link `~/.claude/skills/sdlc` (`src/core/skill-links.ts`).
 - `gateConcurrency` limits gate runs of one repository's worktrees only (the state script's `gate-run`).
@@ -487,7 +493,8 @@ Complete before the class's work item starts, because the class tests their beha
 Also add or change behavior of this class, and are not prerequisites (titles in "Open work items at the recorded
 commit"):
 
-WI-0194, WI-0200, WI-0338, WI-0369, WI-0370, WI-0395.
+WI-0194, WI-0200, WI-0338, WI-0354, WI-0357, WI-0359, WI-0364, WI-0365, WI-0369, WI-0370, WI-0372, WI-0374,
+WI-0377, WI-0385, WI-0386, WI-0395.
 
 **Left to open work items** (the class does not repeat their tests):
 
@@ -554,7 +561,7 @@ Complete before the class's work item starts, because the class tests their beha
 Also add or change behavior of this class, and are not prerequisites (titles in "Open work items at the recorded
 commit"):
 
-WI-0338, WI-0344, WI-0353, WI-0354, WI-0365, WI-0386.
+WI-0338, WI-0344, WI-0353, WI-0354, WI-0364, WI-0365, WI-0369, WI-0371, WI-0383, WI-0384, WI-0385, WI-0386.
 
 **Left to open work items** (the class does not repeat their tests):
 
@@ -598,17 +605,22 @@ recorded commit. The `Request-Draft:` line of each filing commit holds the key.
 
 Filed work items: C1 WI-0397, C2 WI-0402, C3 WI-0398, C4 WI-0396, C5 WI-0400, C6 WI-0399, C7 WI-0401.
 
-Two further drafts in the queue await the user:
+Three further drafts in the queue await the user:
 
 - `WI-0244-implementer-installation-edit` corrects the request of WI-0397. That request says that a target
   repository has no `scripts/install.mjs` (`sdlc bootstrap` writes one), and its INS-09 asks for bind refusals
   that WI-0338 already asks for. Approve it.
 - `WI-0244-implementer-installation-2` was written as a replacement of the first draft, three minutes after
   that draft had already been filed. It would file a second work item for C1. Reject it.
+- `WI-0244-implementer-records-and-hooks-edit` adds to the request of WI-0400 that the release remote a push of
+  the primary branch may go to is left to WI-0172, as class C5 says. Approve it.
+
+An edit of a request can be applied only while its work item has no planning branch.
 
 ## Open work items at the recorded commit
 
-Every open work item and the classes whose behavior it adds or changes. An entry without a class says why.
+Every open work item and the classes whose behavior it adds or changes, judged from its request text or its
+requirements and owned paths. An entry without a class says why.
 
 | Work item | Status | Title | Classes |
 | --- | --- | --- | --- |
@@ -619,7 +631,7 @@ Every open work item and the classes whose behavior it adds or changes. An entry
 | WI-0175 | active | Let the dispatcher flag the steward and the stability improver after repeated failures | C3 |
 | WI-0193 | active | Agent scratch file names collide between rounds of the same role | C3 |
 | WI-0194 | active | Ensure steward can review other repositories | C3, C6 |
-| WI-0200 | planned | Script to poll human-questions for human operator to monitor | C6 |
+| WI-0200 | planned | Script to poll human-questions for human operator to monitor | C3, C6 |
 | WI-0211 | active | Give the hostile Git configuration guard's child runs a private temporary directory | none: the test suite of the sdlc repository only |
 | WI-0216 | active | Add sdlc release check: compute the next release version and check the release gates | C5 |
 | WI-0217 | planned | Add sdlc release create: make the release commit and annotated tag locally after the gates pass | C3, C5 |
@@ -632,7 +644,7 @@ Every open work item and the classes whose behavior it adds or changes. An entry
 | WI-0271 | planned | Agent guard: quotes in a comment or non-data heredoc body must not hide commands after a stripped data heredoc | C3 |
 | WI-0306 | active | Have the implementer finish only when sdlc work-item trace exits 0 | C3 |
 | WI-0308 | active | Dispatch ranking must not count a withdrawn work item as a waiter that raises the priority of the work items it depends on | C3 |
-| WI-0310 | planned | BUG: request drafts that do not parse are offered for approval, and approving one can only fail | C3 |
+| WI-0310 | planned | BUG: request drafts that do not parse are offered for approval, and approving one can only fail | C3, C5 |
 | WI-0316 | planned | Match glob entries of forbiddenFileWrites and forbiddenFileReads in scope-request checks | C3 |
 | WI-0317 | planned | Keep the test suite independent of a caller's SDLC_CONFIG | none: the test suite of the sdlc repository only |
 | WI-0325 | active | Add STATE gate-wait: wait for the result of gate runs already started, without watching process names | C3 |
@@ -643,65 +655,65 @@ Every open work item and the classes whose behavior it adds or changes. An entry
 | WI-0335 | planned | Model policy: trusted function worker, module pinning and mediated repository read | C3, C4 |
 | WI-0336 | planned | Model policy: dispatch integration, modelDecision evidence and policy snapshot lifecycle | C3, C4 |
 | WI-0338 | active | Resolve the primary branch in one place, with a primaryBranch setting | C1, C2, C3, C4, C5, C6, C7 |
-| WI-0339 | planned | Accept requests from an authorized program once, even when the response is lost | C5 |
+| WI-0339 | planned | Accept requests from an authorized program once, even when the response is lost | C3, C4, C5 |
 | WI-0340 | planned | Make sdlc release check work in any repository, with release settings and a first baseline | C4, C5 |
 | WI-0341 | planned | Make sdlc release create work in any repository, with a receipt and safe recovery | C3, C5 |
 | WI-0342 | planned | Define a supported way to start, watch and stop an unattended dispatcher | C3 |
-| WI-0343 | request only | Release automatically and push each release to its Git remote, with configurable checks that can block it | C5 |
+| WI-0343 | request only | Release automatically and push each release to its Git remote, with configurable checks that can block it | C3, C4, C5 |
 | WI-0344 | planned | Prove each adopted sdlc bundle from a clean installation, including upgrade and rollback | C1, C2, C5, C7 |
-| WI-0346 | planned | Run agents and controllers under separate, enforced identities | C3 |
+| WI-0346 | planned | Run agents and controllers under separate, enforced identities | C3, C4 |
 | WI-0347 | active | Have agents maintain and consult INDEX.md at the repository root for finding things, from code areas to research, documentation, concepts, guidelines and vision | C3 |
 | WI-0348 | request only | Define which decisions agents take themselves with a recorded default and which they ask the user | C3 |
 | WI-0349 | planned | Report the agent runs, rounds and waits of a work item that produced no progress, and the state of the main checkout that holds integrations | C3 |
-| WI-0350 | request only | Wire the reliability check commands into Git hooks and review gates once agents have used them | C3, C5 |
+| WI-0350 | request only | Wire the reliability check commands into Git hooks and review gates once agents have used them | C3, C4, C5 |
 | WI-0351 | planned | gate-run: hold one turn for a sequence of gates, and give a waiting integrator the next free turn | C3 |
 | WI-0352 | active | gate-run: do not make a record validation wait for a gate turn behind full-suite runs | C3 |
 | WI-0353 | planned | Set the primary branch at bind and install | C1, C7 |
-| WI-0354 | planned | Add sdlc install: set up a repository with one command, from a version tag, --latest or --latest-tag | C1, C2, C3, C7 |
-| WI-0356 | active | Release stage contract: design and schemas for stages, hooks, retries, environments and receipts | C5 |
-| WI-0357 | planned | Release stage runner: run pre, action and post invocations with retries, time limits and logs | C3, C5 |
+| WI-0354 | planned | Add sdlc install: set up a repository with one command, from a version tag, --latest or --latest-tag | C1, C2, C3, C6, C7 |
+| WI-0356 | active | Release stage contract: design and schemas for stages, hooks, retries, environments and receipts | C4, C5 |
+| WI-0357 | planned | Release stage runner: run pre, action and post invocations with retries, time limits and logs | C3, C4, C5, C6 |
 | WI-0358 | request only | Release configuration commands: init, show, validate, add, remove and move for .sdlc/release/ | C4, C5 |
-| WI-0359 | request only | Package stage and sdlc release deliver: hashed artifacts, a local package store and resumable delivery | C5 |
-| WI-0360 | request only | Publish stage: send a release's packages to several destinations with separate receipts | C5 |
-| WI-0361 | request only | GitHub Releases destination: publish a release's files to GitHub with the user's gh login | C5 |
-| WI-0362 | request only | Deploy stage: named environments with health checks, order and hooks | C5 |
-| WI-0363 | request only | Promote and roll back releases between environments | C5 |
-| WI-0364 | request only | Release installer files: install.sh and a single-file sdlc command | C1 |
-| WI-0365 | request only | Add sdlc update, and let sdlc install use release archives | C1, C7 |
+| WI-0359 | request only | Package stage and sdlc release deliver: hashed artifacts, a local package store and resumable delivery | C4, C5, C6 |
+| WI-0360 | request only | Publish stage: send a release's packages to several destinations with separate receipts | C4, C5 |
+| WI-0361 | request only | GitHub Releases destination: publish a release's files to GitHub with the user's gh login | C4, C5 |
+| WI-0362 | request only | Deploy stage: named environments with health checks, order and hooks | C4, C5 |
+| WI-0363 | request only | Promote and roll back releases between environments | C3, C4, C5 |
+| WI-0364 | request only | Release installer files: install.sh and a single-file sdlc command | C1, C2, C6, C7 |
+| WI-0365 | request only | Add sdlc update, and let sdlc install use release archives | C1, C2, C4, C6, C7 |
 | WI-0366 | request only | Release sdlc itself on merge: tag, push and publish the installer to GitHub | C1 |
 | WI-0367 | active | Bind a repository to a local sdlc checkout, and bind the sdlc repository to itself | C1, C2, C3, C5, C6, C7 |
-| WI-0368 | request only | Rebuild the sdlc checkout after each sdlc release, so the sdlc repository runs the released code | C2 |
-| WI-0369 | planned | Load per-repository agent definition overrides at launch | C3, C6 |
+| WI-0368 | request only | Rebuild the sdlc checkout after each sdlc release, so the sdlc repository runs the released code | C2, C3 |
+| WI-0369 | planned | Load per-repository agent definition overrides at launch | C3, C6, C7 |
 | WI-0370 | request only | Show which agent definitions are in force and record them with each run | C3, C6 |
-| WI-0371 | request only | Create, compare, apply and revert agent overrides, with their history | C3 |
-| WI-0372 | planned | Close the guard's shell-write gap for the sdlc home and agent overrides | C3 |
+| WI-0371 | request only | Create, compare, apply and revert agent overrides, with their history | C3, C7 |
+| WI-0372 | planned | Close the guard's shell-write gap for the sdlc home and agent overrides | C3, C6 |
 | WI-0373 | active | Update the agent metrics design: local run journal, optional Vector history and the definition that ran | none: a design document only |
-| WI-0374 | request only | Add the local run journal, its settings and the per-repository metrics switch | C3, C4 |
+| WI-0374 | request only | Add the local run journal, its settings and the per-repository metrics switch | C3, C4, C6 |
 | WI-0375 | request only | Record every agent run in the metrics journal | C3 |
 | WI-0376 | request only | Reconcile agent runs that have no recorded end | C3 |
-| WI-0377 | request only | Add `sdlc usage report`: usage, cost and outcomes from the metrics journal | C3 |
-| WI-0378 | request only | Export recorded agent runs to Vector | C3 |
+| WI-0377 | request only | Add `sdlc usage report`: usage, cost and outcomes from the metrics journal | C3, C6 |
+| WI-0378 | request only | Export recorded agent runs to Vector | C3, C4 |
 | WI-0379 | request only | Compare agent definitions by work-item complexity | C3 |
-| WI-0380 | request only | Trial agent override drafts in controlled experiments with two or more variants | C3 |
-| WI-0381 | request only | File proven agent overrides to the sdlc repository as `[steward-tested]` drafts | C3 |
+| WI-0380 | request only | Trial agent override drafts in controlled experiments with two or more variants | C3, C4 |
+| WI-0381 | request only | File proven agent overrides to the sdlc repository as `[steward-tested]` drafts | C3, C4, C5 |
 | WI-0382 | planned | Have the upgraded planner write agent-definition text as part of the requirements | C3, C5 |
-| WI-0383 | request only | Triage `[steward-tested]` drafts in batches and turn suitable ones into one agent-definition upgrade | none: runs in the sdlc repository on filed drafts |
-| WI-0384 | active | Let a request's dependsOn name work items in other repositories, and hold planning until they are planned | C3, C5, C6 |
-| WI-0385 | request only | Remove the machine-wide scripts/init.mjs (<home>/bin/init.mjs) and let the repository init script print the PATH code itself | C1, C2 |
-| WI-0386 | request only | sdlc upgrade command | C7 |
+| WI-0383 | request only | Triage `[steward-tested]` drafts in batches and turn suitable ones into one agent-definition upgrade | C3, C7 |
+| WI-0384 | active | Let a request's dependsOn name work items in other repositories, and hold planning until they are planned | C3, C5, C6, C7 |
+| WI-0385 | request only | Remove the machine-wide scripts/init.mjs (<home>/bin/init.mjs) and let the repository init script print the PATH code itself | C1, C2, C6, C7 |
+| WI-0386 | request only | sdlc upgrade command | C1, C2, C4, C6, C7 |
 | WI-0387 | planned | Remove requirement that push hook requires version tag 1.0.0 | C5 |
 | WI-0388 | active | work-item trace: recognize tests in C# test files | C5 |
 | WI-0389 | planned | BUG: the state script ignores the repository's configuration layers until a session has been launched | C3, C4 |
 | WI-0390 | request only | Design feature branches as merge targets, with a single integrator per merge-target branch | C3 |
 | WI-0391 | request only | Check the hostile Git configuration guard's time limit under overlapping suites and fit it if needed | none: the test suite of the sdlc repository only |
-| WI-0392 | request only | Recovery session 1/3: run a dedicated, confined Claude instance that can unblock a stuck work item | C3 |
+| WI-0392 | request only | Recovery session 1/3: run a dedicated, confined Claude instance that can unblock a stuck work item | C3, C4 |
 | WI-0393 | request only | Recovery session 2/3: let the dispatcher recommend and start a recovery session once the owner approves | C3 |
-| WI-0394 | request only | Recovery session 3/3: steward review of every recovery session, and [escape-hatch] drafts for root causes | C3 |
-| WI-0395 | request only | Restrict agentic access to directories in alignment with their expected duties | C3, C6 |
+| WI-0394 | request only | Recovery session 3/3: steward review of every recovery session, and [escape-hatch] drafts for root causes | C3, C5 |
+| WI-0395 | request only | Restrict agentic access to directories in alignment with their expected duties | C3, C4, C6 |
 
 ## Limitations
 
 - The classes and use cases come from reading the sources, documents and work-item records at the recorded
   commit, and from queued drafts where named. No installation was run.
-- The classification of open work items rests on their titles, scopes, owned paths or request texts. A work
-  item that is only a request can change its content when it is planned.
+- The classification of open work items rests on their request texts, or their objectives, requirements and
+  owned paths. A work item that is only a request can change its content when it is planned.
