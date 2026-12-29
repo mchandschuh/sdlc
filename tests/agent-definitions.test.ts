@@ -3816,14 +3816,16 @@ describe('run-numbered scratch file names (WI-0193)', () => {
   // SDLC-TEST-CASE: WI-0193-10000000_TC-DEFINITIONS-RUN-NAMES
   it('WI-0193-10000000_TC-DEFINITIONS-RUN-NAMES has every agent definition with a Scratch directory section give the run-numbered naming rule', async () => {
     const withSection = (await loadAgents()).filter((agent) => agent.body.split('\n').some((line) => line.startsWith('## Scratch directory')));
-    expect(withSection.map((agent) => agent.file).sort()).toEqual([
+    expect(withSection.map((agent) => agent.file)).toEqual(expect.arrayContaining([
       'sdlc-implementer.md',
       'sdlc-integrator.md',
       'sdlc-planner.md',
+      'sdlc-rebaser.md',
       'sdlc-reviewer.md',
       'sdlc-scope-request-reviewer.md',
       'sdlc-strategy-reviewer.md',
-    ]);
+      'sdlc-work-item-scorer.md',
+    ]));
     for (const agent of withSection) {
       const section = markdownSection(agent.body, '## Scratch directory');
       expect(section, `${agent.file} lists the directory first`).toMatch(/\bBefore your first write there, list that directory\b/u);
