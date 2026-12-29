@@ -4,7 +4,7 @@ taskUid: WI-0211-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0211-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the hostile guard's private child temporary directory
 objective: Independently review the WI-0211 change to tests/git-config-isolation.test.ts and its recorded evidence against the requirements, non-goals, and test strategy before merge.
 references:
@@ -50,7 +50,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -96,4 +96,252 @@ task:
       ref: .docs/work-items/WI-0211/steps/WI-0211-10000000-test-strategy.yaml
       purpose: Check each test case against the change and the recorded evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 2 review of branch tip 5454037f225e689880c3c3b1899c1e8ece05ab6d (WI-0211-guard-private-tmpdir, rebased on
+      master 6dfcd8b1f). The decision is accepted: no high finding. Round 1's FIND-001 is resolved: the negative control
+      of TC-PRIVATE-TMPDIR now asks the child for the probe entry only, and the test passes with 45000 entries in the
+      parent's temporary directory. The five acceptance criteria in force (WI-0211_REQ_001_AC_001,
+      WI-0211_REQ_002_AC_001 and AC_002, WI-0211_REQ_003_AC_001 and AC_002) are met. typecheck, build, the full suite and
+      both validations pass, work-item trace has no gap and the guard's assertions are unchanged. FIND-002 stays waived;
+      one new lesser finding (FIND-003) predates this work item and already has a draft. Round 1 reviewed 1f3384d5b and
+      requested changes. The change touches no escalation area: the primary branch holds no guidelines file.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: >-
+          Evaluated against the requirements in force, not the older wording of this criterion (FIND-002).
+          WI-0211_REQ_001_AC_001 (as amended by 72df152c6, 98d9e11ed before the last rebase) is met: the result names
+          tests/git.test.ts, the test 'cleans the temporary index when isolated client setup fails', its first failure
+          line and the shared temporary directory, and says run a1's own failure was not observed. The reviewer forced
+          the same failure on the final test file (EVID-008). WI-0211_REQ_002_AC_001 is met: both child runs receive
+          TMPDIR naming scratch/child-tmp, created before they start, and TC-PRIVATE-TMPDIR proves it with a child
+          process, its negative control now independent of the size of the shared directory (EVID-007).
+          WI-0211_REQ_002_AC_002 is met: two side-by-side full-suite runs of the final blob are recorded with their times
+          and the guard passing, and the established resource is the temporary directory, so its conditional clause does
+          not apply.
+        evidenceRefs:
+          - WI-0211-20000000#result/implementation
+          - EVID-004
+          - EVID-007
+          - EVID-008
+          - EVID-009
+        findingRefs:
+          - "#finding/WI-0211-30000000_FIND-001"
+          - "#finding/WI-0211-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: >-
+          WI-0211_REQ_003_AC_001 is met: no assertion, title or marker of the WI-0068 or WI-0115 tests changes,
+          GUARDED_FILES and both child commands are unchanged, no skip, retry or concurrency limit is added, and
+          TC-HOSTILE-CONTROL passed. WI-0211_REQ_003_AC_002 is met at the reviewed tip: the only path changed outside
+          .docs/work-items/WI-0211/ is tests/git-config-isolation.test.ts, and typecheck, build, the full suite and
+          work-item validate exit 0.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-006
+        findingRefs:
+          - "#finding/WI-0211-30000000_FIND-003"
+    findings:
+      - id: WI-0211-30000000_FIND-001
+        severity: required
+        status: resolved
+        message: >-
+          High, round 1. The test WI-0211-10000000_TC-PRIVATE-TMPDIR started a child with TMPDIR set to the parent
+          suite's temporary directory, the host's shared /tmp, and had it print every entry of that directory through
+          execFile with the default maxBuffer of 1 MiB. With 45000 entries of 22 characters the unchanged test failed
+          with 'child process failed: stdout maxBuffer length exceeded', a dependence on the shared temporary directory of
+          the kind the work item removes. Round 2 disposition: resolved in 5454037f2. childTemporaryDirectory takes an
+          optional entry name, the child filters its listing to it, and the negative control passes the probe's name, so
+          its output no longer grows with the directory. The output limit is not raised. The assertion that a child which
+          keeps the parent's TMPDIR sees the probe is unchanged, and the reviewer's run with 45000 entries passes the test
+          (EVID-007). The gates and two overlapping runs are recorded for the new final file.
+        requestedChange: >-
+          Keep the negative control's assertion, that a child which keeps the parent's TMPDIR sees the probe entry, and
+          make its outcome independent of how many entries that directory holds (the listing of the private directory is
+          already bounded). Show the test passing with a parent temporary directory of at least 45000 entries. Then
+          record the gates, and TC-OVERLAPPING-RUNS for the new final change (WI-0211_REQ_002_AC_002), in the
+          implementation result.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/git-config-isolation.test.ts
+          - WI-0211-10000000#test-case/WI-0211-10000000_TC-PRIVATE-TMPDIR
+        evidenceRefs:
+          - EVID-003
+          - EVID-007
+      - id: WI-0211-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: >-
+          Lesser, not pursued. Text that the amendment could not reach still asks for the old wording or names an older
+          state: this task's CRIT-001, the work item's objective and scope entry establish-failing-child-test, the
+          strategy's intent statements and coverage rationale, and the implementation task's OBJ-001 ask for run a1's kind
+          of failing child test from WI-0115's summary or a kept report under overlapping runs; non-goal
+          other-files-unchanged names five guarded files, while commit 4933b9629 made them
+          tests/git-config-canary.test.ts and tests/git.test.ts, so the canary is in no forbiddenFileWrites entry. No
+          effect on this change: the requirements in force are what work-item amendments reports, and the branch changes
+          neither guarded file. Not drafted: the stale records end with this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - WI-0211#work-item.json#requirement/WI-0211_REQ_001
+        evidenceRefs:
+          - EVID-006
+      - id: WI-0211-30000000_FIND-003
+        severity: advisory
+        status: waived
+        message: >-
+          Lesser, predates this work item (the control run's own config has no .claude/.scratch exclude, on master as on
+          the branch). With a full copy of the tree under the worktree's .claude/.scratch, the control run collects the
+          copy's canary too and TC-HOSTILE-CONTROL fails with 'expected 8 to be 4' (EVID-010). Not fixed here. Already
+          drafted as WI-0388-sdlc-reviewer-canary-control-collects-scratch, awaiting approval, so no second draft. Not
+          pursued, seen in the same session: with TMPDIR set inside the repository itself, TC-HOSTILE-GUARD and
+          TC-HOSTILE-CONTROL fail on the live-work-items guard, also with master's test file; the configured gates set
+          no TMPDIR.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/git-config-isolation.test.ts
+        evidenceRefs:
+          - EVID-010
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0211-20000000#result/implementation
+        claim: >-
+          The reviewer read `git diff master...HEAD` and the whole test file at 5454037f2 (test blob 776625ab2). The test
+          diff removes six lines (two import lines, the doc comment, signature and return of hostileChildEnvironment, and
+          the line of beforeAll that built the environment), all replaced; none holds an assertion. The round 1 rework
+          changes only the helper and the negative control the branch had added.
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0211-20000000#result/implementation
+        claim: >-
+          At 5454037f2 in the WI-0211 worktree, each gate through `STATE gate-run --work-item WI-0211 --agent
+          sdlc-reviewer`: yarn typecheck exit 0, yarn build exit 0, `yarn test` with a JSON report exit 0 (167 files, 2045
+          tests, 2044 passed, 0 failed, 1 skipped: WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA). TC-HOSTILE-GUARD,
+          TC-HOSTILE-CONTROL, TC-SYSTEM-CONFIG-SKIPPED, both WI-0115 cases and TC-PRIVATE-TMPDIR passed. The suite ran
+          2026-12-28T23:41:03Z to 23:49:50Z, while gate runs of other work items executed (gate events). `STATE validate`
+          and `node ./bin/cli.js work-item validate --work-item WI-0211 --json` report valid
+          (.claude/.scratch/WI-0211/reviewer-r2-suite.json and reviewer-r2-gate-*.txt).
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0211-20000000#result/implementation
+        claim: >-
+          Round 1, on the file before the rework (blob ad4600939): TC-PRIVATE-TMPDIR with a parent temporary directory of
+          45000 files exited 1 with 'child process failed: stdout maxBuffer length exceeded'
+          (.claude/.scratch/WI-0211/reviewer-r1-bigtmp-run.txt).
+        tier: component
+        source: agent
+      - id: EVID-004
+        kind: artifact
+        ref: WI-0211-20000000#result/implementation
+        claim: >-
+          The implementer's artifacts match the record. Overlapping runs: both started 2026-12-28T23:05:46Z on blob
+          776625ab2, each 2045 tests with 2044 passed and 1 skipped, the guard taking 2.7 s and 3.0 s and the control
+          passing. Baseline: 65 guard runs (33 full-suite, 32 single-file) all passed, each overlapped by another of them,
+          34 s to 96 s. The rework's failing and passing runs with the large directory and the mutation run read as
+          recorded.
+        tier: inspection
+        source: agent
+      - id: EVID-005
+        kind: command
+        ref: WI-0211-20000000#result/implementation
+        claim: >-
+          `work-item proof-check` through `STATE gate-run` reports passes-without-change for TC-PRIVATE-TMPDIR (fails 0,
+          not-run 0). The implementer's reason holds: the change and the test share one file. The recorded mutation (TMPDIR
+          removed from hostileChildEnvironment) fails at 'expected undefined to be defined'.
+        tier: cli-audit
+        source: host
+      - id: EVID-006
+        kind: repository-state
+        ref: WI-0211-20000000#result/implementation
+        claim: >-
+          plan-currency reports WI-0105 (tests/git.test.ts), WI-0115 and commit 4933b9629 (both the changed test file)
+          since the plan landed; the branch holds all three and keeps WI-0115's failure summary. amendments was run for
+          WI-0211, WI-0068, WI-0105 and WI-0115. paths-check: 5 changed paths, no finding. trace: 13 rows, 0 gaps.
+          evidence-check before this record: one finding, evidence-stale, because the round 1 record was older than
+          5454037f2; this record supersedes it. `work-item merge-check` is not registered in this build. Master moved past
+          the merge base 6dfcd8b1f (c0a99f74c at the last look); its later commits change no path the branch changes, and
+          `git merge-tree` of master and the tip reports no conflict.
+        tier: cli-audit
+        source: repository
+      - id: EVID-007
+        kind: test
+        ref: WI-0211-20000000#result/implementation
+        claim: >-
+          Through `STATE gate-run`, the whole guard file with TMPDIR naming a directory of 45000 files with 22-character
+          names: WI-0211-10000000_TC-PRIVATE-TMPDIR passed. TC-HOSTILE-GUARD and TC-HOSTILE-CONTROL failed in that run for
+          two reasons of the reviewer's setup, not of the change: that directory was inside the repository, and a scratch
+          copy of the tree existed (FIND-003). The run therefore does not show the whole guard passing with a large
+          temporary directory (.claude/.scratch/WI-0211/reviewer-r2-bigtmp-run.txt).
+        tier: component
+        source: agent
+      - id: EVID-008
+        kind: test
+        ref: WI-0211-20000000#result/implementation
+        claim: >-
+          Forced reproduction repeated through `STATE gate-run` on a copy of the tip with tests/git.test.ts of 28c4e555f^
+          (blob aa38e2e03), while git-index-noise-* directories were created in the parent's temporary directory. With
+          master's test file (blob 72a8eda3b) TC-HOSTILE-GUARD failed on 'cleans the temporary index when isolated client
+          setup fails' ("AssertionError: expected [ 'git-index-noise-4riKH0', …(6) ] to deeply equal []"; 45630 entries
+          created); with the final test file (blob 776625ab2) the guard, the control and TC-PRIVATE-TMPDIR passed (48326
+          created) (.claude/.scratch/WI-0211/reviewer-r2-repro.sh and reviewer-r2-repro.txt).
+        tier: cli-audit
+        source: agent
+      - id: EVID-009
+        kind: other
+        ref: WI-0211#work-item.json#requirement/WI-0211_REQ_001
+        claim: >-
+          The user approval the amendment rests on was read in the session transcript
+          e8f253f8-3e94-4bac-a513-6df4a4e94ed2.jsonl. Line 168, assistant, 2026-12-28T18:15:58Z, quotes the proposed
+          wording of WI-0211_REQ_001_AC_001, identical to the recorded description apart from backticks, and ends "Do you
+          approve that amendment to WI-0211, with the forced reproduction recorded in its implementation result and a
+          separate request filed for the time-limit failure?". Line 171, user, 2026-12-28T18:18:54Z, origin human, typed:
+          "Perform the required actions and complete the process of getting this merged into master in this session".
+          The reviewer reads that reply as approval. It covers that criterion's wording; the new wording of the
+          requirement and of the test case was not shown to the user.
+        tier: inspection
+        source: host
+      - id: EVID-010
+        kind: test
+        ref: WI-0211-20000000#result/implementation
+        claim: >-
+          Through `STATE gate-run`, `-t HOSTILE-CONTROL` in a copy of the tip holding a second full copy under its own
+          .claude/.scratch: 'AssertionError: expected 8 to be 4'
+          (.claude/.scratch/WI-0211/reviewer-r2-control-copy.sh and reviewer-r2-control-copy.txt). Without such a copy the
+          control passed in the full suite (EVID-002). The copies were removed.
+        tier: component
+        source: agent
+    limitations:
+      - The reviewer is an agent working in a separate pass, not an independent human review.
+      - >-
+        The amended WI-0211_REQ_001_AC_001 asks less than the request's sentence 'First establish the failing child test'.
+        It rests on the user's approval (EVID-009), not on the request.
+      - >-
+        Run a1's own failing test is not known. The recorded overlapping runs ran at a load far below the load of up to
+        106 the request reports for run a1. The guard's time limits are unchanged and are filed as WI-0391.
+      - >-
+        TC-PRIVATE-TMPDIR reads the environment variable the tests share, not the options runVitest passes to the child
+        runs; that they are the same was checked by reading the code.
+      - >-
+        The gates ran on the branch as it is, behind master; the gates on the tree merged with the later commits are the
+        integrator's.
+    nonClaims:
+      - This review does not show what failed run a1, or that the guard cannot fail under other load.
+      - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0211-30000000_EXEC-REVIEW-2
+      status: succeeded
