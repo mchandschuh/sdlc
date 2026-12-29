@@ -1,6 +1,6 @@
 ---
 title: "Release installer files: install.sh and a single-file sdlc command"
-priority: high
+priority: urgent
 authoredBy: Claude Code session (owner request)
 fromRepository: sdlc
 dependsOn:
