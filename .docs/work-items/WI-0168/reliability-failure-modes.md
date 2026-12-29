@@ -11,10 +11,11 @@ remedies are asked for by work items; the failure modes and the work items are l
 for a qualified work item and `sdlc work-item list --json` on master for the rest. A work item that has only a
 `work-item-request.md` there is `written` and counts as not complete. The report was first written when this commit
 had the id `31e56b70fd94f43b2a2ce3927e825eab3a231055`; master's history was rewritten on 2026-12-23 to replace
-home-directory paths, and the statuses read at both ids are the same.
+home-directory paths, and the statuses read at both ids are the same. One named work item did not exist at this commit:
+WI-0313 (FM-09), which the request filer filed on 2026-12-04 from a draft of another author, not of this work item.
 
 **What has changed since.** The report describes the repository at the status commit, and its present-tense statements
-are about that commit. On 2026-12-23 (master `5e546478e`), 35 of the 40 existing work items that the table below names
+are about that commit. On 2026-12-23 (master `5e546478e`), 36 of the 41 existing work items that the table below names
 as addressing a failure mode were complete, and so were the work items filed as D2, D3 and D7, so a statement that
 something is missing or unchecked may no longer hold.
 
@@ -72,9 +73,9 @@ this report:
 | FM-04 | Controls bypassed through gaps in the guard's own parsing | G-RAIL, G-RES | WI-0102, WI-0196, WI-0198, WI-0199, WI-0245, WI-0249, WI-0271 | D7 | partial, rest filed |
 | FM-05 | Loops and stalls that nothing counts | G-RES, G-HUM | WI-0175, WI-0241 | D4 | partial, rest filed |
 | FM-06 | The operator as the bottleneck | G-HUM, G-RES | WI-0161, WI-0173, WI-0178, WI-0205, WI-0206, WI-0231, WI-0252 | D6 | partial, rest filed |
-| FM-07 | Plans and requirements overtaken by later landings | G-RAIL, G-HUM | WI-0171, WI-0214, WI-0259, WI-0260 | D8 | partial, rest filed |
+| FM-07 | Plans and requirements overtaken by later landings | G-RAIL, G-HUM | WI-0214, WI-0259, WI-0260 | D8 | partial, rest filed |
 | FM-08 | Concurrent writers on shared state | G-RES | WI-0127, WI-0203, WI-0204 | D4 | partial, rest filed |
-| FM-09 | False failures from resource contention | G-RES, G-HUM | WI-0106, WI-0209, WI-0210, WI-0211, WI-0228 | none | complete |
+| FM-09 | False failures from resource contention | G-RES, G-HUM | WI-0106, WI-0177, WI-0209, WI-0210, WI-0211, WI-0228, WI-0247 | none; the rest is in WI-0313, which this work item did not file | partial, rest in WI-0313 |
 | FM-10 | Requests outside the vision, scope or bounds are planned and built | G-VIS | WI-0263, WI-0264, WI-0265, WI-0266, WI-0267, WI-0268, WI-0269, WI-0270, WI-0272 | none | complete |
 
 Wiring the check commands of D1 to D4, D7 and D8 into Git hooks and review gates is one more filed request, D9. It is
@@ -279,8 +280,7 @@ merged: its "Observed need" names its failure modes by identifier and title, cit
 - **Goals.** G-RAIL (work built to an outdated plan), G-HUM (the flags it causes).
 - **Addressed by.** Existing: WI-0259 (planned; a traceable process for amending requirements of earlier work items), WI-0260
   (written; agents read `sdlc work-item new` text as the draft pathway), WI-0214 (active; an implementer may request
-  amendments to its own criteria), WI-0171 (active; the reverse dependency map). They give a way to resolve a conflict
-  once found; none finds it early. Rest filed: D8.
+  amendments to its own criteria). They give a way to resolve a conflict once found; none finds it early. Rest filed: D8.
 
 ### FM-08 Concurrent writers on shared state
 
@@ -309,17 +309,31 @@ merged: its "Observed need" names its failure modes by identifier and title, cit
 - **Sources.** [P9] on flaky tests and their causes (timeouts, order and resource dependence); [P5] "Handling Overload". In
   this repository: `.docs/process-reviews/2026-11-29.md`, issue "Suites of concurrent agents make each
   other fail" (8 of 27 runs; load average 27 to 55 on 18 CPUs); WI-0106's request (cli tests time out under agent load);
-  WI-0209's and WI-0210's requests (WI-0137's measurements: 14 of 18 overlapped runs failed one test).
-- **In this repository.** `STATE gate-run` limits concurrent gate runs (WI-0108, complete). The remaining causes are
-  fixed time limits and a test that changes the working directory. WI-0137's report
+  WI-0209's and WI-0210's requests (WI-0137's measurements: 14 of 18 overlapped runs failed one test);
+  `.docs/process-reviews/2026-11-30.md`, issue "Load measurements ran beside other work items' gate runs" (load
+  measurements that agents ran outside `STATE gate-run`: 6 of 27 full-suite gate runs that were at least half inside a
+  measurement batch failed, against 6 of 47 others; the review says that the overlap is shown and the cause of each
+  failure is not).
+- **In this repository.** `STATE gate-run` limits concurrent gate runs (WI-0108, complete). The recorded causes that
+  remain are of two kinds. First, tests that fail beside other suites: fixed time limits, a timed-out test that moves
+  the working directory and a nested run that shares the temporary directory. WI-0137's report
   (`.docs/work-items/WI-0137/test-concurrency-report.md`, "Groups, causes and solutions") maps each measured group to a
   work item: G1 (fixed time limits) to WI-0104 (complete) for two tests, WI-0106 for two and WI-0209 for the other
   thirteen; G2 (the shared temporary directory) to WI-0105 (complete); G3 (a timed-out test moves the working
-  directory) to WI-0210; G4 (the hostile-configuration guard's nested run) to WI-0211.
+  directory) to WI-0210; G4 (the hostile-configuration guard's nested run) to WI-0211. Second, load that the limit does
+  not count or hold back: `STATE primary-gates` (WI-0228), the steward's suite run outside `STATE gate-run` (WI-0247), a
+  forwarded signal that ends only the shell and leaves a gate running while its turn is free (WI-0177), and the load
+  measurements that agents run beside other work items' gate runs (the process review above).
 - **Goals.** G-RES, G-HUM (each false failure is a flag).
 - **Addressed by.** Existing: WI-0106 (active), WI-0209 (planned), WI-0210 (planned), WI-0211 (planned), WI-0228 (planned; keeps
-  `STATE primary-gates` inside the concurrency limit). With the two complete items above they cover every group that
-  WI-0137 measured; no filed request.
+  `STATE primary-gates` inside the concurrency limit), WI-0177 (planned; a forwarded signal reaches every process of the
+  gate) and WI-0247 (written; the steward runs the suite through `STATE gate-run`). With WI-0104 and WI-0105 (complete),
+  WI-0106 and WI-0209 to WI-0211 cover every group that WI-0137 measured. None of the seven asks for load measurements
+  to be kept from other work items' gate runs; at the status commit only a request draft that waited for approval did
+  (`WI-0166-steward-load-measurement-beside-gates`). Rest: WI-0313 (keep an agent's deliberate load measurements from
+  running beside other work items' gate runs), which was filed from that draft on 2026-12-04 and was complete on master
+  `5e546478e`. It did not exist at the status commit, and this work item did not file it; this work item files no request
+  for FM-09, which would duplicate WI-0313.
 
 ### FM-10 Requests outside the vision, scope or bounds are planned and built
 
@@ -344,7 +358,8 @@ merged: its "Observed need" names its failure modes by identifier and title, cit
 
 ## Related material that is not counted
 
-These are not work items, so they are not named as addressing a failure mode above. They are listed so that the user can
+These were not work items at the status commit, so they are not named as addressing a failure mode above (except where
+a failure mode names the work item filed from a draft). They are listed so that the user can
 see where filed requests meet them.
 
 - `.docs/roadmaps/2026-12-01/`, roadmap requests 1102 (`sdlc work-item merge-check`) and 1103 (`completion-check`) of phase
@@ -353,17 +368,18 @@ see where filed requests meet them.
   disposition of evidence) and D3 (changed paths) are narrower commands that those reports can call, and the phase
   decision of the roadmap should name them when it is made. Roadmap phase 03 (interruption-safe agents) and phase 06
   (planning context) propose related requests that no filed request here duplicates.
-- Request drafts waiting in `requires-approval/` on the status date that relate to a failure mode and are not work items:
-  `WI-0237-steward-config-edit-stops-integration` (FM-08), `WI-0149-steward-draft-approvals-stop-dispatch` (FM-06),
-  `WI-0127-sdlc-reviewer-implementer-trace-exit-zero` (FM-02), `WI-0166-steward-load-measurement-beside-gates` (FM-09).
-  Two of the filed requests meet waiting drafts at a line of an agent definition, and the second one planned adjusts:
+- Request drafts waiting in `requires-approval/` on the status date that relate to a failure mode and were not work items:
+  `WI-0237-steward-config-edit-stops-integration` (FM-08; rejected since), `WI-0149-steward-draft-approvals-stop-dispatch`
+  (FM-06; filed since as WI-0309) and `WI-0127-sdlc-reviewer-implementer-trace-exit-zero` (FM-02; filed since as WI-0306).
+  The draft `WI-0166-steward-load-measurement-beside-gates`, filed since as WI-0313, is named under FM-09.
+  Two of the filed requests meet such drafts at a line of an agent definition, and the second one planned adjusts:
   D2 asks the implementer definition to run `evidence-check` before `implemented`, as
   `WI-0127-sdlc-reviewer-implementer-trace-exit-zero` asks it to run `sdlc work-item trace` and finish only on exit 0 (D2
   reuses the trace result as one finding and does not change the trace); D4 asks the steward definition to run its report
-  in each review, as `WI-0194-implementer-steward-issue-kinds` asks it to classify wasted time and rework by hand from
-  events (D4 gives it one command for the runs-without-progress part, and the draft changes no command). D6 and
-  `WI-0194-implementer-steward-issue-kinds` both give the steward counting duties: D6 counts questions by class and
-  decisions recorded, the draft counts the five kinds of issue per repository.
+  in each review, as `WI-0194-implementer-steward-issue-kinds` (filed since as WI-0314) asks it to classify wasted time
+  and rework by hand from events (D4 gives it one command for the runs-without-progress part, and the draft changes no
+  command). D6 and `WI-0194-implementer-steward-issue-kinds` both give the steward counting duties: D6 counts questions
+  by class and decisions recorded, the draft counts the five kinds of issue per repository.
 
 ## Considered and not catalogued
 
