@@ -1,0 +1,1000 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.handschuh.dev/sdlc/release-event/v1",
+  "title": "SDLC Release Event v1",
+  "description": "The JSON an invocation receives on standard input: its stage, step and phase, its id, the attempt number, the key the attempts share, the release description, and what earlier invocations returned.",
+  "type": "object",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ReleaseEvent"
+    },
+    {
+      "$ref": "#/$defs/PackageEvent"
+    },
+    {
+      "$ref": "#/$defs/PublishEvent"
+    },
+    {
+      "$ref": "#/$defs/DeployEvent"
+    }
+  ],
+  "$defs": {
+    "Result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "duration",
+        "attempts"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "success",
+            "failure"
+          ],
+          "description": "Whether the step or stage succeeded before its post phase. A cancelled run is a failure.",
+          "examples": [
+            "success"
+          ]
+        },
+        "duration": {
+          "type": "number",
+          "minimum": 0,
+          "description": "The seconds the step or stage took before its post phase.",
+          "examples": [
+            12.5
+          ]
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The number of attempts of the last pre or action invocation that ran, or of the built-in action; 0 when nothing was attempted.",
+          "examples": [
+            2
+          ]
+        }
+      },
+      "description": "The result of the action a post invocation follows.",
+      "examples": [
+        {
+          "status": "success",
+          "duration": 12.5,
+          "attempts": 2
+        }
+      ]
+    },
+    "HookContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "phase",
+        "attempt",
+        "key"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "https://schemas.handschuh.dev/sdlc/release-config/v1#/$defs/InvocationId",
+          "description": "The id of the invocation.",
+          "examples": [
+            "repository-1"
+          ]
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The number of this attempt, from 1.",
+          "examples": [
+            1
+          ]
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The key that every attempt of this invocation in this run shares.",
+          "examples": [
+            "f3a1c6"
+          ]
+        },
+        "phase": {
+          "enum": [
+            "pre",
+            "action"
+          ],
+          "description": "The phase.",
+          "examples": [
+            "action"
+          ]
+        }
+      },
+      "description": "The invocation of the pre or action phase that receives the event.",
+      "examples": [
+        {
+          "id": "repository-1",
+          "phase": "action",
+          "attempt": 1,
+          "key": "f3a1c6"
+        }
+      ]
+    },
+    "PostContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "phase",
+        "attempt",
+        "key",
+        "result"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "https://schemas.handschuh.dev/sdlc/release-config/v1#/$defs/InvocationId",
+          "description": "The id of the invocation.",
+          "examples": [
+            "repository-1"
+          ]
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The number of this attempt, from 1.",
+          "examples": [
+            1
+          ]
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The key that every attempt of this invocation in this run shares.",
+          "examples": [
+            "f3a1c6"
+          ]
+        },
+        "phase": {
+          "const": "post",
+          "description": "The phase.",
+          "examples": [
+            "post"
+          ]
+        },
+        "result": {
+          "$ref": "#/$defs/Result",
+          "description": "The result, the duration and the number of attempts of what ran before.",
+          "examples": [
+            {
+              "status": "success",
+              "duration": 12.5,
+              "attempts": 2
+            }
+          ]
+        }
+      },
+      "description": "The invocation of the post phase that receives the event.",
+      "examples": [
+        {
+          "id": "alert",
+          "phase": "post",
+          "attempt": 1,
+          "key": "9b02de",
+          "result": {
+            "status": "success",
+            "duration": 12.5,
+            "attempts": 2
+          }
+        }
+      ]
+    },
+    "InvocationContext": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/HookContext"
+        },
+        {
+          "$ref": "#/$defs/PostContext"
+        }
+      ],
+      "description": "The invocation that receives the event.",
+      "examples": [
+        {
+          "id": "repository-1",
+          "phase": "action",
+          "attempt": 1,
+          "key": "f3a1c6"
+        },
+        {
+          "id": "alert",
+          "phase": "post",
+          "attempt": 1,
+          "key": "9b02de",
+          "result": {
+            "status": "success",
+            "duration": 12.5,
+            "attempts": 2
+          }
+        }
+      ]
+    },
+    "EarlierValues": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "id",
+        "values"
+      ],
+      "properties": {
+        "step": {
+          "$ref": "https://schemas.handschuh.dev/sdlc/release-config/v1#/$defs/StepName",
+          "description": "The step of that invocation; absent for an invocation of the stage.",
+          "examples": [
+            "build"
+          ]
+        },
+        "phase": {
+          "enum": [
+            "pre",
+            "action",
+            "post"
+          ],
+          "description": "The phase of that invocation.",
+          "examples": [
+            "action"
+          ]
+        },
+        "id": {
+          "$ref": "https://schemas.handschuh.dev/sdlc/release-config/v1#/$defs/InvocationId",
+          "description": "The id of that invocation.",
+          "examples": [
+            "repository-1"
+          ]
+        },
+        "values": {
+          "$ref": "https://schemas.handschuh.dev/sdlc/release-invocation-output/v1#/$defs/Values",
+          "description": "The JSON it returned.",
+          "examples": [
+            {
+              "imageDigest": "sha256:0123"
+            }
+          ]
+        }
+      },
+      "description": "The JSON one earlier invocation returned.",
+      "examples": [
+        {
+          "step": "build",
+          "phase": "action",
+          "id": "repository-1",
+          "values": {
+            "imageDigest": "sha256:0123"
+          }
+        }
+      ]
+    },
+    "ReleaseEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "stage",
+        "invocation",
+        "release"
+      ],
+      "properties": {
+        "schema": {
+          "const": "https://schemas.handschuh.dev/sdlc/release-event/v1",
+          "description": "The schema identifier of release-event/v1.",
+          "examples": [
+            "https://schemas.handschuh.dev/sdlc/release-event/v1"
+          ]
+        },
+        "stage": {
+          "const": "release",
+          "description": "The stage.",
+          "examples": [
+            "release"
+          ]
+        },
+        "step": {
+          "enum": [
+            "check",
+            "create",
+            "push"
+          ],
+          "description": "The step the invocation belongs to; absent for an invocation of the stage itself.",
+          "examples": [
+            "check"
+          ]
+        },
+        "invocation": {
+          "$ref": "#/$defs/InvocationContext",
+          "description": "The invocation that receives the event.",
+          "examples": [
+            {
+              "id": "repository-1",
+              "phase": "action",
+              "attempt": 1,
+              "key": "f3a1c6"
+            }
+          ]
+        },
+        "release": {
+          "$ref": "https://schemas.handschuh.dev/sdlc/release-description/v1",
+          "description": "The release.",
+          "examples": [
+            {
+              "schema": "https://schemas.handschuh.dev/sdlc/release-description/v1",
+              "repository": "github.com/example/app",
+              "branch": "main",
+              "sourceCommit": "0123456789abcdef0123456789abcdef01234567",
+              "version": "1.4.0",
+              "previousRelease": {
+                "version": "1.3.0",
+                "commit": "0123456789abcdef0123456789abcdef01234567",
+                "source": "tag"
+              },
+              "completedWorkItems": [
+                {
+                  "id": "WI-0001",
+                  "impact": "minor"
+                }
+              ],
+              "commit": "0123456789abcdef0123456789abcdef01234567",
+              "tag": {
+                "name": "1.4.0",
+                "object": "0123456789abcdef0123456789abcdef01234567"
+              },
+              "remote": "origin"
+            }
+          ]
+        },
+        "previous": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EarlierValues"
+          },
+          "description": "The JSON that earlier invocations of this run returned, in run order.",
+          "examples": [
+            [
+              {
+                "step": "build",
+                "phase": "action",
+                "id": "repository-1",
+                "values": {
+                  "imageDigest": "sha256:0123"
+                }
+              }
+            ]
+          ]
+        }
+      },
+      "description": "The event of an invocation of the release stage.",
+      "examples": [
+        {
+          "schema": "https://schemas.handschuh.dev/sdlc/release-event/v1",
+          "stage": "release",
+          "step": "check",
+          "invocation": {
+            "id": "repository-1",
+            "phase": "action",
+            "attempt": 1,
+            "key": "f3a1c6"
+          },
+          "release": {
+            "schema": "https://schemas.handschuh.dev/sdlc/release-description/v1",
+            "repository": "github.com/example/app",
+            "branch": "main",
+            "sourceCommit": "0123456789abcdef0123456789abcdef01234567",
+            "version": "1.4.0",
+            "previousRelease": {
+              "version": "1.3.0",
+              "commit": "0123456789abcdef0123456789abcdef01234567",
+              "source": "tag"
+            },
+            "completedWorkItems": [
+              {
+                "id": "WI-0001",
+                "impact": "minor"
+              }
+            ],
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "tag": {
+              "name": "1.4.0",
+              "object": "0123456789abcdef0123456789abcdef01234567"
+            },
+            "remote": "origin"
+          }
+        }
+      ]
+    },
+    "PackageEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "stage",
+        "invocation",
+        "release"
+      ],
+      "properties": {
+        "schema": {
+          "const": "https://schemas.handschuh.dev/sdlc/release-event/v1",
+          "description": "The schema identifier of release-event/v1.",
+          "examples": [
+            "https://schemas.handschuh.dev/sdlc/release-event/v1"
+          ]
+        },
+        "stage": {
+          "const": "package",
+          "description": "The stage.",
+          "examples": [
+            "package"
+          ]
+        },
+        "step": {
+          "enum": [
+            "build",
+            "collect",
+            "store"
+          ],
+          "description": "The step the invocation belongs to; absent for an invocation of the stage itself.",
+          "examples": [
+            "build"
+          ]
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "https://schemas.handschuh.dev/sdlc/release-invocation-output/v1#/$defs/FileEntry"
+          },
+          "description": "The files of the package stage, or those collected so far while it runs.",
+          "examples": [
+            [
+              {
+                "name": "app-1.4.0.tgz",
+                "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "location": "dist/app-1.4.0.tgz",
+                "size": 52341
+              }
+            ]
+          ]
+        },
+        "invocation": {
+          "$ref": "#/$defs/InvocationContext",
+          "description": "The invocation that receives the event.",
+          "examples": [
+            {
+              "id": "repository-1",
+              "phase": "action",
+              "attempt": 1,
+              "key": "f3a1c6"
+            }
+          ]
+        },
+        "release": {
+          "$ref": "https://schemas.handschuh.dev/sdlc/release-description/v1",
+          "description": "The release.",
+          "examples": [
+            {
+              "schema": "https://schemas.handschuh.dev/sdlc/release-description/v1",
+              "repository": "github.com/example/app",
+              "branch": "main",
+              "sourceCommit": "0123456789abcdef0123456789abcdef01234567",
+              "version": "1.4.0",
+              "previousRelease": {
+                "version": "1.3.0",
+                "commit": "0123456789abcdef0123456789abcdef01234567",
+                "source": "tag"
+              },
+              "completedWorkItems": [
+                {
+                  "id": "WI-0001",
+                  "impact": "minor"
+                }
+              ],
+              "commit": "0123456789abcdef0123456789abcdef01234567",
+              "tag": {
+                "name": "1.4.0",
+                "object": "0123456789abcdef0123456789abcdef01234567"
+              },
+              "remote": "origin"
+            }
+          ]
+        },
+        "previous": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EarlierValues"
+          },
+          "description": "The JSON that earlier invocations of this run returned, in run order.",
+          "examples": [
+            [
+              {
+                "step": "build",
+                "phase": "action",
+                "id": "repository-1",
+                "values": {
+                  "imageDigest": "sha256:0123"
+                }
+              }
+            ]
+          ]
+        }
+      },
+      "description": "The event of an invocation of the package stage.",
+      "examples": [
+        {
+          "schema": "https://schemas.handschuh.dev/sdlc/release-event/v1",
+          "stage": "package",
+          "step": "build",
+          "invocation": {
+            "id": "repository-1",
+            "phase": "action",
+            "attempt": 1,
+            "key": "f3a1c6"
+          },
+          "release": {
+            "schema": "https://schemas.handschuh.dev/sdlc/release-description/v1",
+            "repository": "github.com/example/app",
+            "branch": "main",
+            "sourceCommit": "0123456789abcdef0123456789abcdef01234567",
+            "version": "1.4.0",
+            "previousRelease": {
+              "version": "1.3.0",
+              "commit": "0123456789abcdef0123456789abcdef01234567",
+              "source": "tag"
+            },
+            "completedWorkItems": [
+              {
+                "id": "WI-0001",
+                "impact": "minor"
+              }
+            ],
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "tag": {
+              "name": "1.4.0",
+              "object": "0123456789abcdef0123456789abcdef01234567"
+            },
+            "remote": "origin"
+          }
+        }
+      ]
+    },
+    "PublishEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "stage",
+        "destination",
+        "invocation",
+        "release"
+      ],
+      "properties": {
+        "schema": {
+          "const": "https://schemas.handschuh.dev/sdlc/release-event/v1",
+          "description": "The schema identifier of release-event/v1.",
+          "examples": [
+            "https://schemas.handschuh.dev/sdlc/release-event/v1"
+          ]
+        },
+        "stage": {
+          "const": "publish",
+          "description": "The stage.",
+          "examples": [
+            "publish"
+          ]
+        },
+        "step": {
+          "enum": [
+            "check",
+            "upload",
+            "verify"
+          ],
+          "description": "The step the invocation belongs to; absent for an invocation of the stage itself.",
+          "examples": [
+            "check"
+          ]
+        },
+        "destination": {
+          "$ref": "https://schemas.handschuh.dev/sdlc/release-config/v1#/$defs/Name",
+          "description": "The destination of this run.",
+          "examples": [
+            "downloads"
+          ]
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "https://schemas.handschuh.dev/sdlc/release-invocation-output/v1#/$defs/FileEntry"
+          },
+          "description": "The files of the package stage, or those collected so far while it runs.",
+          "examples": [
+            [
+              {
+                "name": "app-1.4.0.tgz",
+                "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "location": "dist/app-1.4.0.tgz",
+                "size": 52341
+              }
+            ]
+          ]
+        },
+        "invocation": {
+          "$ref": "#/$defs/InvocationContext",
+          "description": "The invocation that receives the event.",
+          "examples": [
+            {
+              "id": "repository-1",
+              "phase": "action",
+              "attempt": 1,
+              "key": "f3a1c6"
+            }
+          ]
+        },
+        "release": {
+          "$ref": "https://schemas.handschuh.dev/sdlc/release-description/v1",
+          "description": "The release.",
+          "examples": [
+            {
+              "schema": "https://schemas.handschuh.dev/sdlc/release-description/v1",
+              "repository": "github.com/example/app",
+              "branch": "main",
+              "sourceCommit": "0123456789abcdef0123456789abcdef01234567",
+              "version": "1.4.0",
+              "previousRelease": {
+                "version": "1.3.0",
+                "commit": "0123456789abcdef0123456789abcdef01234567",
+                "source": "tag"
+              },
+              "completedWorkItems": [
+                {
+                  "id": "WI-0001",
+                  "impact": "minor"
+                }
+              ],
+              "commit": "0123456789abcdef0123456789abcdef01234567",
+              "tag": {
+                "name": "1.4.0",
+                "object": "0123456789abcdef0123456789abcdef01234567"
+              },
+              "remote": "origin"
+            }
+          ]
+        },
+        "previous": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EarlierValues"
+          },
+          "description": "The JSON that earlier invocations of this run returned, in run order.",
+          "examples": [
+            [
+              {
+                "step": "build",
+                "phase": "action",
+                "id": "repository-1",
+                "values": {
+                  "imageDigest": "sha256:0123"
+                }
+              }
+            ]
+          ]
+        }
+      },
+      "description": "The event of an invocation of the publish stage.",
+      "examples": [
+        {
+          "schema": "https://schemas.handschuh.dev/sdlc/release-event/v1",
+          "stage": "publish",
+          "step": "upload",
+          "destination": "downloads",
+          "files": [
+            {
+              "name": "app-1.4.0.tgz",
+              "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "location": "dist/app-1.4.0.tgz",
+              "size": 52341
+            }
+          ],
+          "invocation": {
+            "id": "repository-downloads-1",
+            "phase": "action",
+            "attempt": 1,
+            "key": "f3a1c6"
+          },
+          "release": {
+            "schema": "https://schemas.handschuh.dev/sdlc/release-description/v1",
+            "repository": "github.com/example/app",
+            "branch": "main",
+            "sourceCommit": "0123456789abcdef0123456789abcdef01234567",
+            "version": "1.4.0",
+            "previousRelease": {
+              "version": "1.3.0",
+              "commit": "0123456789abcdef0123456789abcdef01234567",
+              "source": "tag"
+            },
+            "completedWorkItems": [
+              {
+                "id": "WI-0001",
+                "impact": "minor"
+              }
+            ],
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "tag": {
+              "name": "1.4.0",
+              "object": "0123456789abcdef0123456789abcdef01234567"
+            },
+            "remote": "origin"
+          }
+        }
+      ]
+    },
+    "DeployEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "stage",
+        "environment",
+        "invocation",
+        "release"
+      ],
+      "properties": {
+        "schema": {
+          "const": "https://schemas.handschuh.dev/sdlc/release-event/v1",
+          "description": "The schema identifier of release-event/v1.",
+          "examples": [
+            "https://schemas.handschuh.dev/sdlc/release-event/v1"
+          ]
+        },
+        "stage": {
+          "const": "deploy",
+          "description": "The stage.",
+          "examples": [
+            "deploy"
+          ]
+        },
+        "step": {
+          "enum": [
+            "apply",
+            "health"
+          ],
+          "description": "The step the invocation belongs to; absent for an invocation of the stage itself.",
+          "examples": [
+            "apply"
+          ]
+        },
+        "environment": {
+          "$ref": "https://schemas.handschuh.dev/sdlc/release-config/v1#/$defs/Name",
+          "description": "The environment of this run.",
+          "examples": [
+            "production"
+          ]
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "https://schemas.handschuh.dev/sdlc/release-invocation-output/v1#/$defs/FileEntry"
+          },
+          "description": "The files of the package stage, or those collected so far while it runs.",
+          "examples": [
+            [
+              {
+                "name": "app-1.4.0.tgz",
+                "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "location": "dist/app-1.4.0.tgz",
+                "size": 52341
+              }
+            ]
+          ]
+        },
+        "invocation": {
+          "$ref": "#/$defs/InvocationContext",
+          "description": "The invocation that receives the event.",
+          "examples": [
+            {
+              "id": "repository-1",
+              "phase": "action",
+              "attempt": 1,
+              "key": "f3a1c6"
+            }
+          ]
+        },
+        "release": {
+          "$ref": "https://schemas.handschuh.dev/sdlc/release-description/v1",
+          "description": "The release.",
+          "examples": [
+            {
+              "schema": "https://schemas.handschuh.dev/sdlc/release-description/v1",
+              "repository": "github.com/example/app",
+              "branch": "main",
+              "sourceCommit": "0123456789abcdef0123456789abcdef01234567",
+              "version": "1.4.0",
+              "previousRelease": {
+                "version": "1.3.0",
+                "commit": "0123456789abcdef0123456789abcdef01234567",
+                "source": "tag"
+              },
+              "completedWorkItems": [
+                {
+                  "id": "WI-0001",
+                  "impact": "minor"
+                }
+              ],
+              "commit": "0123456789abcdef0123456789abcdef01234567",
+              "tag": {
+                "name": "1.4.0",
+                "object": "0123456789abcdef0123456789abcdef01234567"
+              },
+              "remote": "origin"
+            }
+          ]
+        },
+        "previous": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EarlierValues"
+          },
+          "description": "The JSON that earlier invocations of this run returned, in run order.",
+          "examples": [
+            [
+              {
+                "step": "build",
+                "phase": "action",
+                "id": "repository-1",
+                "values": {
+                  "imageDigest": "sha256:0123"
+                }
+              }
+            ]
+          ]
+        }
+      },
+      "description": "The event of an invocation of the deploy stage.",
+      "examples": [
+        {
+          "schema": "https://schemas.handschuh.dev/sdlc/release-event/v1",
+          "stage": "deploy",
+          "step": "apply",
+          "environment": "production",
+          "files": [
+            {
+              "name": "app-1.4.0.tgz",
+              "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "location": "dist/app-1.4.0.tgz",
+              "size": 52341
+            }
+          ],
+          "invocation": {
+            "id": "environment-production-1",
+            "phase": "action",
+            "attempt": 1,
+            "key": "f3a1c6"
+          },
+          "release": {
+            "schema": "https://schemas.handschuh.dev/sdlc/release-description/v1",
+            "repository": "github.com/example/app",
+            "branch": "main",
+            "sourceCommit": "0123456789abcdef0123456789abcdef01234567",
+            "version": "1.4.0",
+            "previousRelease": {
+              "version": "1.3.0",
+              "commit": "0123456789abcdef0123456789abcdef01234567",
+              "source": "tag"
+            },
+            "completedWorkItems": [
+              {
+                "id": "WI-0001",
+                "impact": "minor"
+              }
+            ],
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "tag": {
+              "name": "1.4.0",
+              "object": "0123456789abcdef0123456789abcdef01234567"
+            },
+            "remote": "origin"
+          }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "schema": "https://schemas.handschuh.dev/sdlc/release-event/v1",
+      "stage": "release",
+      "step": "check",
+      "invocation": {
+        "id": "repository-1",
+        "phase": "action",
+        "attempt": 1,
+        "key": "f3a1c6"
+      },
+      "release": {
+        "schema": "https://schemas.handschuh.dev/sdlc/release-description/v1",
+        "repository": "github.com/example/app",
+        "branch": "main",
+        "sourceCommit": "0123456789abcdef0123456789abcdef01234567",
+        "version": "1.4.0",
+        "previousRelease": {
+          "version": "1.3.0",
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "source": "tag"
+        },
+        "completedWorkItems": [
+          {
+            "id": "WI-0001",
+            "impact": "minor"
+          }
+        ],
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "tag": {
+          "name": "1.4.0",
+          "object": "0123456789abcdef0123456789abcdef01234567"
+        },
+        "remote": "origin"
+      }
+    },
+    {
+      "schema": "https://schemas.handschuh.dev/sdlc/release-event/v1",
+      "stage": "deploy",
+      "step": "apply",
+      "environment": "production",
+      "files": [
+        {
+          "name": "app-1.4.0.tgz",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "location": "dist/app-1.4.0.tgz",
+          "size": 52341
+        }
+      ],
+      "invocation": {
+        "id": "alert",
+        "phase": "post",
+        "attempt": 1,
+        "key": "9b02de",
+        "result": {
+          "status": "success",
+          "duration": 12.5,
+          "attempts": 2
+        }
+      },
+      "release": {
+        "schema": "https://schemas.handschuh.dev/sdlc/release-description/v1",
+        "repository": "github.com/example/app",
+        "branch": "main",
+        "sourceCommit": "0123456789abcdef0123456789abcdef01234567",
+        "version": "1.4.0",
+        "previousRelease": {
+          "version": "1.3.0",
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "source": "tag"
+        },
+        "completedWorkItems": [
+          {
+            "id": "WI-0001",
+            "impact": "minor"
+          }
+        ],
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "tag": {
+          "name": "1.4.0",
+          "object": "0123456789abcdef0123456789abcdef01234567"
+        },
+        "remote": "origin"
+      },
+      "previous": [
+        {
+          "step": "build",
+          "phase": "action",
+          "id": "repository-1",
+          "values": {
+            "imageDigest": "sha256:0123"
+          }
+        }
+      ]
+    }
+  ]
+}
