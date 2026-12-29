@@ -53,7 +53,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -111,4 +111,197 @@ task:
       ref: .docs/work-items/WI-0335/steps/WI-0335-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1, branch tip 4e34e110b, merge base 94d25d09f. Accepted. No high finding. Four lesser findings,
+      none drafted as a request: one repository-index line is incomplete (FIND-001), one SKILL.md sentence
+      describes a rejection the function never receives (FIND-002), one test time limit equals its longest
+      budget (FIND-003) and a host read is not stopped when the budget ends (FIND-004). The gates pass on the
+      branch. master moved during the review and now conflicts with the branch in SKILL.md; no gate was run on
+      the combined content.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: >-
+        The resolver reads a repository-relative path only from tree objects at the trusted commit and takes an
+        absolute path only from a user source, below the sdlc home, with no symbolic link below it and owned by
+        the current user. The four refusal codes match the criteria, and the snapshot hands out copies.
+        TC-DOCS-INSPECTION was repeated against the diff and DOC-1 to DOC-5 hold. Met:
+        WI-0335_REQ_001_AC_001, WI-0335_REQ_001_AC_002, WI-0335_REQ_001_AC_003.
+      evidenceRefs:
+      - WI-0335-20000000#result/implementation
+      findingRefs:
+      - '#finding/WI-0335-30000000_FIND-001'
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: >-
+        The timer starts before the worker, one timer covers loading, the call and every read, the return is
+        judged in the host, refusal messages are built from the code and the module path, and the worker and
+        directory are removed in `finally` blocks. The module is imported only in the worker. Met:
+        WI-0335_REQ_002_AC_001, WI-0335_REQ_002_AC_002, WI-0335_REQ_002_AC_003.
+      evidenceRefs:
+      - WI-0335-20000000#result/implementation
+      findingRefs:
+      - '#finding/WI-0335-30000000_FIND-002'
+      - '#finding/WI-0335-30000000_FIND-003'
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: >-
+        The reader checks the path as a string, then the work-item exclusion, then walks tree entries by object
+        ID and matches names in JavaScript, so no path reaches Git or a shell. `read` is created and frozen
+        inside the worker. Met: WI-0335_REQ_003_AC_001, WI-0335_REQ_003_AC_002.
+      evidenceRefs:
+      - WI-0335-20000000#result/implementation
+      findingRefs:
+      - '#finding/WI-0335-30000000_FIND-004'
+    - criterionRef: '#criterion/CRIT-004'
+      status: satisfied
+      summary: >-
+        The diff holds the seven expected paths and no path WI-0335_REQ_004_AC_001 forbids; paths-check reports
+        no finding. A search of src, scripts, .claude, bin, config and schemas finds imports of the new modules
+        only among themselves. Eleven executable cases have one marker each, the trace has 37 rows with 0 gaps,
+        the tests use temporary repositories and homes, and the gates pass. Met: WI-0335_REQ_004_AC_001.
+      evidenceRefs:
+      - WI-0335-20000000#result/implementation
+      findingRefs: []
+    findings:
+    - id: WI-0335-30000000_FIND-001
+      severity: advisory
+      status: waived
+      message: >-
+        Lesser. The repository index entry
+        index/choosing-the-model-of-an-agent-by-policy--SKILL.md@model-policy.md says "The contract of the policy
+        file that selects planner and implementer models." The section it points to now also documents the
+        trusted function, which the line does not name. SKILL.md section 11 asks a work item that substantially
+        changes the subject of an indexed document to update the index; index/ was not in the task's
+        ownedPaths. Not pursued: the line is still true and the entry still leads to the passage, so a work item
+        for one index line is not worth its cost.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      affectedRefs:
+      - SKILL.md
+      evidenceRefs:
+      - WI-0335-20000000#result/implementation
+    - id: WI-0335-30000000_FIND-002
+      severity: advisory
+      status: waived
+      message: >-
+        Lesser. SKILL.md says `worker-failed` covers a host that could not read for `context.read` "even when
+        the function caught the rejection". The function receives no rejection in that case: the host settles
+        the run without replying (src/core/model-function.ts, the `call.read` error handler) and the worker is
+        terminated while the read is still pending, so the `catch` block of the TC-READ-FAILURE fixture does not
+        run. The stated outcome is correct. Not pursued: the sentence overstates what a function can observe and
+        changes nothing a caller does.
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - SKILL.md
+      - src/core/model-function.ts
+      - tests/model-policy/WI-0335.test.ts
+      evidenceRefs:
+      - WI-0335-20000000#result/implementation
+    - id: WI-0335-30000000_FIND-003
+      severity: advisory
+      status: waived
+      message: >-
+        Lesser. TC-TIMEOUT-ENFORCED has a vitest limit of 5000 ms, and its longest budget is also 5000 ms (the
+        concurrent normal run). The implementation step asks for a limit above the longest budget, while the
+        strategy's pass criteria name the 5 s limit. Not pursued: the case took 2121 to 2154 ms in 24
+        concurrent runs and 2133 ms in the full suite.
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - tests/model-policy/WI-0335.test.ts
+      evidenceRefs:
+      - WI-0335-20000000#result/implementation
+    - id: WI-0335-30000000_FIND-004
+      severity: advisory
+      status: waived
+      message: >-
+        Lesser. When the budget ends during a `context.read`, `runModelFunction` terminates the worker and
+        returns, but the host-side `readRepositoryText` is not aborted and still walks the remaining tree levels
+        with further Git processes, whose result is discarded. Found by reading the code. Not pursued: the walk
+        ends by itself after at most one Git process per path segment and one for the blob.
+      criterionRefs:
+      - '#criterion/CRIT-003'
+      affectedRefs:
+      - src/core/model-function.ts
+      - src/core/model-repository-read.ts
+      evidenceRefs:
+      - WI-0335-20000000#result/implementation
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0335-20000000#result/implementation
+      claim: >-
+        The diff master...HEAD at 4e34e110b was read: the three new modules, the SKILL.md passage, the test file
+        and the records. The strategy record changed only by the two added cases, their coverage and
+        minimum-required entries, and its status.
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: validation
+      ref: WI-0335-20000000#result/implementation
+      claim: >-
+        At 4e34e110b through `STATE gate-run`: `yarn typecheck` and `yarn build` exit 0; `yarn test` exit 0 (173
+        files, 2110 passed, 1 skipped, the skipped one being a WI-0056 case, all 11 WI-0335 tests passed). Run
+        directly: the schema gate exit 0 (133 PASS, 0 FAIL), `STATE validate` and `work-item validate` exit 0,
+        trace 37 rows with 0 gaps and 0 unresolved references, paths-check and evidence-check without a finding.
+      tier: integration
+      source: host
+    - id: EVID-003
+      kind: command
+      ref: WI-0335-20000000#result/implementation
+      claim: >-
+        `sdlc work-item proof-check --work-item WI-0335` at 4e34e110b reports 11 fails, none passing without the
+        change or not run, and no removed test. All fail because the imported modules do not exist there, so
+        this shows little about each assertion; that was judged by reading the tests against the code.
+      tier: integration
+      source: host
+    - id: EVID-004
+      kind: test
+      ref: WI-0335-20000000#result/implementation
+      claim: >-
+        Through `STATE load-run`, the WI-0335 test file ran in 8 processes at once, 3 times: all 24 runs passed
+        11 of 11, and TC-TIMEOUT-ENFORCED took 2121 to 2154 ms. The one-minute load average printed after each
+        round was 3.1 to 4.7 on 18 processors, so this is no measurement of a saturated host.
+      tier: integration
+      source: host
+    - id: EVID-005
+      kind: command
+      ref: SKILL.md
+      claim: >-
+        The example module of SKILL.md, run through the built dist/ modules in a throwaway repository, returned
+        `opus` with its reason for a listed work item and kept the decision for another, leaving no worker and
+        no temporary directory.
+      tier: cli-audit
+      source: host
+    limitations:
+    - >-
+      While this review ran, master moved from cf33a420a to e3caa6daa (WI-0334 and WI-0211 merged). `git
+      merge-tree` of e3caa6daa and the branch reports a conflict in SKILL.md: both change the introduction of the
+      model-policy section, and master's text says "nothing runs a policy function (WI-0335)". No gate was run
+      on the combined content. The WI-0334 criterion on that passage asks that no dispatch consults the
+      evaluator, which this branch does not change.
+    - >-
+      `sdlc work-item merge-check` is not registered in this build. The repository has no
+      .docs/repository-guidelines.md, so there was no escalation area to judge.
+    - >-
+      Only Node v24.21.0 on Linux was run, not the Node 22 floor of package.json and not Windows. The request's
+      `yarn test:integration` gate does not exist in this repository.
+    - >-
+      This reviewer ran no mutation of single assertions.
+    nonClaims:
+    - This decision does not approve a release, deployment, remote publication or production readiness.
+    - >-
+      Nothing in dispatch calls the function, and the worker is no sandbox: no isolation of files or network was
+      tested or is claimed.
+    executionReceipt:
+      executionId: WI-0335-30000000_EXEC-REVIEW-001
+      status: succeeded
