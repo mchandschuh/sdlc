@@ -1,0 +1,111 @@
+{
+  "workItemId": "WI-0343",
+  "round": 1,
+  "commit": "2e105c0569fd4136bee5fa0e3b8ad72c0b89a2f6",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0343_REQ_003_AC_004 / WI-0343-10000000_TC-BLOCK-BEFORE-PUSH",
+      "problem": "AC_004 says each block raises one question with the output of the check, and the request says the same after naming both points (before creation, before the push). No case asserts a question for a blocked `pre` check of `push`: BLOCK-QUESTION configures only a `pre` invocation of `create`; BLOCK-BEFORE-PUSH asserts exit status and refs only; BLOCK-RETRY, RELEASES-PUSHED-IN-ORDER and EVENTS assert none for their push checks; the question of HOOK-REFUSAL-AND-REMOTE-AHEAD is for a refused push, not for a check. A program that blocks at `push` without asking the user passes every case.",
+      "fix": "Add to the pass criteria of BLOCK-BEFORE-PUSH, for both repositories (exit status and time limit): the primary branch gets exactly one new `open` entry under .docs/human-questions/ with the origin stage `release`, whose title names the version and `push`, and whose text names the `id` of the invocation and holds a line the invocation wrote."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0343_REQ_009_AC_001 / WI-0343-10000000_TC-CONNECTION-LOST-AND-RESTORED, WI-0343-10000000_TC-DELIVERY-FAILURE",
+      "problem": "AC_001 requires one `release-failure` event for each block, each push that ended without success, each failed `post` invocation and each failed delivery (the request: \"Every release, check, push, failure and retry is logged\"). Only the block (EVENTS) and the failed `post` (POST-FAILURE) are asserted. No case asserts the event for a push that ended without success or for a failed delivery, so a program that logs neither passes.",
+      "fix": "Add to the pass criteria of CONNECTION-LOST-AND-RESTORED that the first pass logged exactly one `release-failure` event with a reason, and to those of DELIVERY-FAILURE that the first pass logged one `release-failure` event for the delivery."
+    },
+    {
+      "id": "SR-3",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0343_REQ_001_AC_003 / WI-0343-10000000_TC-INTEGRATOR-LOCK-HELD",
+      "problem": "The case cannot show that the lock of the living program is judged by its process, because its setup has no running entry session (FIX-ORCHESTRATOR-STATE creates a repository and configuration layers only). In src/core/work-item-dispatch-agents.ts an integrator lock of another owner than the merge train is stale only when `isStale(owner, entry) || (entry !== null && !running)`. Without `<state>/entry.lock`, `entry` is null and the lock's `entryPid` is null, so both are false: no `stale-lock` attention, and `release-stale-integrator-locks`, which releases only reported locks, leaves it. A program with no special treatment of a living `sdlc-release` lock passes, while in a launched session (which has an entry lock) its lock is reported stale and, with `release-integrator-when-clean`, released during the release.",
+      "fix": "In the steps of INTEGRATOR-LOCK-HELD, first write an entry lock of a running session (owner record with the pid of a living process, as tests/claude-entry-dispatch/WI-0324.test.ts does for its running session), so that the classification and `release-stale-integrator-locks` would take a lock without an integrator claim as stale; keep the pass criteria."
+    },
+    {
+      "id": "SR-4",
+      "severity": "required",
+      "checklistItem": 2,
+      "subject": "WI-0343_REQ_002 / WI-0343_REQ_002_AC_001 / WI-0343-10000000_TC-GUARD-REFUSES-RELEASE-AUTO",
+      "problem": "The request says \"No agent can start it\". The plan makes scripts/launch.mjs start `release auto --announce` and `--watch`, but the guard rule covers only calls whose words name `release auto`. `decide` of .claude/hooks/sdlc-agent-guard.mjs today allows `node scripts/launch.mjs`, `node scripts/launch.mjs --repository <path>` and `sdlc launch` to implementer, reviewer, integrator, steward, dispatcher, planner and rebaser (checked with .claude/.scratch/WI-0343/reviewer-guard.mjs, with `git push` as the blocked control). The entry lock stops only a second launch of a repository that already has a live session. So an agent that launches another repository, or a repository without a session, starts the release program, which releases and pushes by default; every criterion and case still passes.",
+      "fix": "Add to REQ_002, AC_002_001, the guard step of the implementation task and GUARD-REFUSES-RELEASE-AUTO: the guard refuses to every role a call that launches the orchestrator (`scripts/launch.mjs` and `.sdlc/scripts/launch.mjs` after `node`, and `sdlc launch` in the call forms AC_001 lists), with a reason that names the release program it would start; `--help`, `-h`, `--dry-run` and `--print-config`, which start no program, keep their decision."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0343_REQ_006 / WI-0343-10000000_TC-CONNECTION-LOST-AND-RESTORED, WI-0343-10000000_TC-FIRST-PUSH-STATEMENT",
+      "problem": "The request and REQ_006 start the delivery after a successful push, but AC_006_001 and DELIVERY-STARTED cover only a pass that both releases and pushes. A release pushed in a later pass (after a lost connection, a block, a kill, or the pass that only made the statement) is never checked for delivery. The plan also does not say whether the run of the `release` stage ends, and its `post` invocations run, in the pass that only states.",
+      "fix": "In CONNECTION-LOST-AND-RESTORED configure a `package` stage and pass only when the package receipt exists after the second pass; say in the statement step of the implementation task whether the `post` invocations run in the stating pass or after the later push."
+    },
+    {
+      "id": "SR-6",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0343_REQ_004_AC_005 / WI-0343-10000000_TC-LOGIN-PROMPT",
+      "problem": "The case exercises only a prompt of Git itself (terminal prompt and askpass). A program that leaves ssh free to ask for a passphrase passes, although the implementation task requires \"no prompt of ssh\" and the program the launcher starts shares the session's terminal.",
+      "fix": "Add a step with an ssh remote URL and a stub in the repository's `core.sshCommand` that records its arguments and environment, and pass only when the stub was run with its prompts off and the pass ended without input."
+    },
+    {
+      "id": "SR-7",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0343_REQ_002_AC_004 / WI-0343-10000000_TC-CHANGED-CONTENT-REFUSED",
+      "problem": "AC_004 and the case require exit 1 for a release tag without a receipt and for a release commit that is not on the primary branch, but the push step of the implementation task and interpretation 15 define an unpushed release as one that has a receipt and whose commit is on the primary branch, so under that definition neither is looked at. The plan also does not say what happens to a tag made by hand or before receipts existed, which the remote lacks: refusing it would hold every later push.",
+      "fix": "State in AC_004 and the push step which tags without a receipt are refused (the releases the program's own record holds), and that another tag without a receipt is neither pushed nor blocks a later release."
+    },
+    {
+      "id": "SR-8",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0343_REQ_001_AC_005 / WI-0343-10000000_TC-WATCH-STARTED-BY-LAUNCHER",
+      "problem": "The program is ended only while idle. AC_005's \"no process it started is left running\" on SIGINT or SIGTERM, and a free integrator lock after such an end (AC_003), can fail when the session ends during a check or a release gate, which leaves a stale lock that holds the merge train.",
+      "fix": "In tests/release/WI-0343-process.test.ts add to the case a SIGTERM while a `pre` invocation of `create` waits, and pass only when the program and the invocation have ended and the integrator lock is free."
+    },
+    {
+      "id": "SR-9",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0343_REQ_004_AC_008 / WI-0343-10000000_TC-RELEASES-PUSHED-IN-ORDER",
+      "problem": "Both releases of the case were made by the program with pushing off. A release with no run of the program (made with `sdlc release create`), and the `post` invocations of `push` of a push-only run, both named in AC_008, are not exercised.",
+      "fix": "Make the earlier release of one repository with `sdlc release create` and configure a `post` invocation of `push`; pass only when that release is pushed and the invocation ran once for each pushed version."
+    }
+  ],
+  "checklist": {
+    "1": [
+      "SR-1",
+      "SR-2",
+      "SR-3",
+      "SR-5",
+      "SR-6",
+      "SR-8",
+      "SR-9"
+    ],
+    "2": [
+      "SR-4"
+    ],
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": [
+      "SR-7"
+    ],
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "The code of WI-0218, WI-0338, WI-0340, WI-0341 and WI-0359 is not on the primary branch: names, outcomes and hook behavior the plan takes from them were checked against their work-item.json only (WI-0340, WI-0341, WI-0357 and parts of WI-0359), and WI-0218 was not read.",
+    "The runner of WI-0357 was read on its unmerged branch WI-0357-release-stage-runner (run identity and resume only).",
+    "No git push was run: what Git passes to pre-push for an object name and the behavior of an atomic push are not observed. The pre-push HEAD fallback was confirmed by reading scripts/git_hooks.mjs, not by running the hook.",
+    "Whether the stand-in remote of the login case can be built, and which existing tests the launcher change breaks, were not checked. No test suite or build was run."
+  ]
+}

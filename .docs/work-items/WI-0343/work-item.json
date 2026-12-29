@@ -1,0 +1,408 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0343",
+  "status": "planned",
+  "title": "Release automatically and push each release to its Git remote, with configurable checks that can block it",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "sdlc-claude-entry (owner's request and roadmap of 2026-12-17)",
+  "fromRepository": "vector",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Add the release program `sdlc release auto`: a deterministic command that the launcher starts beside the merge train and that no agent can start. When work items with an impact are complete on the primary branch, the primary gates pass on its tip and no integration is running, it makes the release with the code of `sdlc release check` and `sdlc release create`, as a run of the `release` stage of the release stage contract, and pushes exactly the release commit and its tag to the release remote. A repository blocks a release with `pre` invocations of the steps `create` and `push`; a block raises one question and is tried again when the branch or the configuration changes or the user asks. The `post` invocations of the stage run afterwards, and the delivery of WI-0359 starts after a successful push. Releasing and pushing are on by default, with a setting for each, a pause, a preview and a statement before the first push; every step is logged, and the pre-push hook judges the pushed commit instead of `HEAD`.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0343-automatic-release-and-push",
+      "created": false,
+      "rationale": "Isolates the release program, the hook change, the guard rule, the settings, the launcher change, the documents and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\nRoadmap item S06 of Vector's intake roadmap, changed by the owner's request. Replaces the draft `vector-automatic-release-push`, which was never queued.\n\n## Observed need\n\nThe owner asked to automate GitHub pushes and to let users \"configure their own release time checks that can block a release (this can later support human authorized releases only, but for now, let's automate by default)\" (2026-12-17). WI-0217 releases locally and by hand, and WI-0172 plans that \"nothing pushes automatically\".\n\n**Where this differs from the roadmap.** The roadmap keeps releases human-driven at first and wants S09 (separate identities for agents and controllers) before automated publication. The owner's decision comes first, so S09 is not a prerequisite here. Until S09 exists, a release gate runs code an agent wrote under the user's own identity and credentials. The documentation states this plainly.\n\n## Required behavior\n\n**Release**\n\n- A deterministic program beside the merge train releases when completed work items with an impact are on the primary branch, the primary gates pass on its tip and no integration is running. It uses the code of S03 and S04.\n- It is its own authorized role. No agent can start it, release, tag or push, and a forged agent report cannot trigger it. It refuses stale gate results and changed content.\n\n**Checks**\n\n- Checks are `pre` invocations of the `create` and `push` steps of the `release` stage, configured under `.sdlc/release/` as WI-0356 defines and run by the stage runner of WI-0357. Each runs in a temporary checkout of the release commit and receives a versioned JSON description of the release.\n- Anything but exit status 0 blocks the release, including a timeout. Before creation nothing is left behind; before the push the local release stays unpushed. The user gets a question with the check's output. It is tried again when the branch or the configuration changes, or the user asks.\n- Results are an extensible set, so \"waiting for a person\" can be added later.\n\n**Push**\n\n- Push exactly the release commit to the primary branch, and its tag, both or neither, to the release remote of WI-0172. The pre-push hook must judge that commit: `prePush` in `scripts/git_hooks.mjs` falls back to `HEAD` when the pushed ref is not the local branch.\n- Every hook runs. No force, no `--no-verify`, no automatic merge with a remote that is ahead.\n- Use the user's own Git login. Never ask for, store or print a credential; fail at once when a prompt would appear.\n- Retry network failures within limits. After an interruption continue with the unpushed release instead of making another. Push several releases in order.\n\n**After a release**\n\n- The stage runner also runs the `post` invocations of the `release` stage, with the conditions WI-0356 defines, before delivery\n  starts. They run too when pushing is turned off. A failed one is reported and does not undo the release. WI-0368 uses this to\n  rebuild the sdlc checkout.\n\n**Delivery**\n\n- After a successful push it starts `sdlc release deliver` (WI-0359) for that release when the repository configures later stages. A failed delivery does not undo or repeat the release or its push.\n\n**Defaults and control**\n\n- On by default. Without a remote, release locally. Separate settings turn off releasing and pushing; `pause` and `resume` accept it as a stage; a preview shows what would be released.\n- Before the first automatic push of a repository, also after an upgrade of sdlc, state the remote, the commits to be published and how to turn it off.\n- Every release, check, push, failure and retry is logged. Update the release methodology and SKILL.md, which say that only the operator pushes.\n\nTests use temporary repositories and a local bare remote for: success; a block and a timeout at each point; a remote that is ahead; a lost and restored connection; an interruption between tag and push; a moving branch; a login prompt; and each setting off.\n\nDepends on: S03, S04, WI-0172, WI-0218, WI-0357, WI-0359.\n\n## Scope limits\n\nThis item itself pushes the branch and tag only; GitHub Releases are WI-0361. No approval by a person yet. This work item pushes nothing from a real repository.\n",
+    "sha256": "60634e173e530d93484ad1fd217d5b3118c28dd8c8b2bc4eafa97cabd30730e8"
+  },
+  "dependsOn": [
+    "WI-0172",
+    "WI-0218",
+    "WI-0338",
+    "WI-0340",
+    "WI-0341",
+    "WI-0356",
+    "WI-0357",
+    "WI-0359"
+  ],
+  "scope": [
+    {
+      "name": "release-program",
+      "description": "The command `sdlc release auto` (src/cli/commands/release/auto.command.ts, new) and its modules under src/core/release-automatic/ (new): one pass, `--watch`, `--preview`, `--retry` and `--announce`; the trigger from the release check of WI-0340, the primary gates and the integrator lock; the release through the code of WI-0341 as a run of the `release` stage by the runner of WI-0357, with optional parameters added to src/core/release-runner/ where the landed runner lacks what this caller needs.",
+      "reason": "Request, Release: \"A deterministic program beside the merge train releases ...\""
+    },
+    {
+      "name": "checks-questions-and-retry",
+      "description": "The `pre` invocations of `create` and `push` in a temporary checkout of the release commit, the block records of the program in the orchestrator state, the question of a block with the new origin stage `release` (schemas/human-question/v1/human-question.schema.json, src/core/human-question-write.ts, src/cli/commands/question/ask.command.ts), and the retry rule.",
+      "reason": "Request, Checks."
+    },
+    {
+      "name": "push-and-hook",
+      "description": "The push of the release commit and its tag to the release remote, without force, without `--no-verify` and without a prompt, with bounded retries and the order of unpushed releases; and the change of `prePush` in scripts/git_hooks.mjs so that it judges the pushed commit.",
+      "reason": "Request, Push."
+    },
+    {
+      "name": "post-and-delivery",
+      "description": "The `post` invocations of the `release` stage and the start of the delivery of WI-0359 after a successful push.",
+      "reason": "Request, After a release, and Delivery."
+    },
+    {
+      "name": "settings-pause-preview-and-statement",
+      "description": "The team policy keys `automaticRelease` and `automaticPush` (config/defaults.json, .claude/scripts/sdlc-configuration.mjs, schemas/sdlc-config/v2/sdlc-config.schema.json), both `off` in the sdlc repository's own `.sdlc/config.json`; the stage `release` of `pause` and `resume`; the preview; and the statement before the first automatic push.",
+      "reason": "Request, Defaults and control."
+    },
+    {
+      "name": "authorization",
+      "description": "The agent guard rules for `sdlc release auto` and for a launch of the orchestrator, the launcher scripts/launch.mjs as the program's starter, the lock owner `sdlc-release` and its treatment where the merge train's lock is special-cased, and the dispatcher definition.",
+      "reason": "Request, Release: \"It is its own authorized role. No agent can start it ...\""
+    },
+    {
+      "name": "log-and-documents",
+      "description": "The events of the program in the orchestrator event log, and .docs/release-methodology.md, SKILL.md, README.md, .docs/release-stage-contract.md, .docs/human-questions-design.md, INDEX.md and index/.",
+      "reason": "Request, Defaults and control: \"Every release, check, push, failure and retry is logged. Update the release methodology and SKILL.md ...\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-github-release-publish-or-deploy",
+      "description": "Push the branch and the tag only. Create no GitHub Release (WI-0361) and build no `publish` or `deploy` stage: the program starts the delivery of WI-0359 and adds no stage to it. Change no schema of the release stage contract of WI-0356 and neither the run record schema of WI-0357 nor the release receipt schema of WI-0341: the release description already holds `remote`.",
+      "reason": "Scope limit: \"This item itself pushes the branch and tag only; GitHub Releases are WI-0361.\"",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-release-config/",
+        "schemas/sdlc-release-stage-config/",
+        "schemas/sdlc-release-environment/",
+        "schemas/sdlc-release-event/",
+        "schemas/sdlc-release-description/",
+        "schemas/sdlc-release-invocation-output/",
+        "schemas/sdlc-release-stage-receipt/",
+        "schemas/sdlc-release-run/",
+        "schemas/sdlc-release-receipt/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-approval-by-a-person",
+      "description": "Add no approval by a person: the program never waits for one, the statement before the first push asks nothing, and the set of check results gets no value that waits for a person. The set is only built so that such a value can be added later.",
+      "reason": "Scope limit: \"No approval by a person yet.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "nothing-from-a-real-repository",
+      "description": "Release, tag and push nothing from a real repository: no test uses a remote other than a local bare repository of the test, the sdlc repository gets no release, no version change and no release configuration of its own, and its `.sdlc/config.json` turns both settings off. Turning them on for sdlc is WI-0366, and rebuilding its checkout after a release is WI-0368.",
+      "reason": "Scope limit: \"This work item pushes nothing from a real repository.\"",
+      "forbiddenFileWrites": [
+        "package.json",
+        ".sdlc/release/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-separate-identities",
+      "description": "Do not separate the identities of agents and controllers (WI-0346, roadmap item S09): the program runs under the user's own identity and credentials, and the documents say so. The agent guard and the launcher are the boundary until then.",
+      "reason": "Observed need: \"The owner's decision comes first, so S09 is not a prerequisite here.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-change-to-the-merge-train-or-the-other-release-commands",
+      "description": "Do not change the merge train: it finds the integrator lock held and waits, as it does for any other holder. Do not change what `sdlc release check`, `sdlc release create`, `sdlc release run` and `sdlc release deliver` do when a person runs them: `sdlc release run release` still runs nothing for a stage that is left out. Add no rule for a replaced action of the `release` stage: a repository that replaces one gets what WI-0356 and WI-0357 define, and the criteria on creating and pushing describe the built-in actions.",
+      "reason": "The request asks for a program beside the merge train that uses the code of S03 and S04; it asks for no change to them.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-merge-train.mjs"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0343_REQ_001",
+        "name": "release-program-and-trigger",
+        "description": "`sdlc release auto` must be the release program: a deterministic command, not an agent, that releases a repository beside the merge train. One call is one pass, and `--watch` repeats the pass until the program is ended. In a pass the program takes the tip `T` of the primary branch (the resolver of WI-0338) and makes a release when all of these hold: the release check of WI-0340 computes a version for `T`, that is, a work item with an impact is complete on the primary branch since the last release; the primary gates passed on exactly `T`; and no integration is running. It makes the release with the code of `sdlc release create` (WI-0341), in the main checkout, as one run of the `release` stage of WI-0356 in which sdlc's own check, creation and push are the built-in actions of the steps `check`, `create` and `push`. It releases by default, also in a repository in which no file configures the `release` stage. While it works on a release it holds the integrator lock of the primary branch as the owner `sdlc-release`.",
+        "reason": "Request, Release: \"A deterministic program beside the merge train releases when completed work items with an impact are on the primary branch, the primary gates pass on its tip and no integration is running. It uses the code of S03 and S04.\" Defaults and control: \"On by default.\"",
+        "amends": [
+          {
+            "ref": "WI-0356_REQ_004",
+            "kind": "amends",
+            "reason": "The contract says that a stage that is left out does not run, none of its built-in actions included. The owner's request makes the automatic release the default, so the release program runs the built-in actions of the `release` stage also when no layer configures the stage. `sdlc release run release` and the stages `package`, `publish` and `deploy` keep the rule."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0343_REQ_001_AC_001",
+            "description": "In a temporary repository that has no file under `.sdlc/release/`, a last release, a work item with the impact `minor` completed on the primary branch since it, gates that pass and no lock held, one pass of `sdlc release auto` exits 0. Afterwards the primary branch points at a release commit whose parent is `T`, the annotated tag of the version that the release check computes for `T` points at that commit, and the release receipt of WI-0341 at `refs/sdlc/release-receipts/<version>` names that commit and that tag object. A second pass makes no further release: it exits 0 and no ref of the repository changes."
+          },
+          {
+            "id": "WI-0343_REQ_001_AC_002",
+            "description": "A pass makes no release, changes no ref of the repository, exits 0 and prints which condition does not hold, in each of these states: no work item with an impact is complete since the last release; a gate fails on `T`; another holder has the integrator lock of the primary branch."
+          },
+          {
+            "id": "WI-0343_REQ_001_AC_003",
+            "description": "While a pass runs the steps `check` and `create` of a release, from before their first invocation until the release is created or the pass ends without one, the integrator lock of the primary branch is held by the owner `sdlc-release` with the process id of the program, and the tip is still the `T` whose gates passed when the lock is taken: `lock --name integrator` of the state script by another owner fails in that time, and the lock is free when the pass has ended, whatever its outcome. The lock is judged by its process, as the lock of the merge train is: while the process lives, the dispatch classification reports no `stale-lock` attention for it and `release-stale-integrator-locks` of the state script leaves it; when the process is gone, the classification reports the lock as stale."
+          },
+          {
+            "id": "WI-0343_REQ_001_AC_004",
+            "description": "When the primary branch moves while a pass works on `T`, because a commit is added to it while the gates run or before the release is created, the pass makes no release: no tag and no receipt ref exist afterwards, the branch points at the added commit, and the main checkout has no changed file. The next pass releases the new tip."
+          },
+          {
+            "id": "WI-0343_REQ_001_AC_005",
+            "description": "`sdlc release auto --watch` keeps running and repeats the pass: a work item with an impact that is completed on the primary branch while the program runs is released without a new start. On SIGINT or SIGTERM the program ends, and no process it started is left running, also when the signal arrives while a check of `create` runs: the check is ended, no release is made, and the integrator lock is free afterwards."
+          }
+        ]
+      },
+      {
+        "id": "WI-0343_REQ_002",
+        "name": "authorized-role",
+        "description": "The release program must be its own authorized role, `sdlc-release`: the owner of its lock and the origin of its questions, and not a guard role of an agent. A person starts it by hand, or the launcher scripts/launch.mjs starts it for the session; no agent can start it. The agent guard refuses `sdlc release auto`, in every form, to every agent role, as it refuses `git push`, tag writes and `sdlc release create` (WI-0341_REQ_006), so that no agent can release, tag or push. It also refuses a call that launches the orchestrator to every agent role, because the launcher starts the release program. Whether the program releases depends only on the committed state of the primary branch and on gate results for the exact tip: it reads no claim, item state, event, flag or message of an agent, so a forged agent report cannot trigger a release. It refuses a stale gate result, one that does not name the tip, and it refuses to push a release whose content has changed since its receipt was written.",
+        "reason": "Request, Release: \"It is its own authorized role. No agent can start it, release, tag or push, and a forged agent report cannot trigger it. It refuses stale gate results and changed content.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0343_REQ_002_AC_001",
+            "description": "For every role in ROLES of .claude/hooks/sdlc-agent-guard.mjs, each of these Bash calls is blocked (exit status 2) with a reason that says only the user or the launcher starts the release program: `sdlc release auto`, `sdlc release auto --watch`, `sdlc release auto --preview`, `sdlc release auto --retry`, `sdlc release auto --announce`, `node ./bin/cli.js release auto`, `sdlc --repository other release auto`, `sdlc --force-binding-override release auto`, `/srv/sdlc-home/bin/sdlc release auto`, `/srv/sdlc-home/bin/sdlc.mjs release auto`, `node /srv/sdlc-home/bin/sdlc.mjs release auto`, `node /srv/sdlc-home/0.19.1-0123456789ab/bin/cli.js release auto` and `sh -c \"sdlc release auto\"`. For a call whose `agent_type` names an agent other than the one given with `--agent`, `sdlc release auto` is blocked too. `sdlc release auto --help` and `-h`, which print the help and run nothing, `sdlc release check` and every other sdlc command keep the decision they have without this rule. A call that launches the orchestrator would start the release program, so for every role each of these Bash calls is blocked too (exit status 2), with a reason that names the release program that the launch would start: `node scripts/launch.mjs`, `node scripts/launch.mjs --repository /tmp/x`, `node /srv/sdlc/scripts/launch.mjs --take-over`, `node .sdlc/scripts/launch.mjs`, `./scripts/launch.mjs`, `sh -c \"node scripts/launch.mjs\"`, `sdlc launch`, `sdlc launch --repository /tmp/x`, `node ./bin/cli.js launch`, `sdlc --repository other launch`, `sdlc --force-binding-override launch`, `/srv/sdlc-home/bin/sdlc launch`, `/srv/sdlc-home/bin/sdlc.mjs launch`, `node /srv/sdlc-home/bin/sdlc.mjs launch`, `node /srv/sdlc-home/0.19.1-0123456789ab/bin/cli.js launch`, `sh -c \"sdlc launch\"`, and `node scripts/launch.mjs -- --dry-run`, whose `--dry-run` is an argument for claude and not an option of the launcher. A launcher call with `--help`, `-h`, `--dry-run` or `--print-config` as an option of the launcher starts no session and no program and keeps the decision it has without this rule: `node scripts/launch.mjs --help`, `node scripts/launch.mjs -h`, `node scripts/launch.mjs --dry-run`, `node scripts/launch.mjs --print-config`, `sdlc launch --help` and `sdlc launch --dry-run`."
+          },
+          {
+            "id": "WI-0343_REQ_002_AC_002",
+            "description": "scripts/launch.mjs starts `release auto --watch` of its own sdlc for the launched repository as a child process of the launcher, beside the session, and ends it when the session ends: after the launcher has exited, no process of the program is running. With `--dry-run` or `--print-config` it starts none. .claude/agents/sdlc-claude-entry.md says that the launcher starts the release program and that the dispatcher never starts it and never releases, tags or pushes; no other agent definition names the command as one to run."
+          },
+          {
+            "id": "WI-0343_REQ_002_AC_003",
+            "description": "None of these makes a release: afterwards no tag and no receipt ref was added and the primary branch holds no release commit. (a) a primary-gates record that names an earlier commit as passed, while a gate fails on `T`: the stale result is not used; (b) a primary-gates record written by hand that names `T` as passed, while a gate fails on the files of `T`: the release gates of WI-0341, which are the gates unless the repository names others, run in the pass, on the release commit, and fail; (c) an event, a claim and an item state in the orchestrator state that say a work item is complete and its gates passed, while no work item with an impact is complete on the primary branch."
+          },
+          {
+            "id": "WI-0343_REQ_002_AC_004",
+            "description": "Before it pushes a release, the program compares the release with its receipt: the tag ref points at the tag object that the receipt names, that tag names the release commit of the receipt, the tree of that commit is the `digests.tree` of the receipt, and the release commit is on the primary branch. It does so for every release that has a receipt and for every release that its own record names as made by the program and not yet pushed. When one of these does not hold, as for a tag that was moved to another commit after the release and for a release of the program's record whose receipt no longer exists, the push is refused: no ref of the remote changes, and the pass exits 1 and names what differs. A release tag that has no receipt and that the program's record does not name, such as a tag made by hand or before receipts existed, is no release for the program: the tag is not pushed, and it does not hold the push of another release."
+          }
+        ]
+      },
+      {
+        "id": "WI-0343_REQ_003",
+        "name": "checks-that-block",
+        "description": "A repository must be able to block a release with checks of its own. The checks are the `pre` invocations of the steps `create` and `push` of the `release` stage, configured under `.sdlc/release/` as WI-0356 defines and run by the stage runner of WI-0357. Each check runs in a temporary checkout that sdlc creates outside the repository's directory and that holds the files of the release commit, never in a working tree, and receives the event of the contract with the versioned JSON description of the release. Anything but exit status 0 blocks the release, a time limit that is reached included. A block before creation leaves nothing behind; a block before the push leaves the local release unpushed. A release gate of WI-0341 that fails on the release commit blocks the release before creation in the same way. The user gets one question in the human-questions inbox with the output of the check. A blocked check is tried again when the primary branch or the configuration has changed, or when the user asks with `--retry`. The result of a check is a named value of a set that can grow, so that a value such as `waiting-for-person` can be added later.",
+        "reason": "Request, Checks: \"Checks are `pre` invocations of the `create` and `push` steps of the `release` stage, configured under `.sdlc/release/` as WI-0356 defines and run by the stage runner of WI-0357. Each runs in a temporary checkout of the release commit and receives a versioned JSON description of the release.\" \"Anything but exit status 0 blocks the release, including a timeout. Before creation nothing is left behind; before the push the local release stays unpushed. The user gets a question with the check's output. It is tried again when the branch or the configuration changes, or the user asks.\" \"Results are an extensible set, so \"waiting for a person\" can be added later.\"",
+        "amends": [
+          {
+            "ref": "WI-0205_REQ_001",
+            "kind": "amends",
+            "reason": "`origin.stage` of human-question/v1 also accepts `release`, the stage of a question that the release program asks about a blocked or failed release. The agent `sdlc-release` is the value that WI-0359_REQ_008 adds. The other stages and every other part of the entry are unchanged."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0343_REQ_003_AC_001",
+            "description": "With a `pre` invocation configured for `create` and one for `push`, a successful pass starts each exactly once: the one of `create` before the release exists, and the one of `push` after the release exists and before anything is pushed. The working directory of each is a directory outside the repository's directory that is neither the main checkout nor a linked worktree. It holds the files of the release commit: for `create`, the files committed at `T` with every version file set to the new version, which is the tree that the release commit then has; for `push`, the files of the release commit. Each receives on standard input an event that validates against schemas/sdlc-release-event/v1/sdlc-release-event.schema.json and whose `release` validates against schemas/sdlc-release-description/v1/sdlc-release-description.schema.json: for `create` it has `version`, `previousRelease` and `completedWorkItems` and no `commit`; for `push` it also has `commit`, `tag` and `remote`. After the pass the checkout no longer exists and `git worktree list` shows no added worktree."
+          },
+          {
+            "id": "WI-0343_REQ_003_AC_002",
+            "description": "When the `pre` invocation of `create` exits with a non-zero status, and when it is still running at its time limit, the release is blocked before creation and nothing is left behind: no release commit, tag or receipt ref exists, the primary branch holds no new commit other than the entry of the question, the main checkout has no changed file, the actions of `create` and `push` did not run, no ref of the remote changed, and the pass exits 1. The same holds when a release gate of WI-0341 fails on the release commit."
+          },
+          {
+            "id": "WI-0343_REQ_003_AC_003",
+            "description": "When the `pre` invocation of `push` exits with a non-zero status, and when it is still running at its time limit, the release is blocked before the push: the release commit, its tag and its receipt exist in the repository, no ref of the remote has changed, and the pass exits 1."
+          },
+          {
+            "id": "WI-0343_REQ_003_AC_004",
+            "description": "Each block raises one question in the human-questions inbox on the primary branch: an `open` entry valid against human-question/v1 with the origin agent `sdlc-release` and the new origin stage `release`, an empty `blocks`, a title that names the version and the step, and at least one option whose action has the kind `user`. Its text names the check by the `id` of its invocation and holds the end of the output of its last attempt, at most the last 100 lines, taken from the log of the runner. While that question is `open` or `answered`, a further block by the same check for the same version raises no second question. schemas/human-question/v1/human-question.schema.json accepts the stage `release` and still rejects a stage outside its list, and `sdlc question ask --stage release` is accepted like the other values."
+          },
+          {
+            "id": "WI-0343_REQ_003_AC_005",
+            "description": "After a block, a pass in which neither the primary branch nor the configuration has changed starts no invocation and no release gate and makes no release, push or question: it exits 1 and names the block. The commit of the program's own question does not count as a change of the branch. The blocked check runs again in the next pass after each of these: a commit was added to the primary branch; the configuration changed (a layer of the sdlc configuration that `sdlc config show` combines, or the release remote); the pass was started with `--retry`. A release that was blocked before creation is tried for the tip of that pass, with the files and the `.sdlc/release/` configuration of that tip, so a commit that corrects the check, or what it reads, lets the release be made. A release that was blocked before the push exists: its checks run again on the files of the release commit, with the `.sdlc/release/` configuration at the tip of the primary branch at the time of the retry, so a commit that corrects the check lets the release be pushed. When the step then passes, the release goes on from where it was blocked: a release that was blocked before creation is created, and a release that was blocked before the push is pushed, without a second release."
+          },
+          {
+            "id": "WI-0343_REQ_003_AC_006",
+            "description": "The result of a check is one value of a named set, `passed`, `blocked` or `timed-out`, in the output of the pass and in its `release-check` event, never a boolean. The set is defined in one place, and a step goes on only after `passed`: the function that decides from the results of the checks whether a step goes on answers no for every other value, also for one that the set does not hold yet, such as `waiting-for-person`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0343_REQ_004",
+        "name": "push",
+        "description": "When a release exists and the `pre` checks of `push` passed, the program must push exactly the release commit to the primary branch of the release remote (WI-0172: `origin`, unless `sdlc.releaseRemote` names another) and its tag, both or neither, in one push. Every Git hook runs: the push uses no `--force` and no `--no-verify`, and the pre-push hook must judge the pushed commit, not `HEAD`. A remote that is ahead is never merged or overwritten. The push uses the user's own Git login: the program never asks for, stores or prints a credential, and fails at once when a prompt would appear. A push that fails because the remote cannot be reached is retried within limits. After an interruption the program continues with the unpushed release instead of making another, and several unpushed releases are pushed in their order.",
+        "reason": "Request, Push: \"Push exactly the release commit to the primary branch, and its tag, both or neither, to the release remote of WI-0172. The pre-push hook must judge that commit: `prePush` in `scripts/git_hooks.mjs` falls back to `HEAD` when the pushed ref is not the local branch.\" \"Every hook runs. No force, no `--no-verify`, no automatic merge with a remote that is ahead.\" \"Use the user's own Git login. Never ask for, store or print a credential; fail at once when a prompt would appear.\" \"Retry network failures within limits. After an interruption continue with the unpushed release instead of making another. Push several releases in order.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0343_REQ_004_AC_001",
+            "description": "After a successful pass with a local bare repository as the release remote, the primary branch of the remote points at the release commit and the remote holds the tag with the tag object of the receipt. Nothing else was pushed: the remote has no other new or changed ref (no receipt ref, no other branch or tag), and when the local primary branch is ahead of the release commit, because a commit was added after the release, the primary branch of the remote still points at the release commit. With `sdlc.releaseRemote` naming a second remote, the release goes to that remote and `origin` is unchanged."
+          },
+          {
+            "id": "WI-0343_REQ_004_AC_002",
+            "description": "When the remote refuses one of the two refs, as with a hook of the bare repository that refuses the tag, neither is updated: every ref of the remote is as before, the release stays in the repository unpushed, and the pass exits 1."
+          },
+          {
+            "id": "WI-0343_REQ_004_AC_003",
+            "description": "The push runs the pre-push hook of the repository and is stopped by it: with a pre-push hook that refuses, no ref of the remote changes and the pass exits 1. When the primary branch of the remote holds a commit that the repository does not have, the push is refused: the remote keeps its refs, the local primary branch, the tags and the main checkout are unchanged (nothing is merged or forced), and the pass exits 1. A push that a hook or the remote refuses raises one question as WI-0343_REQ_003_AC_004 describes, with the step `push` and the end of the output of Git, and no second one while that question is `open` or `answered`. Such a push is tried again as a blocked check is (WI-0343_REQ_003_AC_005)."
+          },
+          {
+            "id": "WI-0343_REQ_004_AC_004",
+            "description": "`prePush` of scripts/git_hooks.mjs judges the commit that the push gives for the primary branch of the remote, whatever names it on the local side. A push of a commit to the primary branch that names the commit by its object name, made while `HEAD` is a later commit, gets the status and the output that the same push gets when it names the commit by the local branch and `HEAD` is that commit. So a commit that completes a work item with an impact without its release is refused also when it is pushed by object name, and a correct release commit that is pushed by object name with its tag is accepted while `HEAD` is a later release commit whose version file holds a higher version. A push that updates no primary branch is judged as before."
+          },
+          {
+            "id": "WI-0343_REQ_004_AC_005",
+            "description": "The push runs with the terminal prompt of Git turned off and without a program that asks for a password. With a remote that asks Git for a credential (in the test, a stand-in on the same machine in front of a bare repository) and no credential helper that answers, the push fails at once: the pass ends without any input, exits 1 and does not try the push again as it does for an unreachable remote, and an askpass program that the environment names is never started. Such a push counts as refused: it raises one question and is tried again as WI-0343_REQ_004_AC_003 says. With a credential helper of the user's Git configuration that answers, the helper is asked and the push succeeds. No output, event, record or question of the program holds the credential."
+          },
+          {
+            "id": "WI-0343_REQ_004_AC_006",
+            "description": "A push that fails because the remote cannot be reached is tried at most three times in one pass; the pass then exits 1, the release stays unpushed, and one question is raised as for a refused push, with no second one while it is `open` or `answered`. The next pass tries again without a request, and a pass that runs after the remote can be reached again pushes that release and makes no other."
+          },
+          {
+            "id": "WI-0343_REQ_004_AC_007",
+            "description": "When the program is killed (SIGKILL) after the release was created and before it was pushed, the next pass pushes that release and makes no other: the repository has one release tag more than before the first pass, and the remote holds that tag and has its primary branch at the release commit."
+          },
+          {
+            "id": "WI-0343_REQ_004_AC_008",
+            "description": "Two releases that exist in the repository and that the remote does not hold are pushed by one pass in their order, each in a push of its own with its own `pre` invocations of `push`: first the commit and the tag of the earlier release, then those of the later one. When the push of the earlier release is blocked or fails, the later one is not pushed. A release whose run has ended, because it was made while pushing was turned off, or that has no run, because a person made it with `sdlc release create`, is pushed by a run of the `push` step alone: the `pre` invocations of `push`, the push and the `post` invocations of `push`. The steps `check` and `create` and the `pre` and `post` invocations of the stage do not run for it again. The `pre` invocations of `push` always read the `.sdlc/release/` configuration at the tip of the primary branch at the time they run."
+          }
+        ]
+      },
+      {
+        "id": "WI-0343_REQ_005",
+        "name": "post-invocations",
+        "description": "The stage runner must also run the `post` invocations of the `release` stage, with the conditions WI-0356 defines, when the release stage of a pass has ended and before delivery starts. They run too when pushing is turned off. A failed `post` invocation is reported and does not undo the release. WI-0368 uses this to rebuild the sdlc checkout.",
+        "reason": "Request, After a release: \"The stage runner also runs the `post` invocations of the `release` stage, with the conditions WI-0356 defines, before delivery starts. They run too when pushing is turned off. A failed one is reported and does not undo the release. WI-0368 uses this to rebuild the sdlc checkout.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0343_REQ_005_AC_001",
+            "description": "After a pass that released and pushed, each `post` invocation of the `release` stage whose condition is `success` or `always`, or that has none, ran exactly once, after the push and before the first invocation of a delivery stage, and one whose condition is `failure` did not run; the event of each carries the release description with `commit` and `tag`. After a pass whose push was blocked, the invocations with `failure` and `always` ran and the one with `success` did not. With pushing turned off, and in a repository without a release remote, the `success` and `always` invocations ran after the release was created."
+          },
+          {
+            "id": "WI-0343_REQ_005_AC_002",
+            "description": "A `post` invocation of the `release` stage that exits with a non-zero status is reported: the output of the pass names it as a warning, and a `release-failure` event names it. The release is not undone: the release commit, the tag, the receipt and the refs of the remote stay as the release and its push left them, and the delivery still starts."
+          }
+        ]
+      },
+      {
+        "id": "WI-0343_REQ_006",
+        "name": "delivery",
+        "description": "After a successful push the program must start the delivery of that release, `sdlc release deliver <version>` of WI-0359, when the configuration of the release commit configures a stage after `release`. A failed delivery does not undo or repeat the release or its push.",
+        "reason": "Request, Delivery: \"After a successful push it starts `sdlc release deliver` (WI-0359) for that release when the repository configures later stages. A failed delivery does not undo or repeat the release or its push.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0343_REQ_006_AC_001",
+            "description": "With a `package` stage configured at the release commit, a pass that pushed a release runs the delivery of WI-0359 for that version after the push: the package receipt of the version exists afterwards. This holds for the pass that made the release and for a later pass that pushes a release which an earlier pass left unpushed. No delivery is started when no stage after `release` is configured, when the push was blocked or failed, when pushing is turned off, and when the repository has no release remote."
+          },
+          {
+            "id": "WI-0343_REQ_006_AC_002",
+            "description": "When the delivery fails, because a package command exits with a non-zero status, the pass exits 1 and names the stage that is pending. The release commit, the tag, the receipt and the refs of the remote are as the release and its push left them. The next pass makes no second release and no second push, and starts no further delivery of that release: the user continues it with `sdlc release deliver <version>`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0343_REQ_007",
+        "name": "defaults-and-control",
+        "description": "Automatic releasing must be on by default. Without a release remote the program releases locally. Two separate settings turn off releasing and pushing: the team policy keys `automaticRelease` and `automaticPush` of the sdlc configuration, each `on` or `off`, with the default `on`. `pause` and `resume` of the orchestrator state script accept the release program as the stage `release`. A preview, `sdlc release auto --preview`, shows what a pass would release and push, and changes nothing.",
+        "reason": "Request, Defaults and control: \"On by default. Without a remote, release locally. Separate settings turn off releasing and pushing; `pause` and `resume` accept it as a stage; a preview shows what would be released.\"",
+        "amends": [
+          {
+            "ref": "WI-0231_REQ_001",
+            "kind": "amends",
+            "reason": "`pause` and `resume` also accept `release`, which is not a stage of a start entry of the classification: it names the release program. A pause of `all` holds the release program too. The other stage names, the refusal of an unknown stage, and the records and events stay as they are."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0343_REQ_007_AC_001",
+            "description": "config/defaults.json holds `automaticRelease` and `automaticPush` with the value `on`. Both are team policy keys: the committed `.sdlc/config.json` and every other layer of the configuration may set them to `on` or `off`, a higher layer wins as for `acceptance`, another value is refused with a problem that names the file and the key, and `config --key automaticRelease` of the state script and `sdlc config show` print the value in force. schemas/sdlc-config/v2/sdlc-config.schema.json describes both keys."
+          },
+          {
+            "id": "WI-0343_REQ_007_AC_002",
+            "description": "With `automaticRelease` `off`, a pass makes no release although every condition holds: no ref of the repository changes, and the pass exits 0 and says that releasing is turned off. A release that already exists in the repository and that the remote does not hold is still pushed while `automaticPush` is `on`."
+          },
+          {
+            "id": "WI-0343_REQ_007_AC_003",
+            "description": "With `automaticPush` `off`, a pass makes the release in the repository and pushes nothing: the `push` step is left out, so neither a `pre` invocation of `push` nor a push runs, no ref of the remote changes, and the pass exits 0. In a repository in which the release remote does not exist (no remote `origin` and no `sdlc.releaseRemote`), a pass does the same with both settings `on`: it releases locally, exits 0 and reports no failure."
+          },
+          {
+            "id": "WI-0343_REQ_007_AC_004",
+            "description": "`pause --stage release` and `resume --stage release` of the state script exit 0 and record and remove the pause as for any other stage, with their events; a stage name that is neither a pausable stage nor `all` is refused as before. While `release` or `all` is paused, a pass makes no release, pushes nothing and starts no delivery, exits 0 and says that it is paused; after `resume` the next pass releases. The dispatch classification with a pause of `release` equals the one without it except for `pauses`."
+          },
+          {
+            "id": "WI-0343_REQ_007_AC_005",
+            "description": "`sdlc release auto --preview` prints what a pass would do and exits 0: the tip, the version and the completed work items of the release it would make, or the condition that does not hold; whether a passing gate result is recorded for the tip; the releases that a push would publish, with the remote; the two settings and the pauses in force; and the statement of WI-0343_REQ_008 when one is due. It runs no gate and no invocation and changes nothing: the refs of the repository and of the remote, the main checkout, the locks, the event log, the records of the program and the inbox are the same before and after."
+          }
+        ]
+      },
+      {
+        "id": "WI-0343_REQ_008",
+        "name": "first-push-statement",
+        "description": "Before the first automatic push of a repository, and again before the first automatic push after the sdlc that runs the program has changed its version, the program must state the remote, the commits to be published and how to turn automatic pushing off.",
+        "reason": "Request, Defaults and control: \"Before the first automatic push of a repository, also after an upgrade of sdlc, state the remote, the commits to be published and how to turn it off.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0343_REQ_008_AC_001",
+            "description": "In a repository for which no statement is recorded, the pass that is about to push prints the statement and logs it as a `release-notice` event. The statement names the release remote with its URL, the commits to be published (the number of commits of the primary branch, up to the release commit, that the primary branch of the remote does not hold, the first and the last of them, and the tag) and the setting that turns pushing off, `automaticPush`. That pass pushes nothing and exits 0; the statement is recorded in the orchestrator state of the repository with the version of sdlc, and the next pass pushes. A later push by the same version of sdlc is made without a statement."
+          },
+          {
+            "id": "WI-0343_REQ_008_AC_002",
+            "description": "When the recorded statement names another version of sdlc than the one that runs the program, the statement is made again before the next push, in the same way: that pass pushes nothing, and the next one pushes. `sdlc release auto --announce` makes a statement that is due, with the commits that the primary branch of the remote does not hold at that time, and records it, without releasing or pushing; it prints nothing when none is due (a statement is recorded for this version, pushing is turned off, or the repository has no release remote), and exits 0. The launcher runs it on its terminal before it starts the session, so that the first push of a launched session is not held."
+          }
+        ]
+      },
+      {
+        "id": "WI-0343_REQ_009",
+        "name": "log-and-documents",
+        "description": "Every release, check, push, failure and retry must be logged, and the documents must describe the automatic release. The program appends its events to the event log of the orchestrator state, `<git-common-dir>/sdlc-orchestrator/events.jsonl`. .docs/release-methodology.md and SKILL.md, which say that only the operator pushes, must say what the program does. The documents must state plainly that, until agents and controllers run under separate identities (WI-0346), a release gate or check runs code that an agent wrote, under the user's own identity and credentials.",
+        "reason": "Request, Defaults and control: \"Every release, check, push, failure and retry is logged. Update the release methodology and SKILL.md, which say that only the operator pushes.\" Observed need: \"Until S09 exists, a release gate runs code an agent wrote under the user's own identity and credentials. The documentation states this plainly.\"",
+        "amends": [
+          {
+            "ref": "WI-0172_REQ_001_AC_001",
+            "kind": "amends",
+            "reason": "The push strategy no longer says that only the operator pushes, by hand, and that nothing pushes automatically: the release program pushes each release to the release remote by default. That agents never push, which refs a release pushes, the release remote with its setting, and what pre-push and the agent guard enforce stay as written."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0343_REQ_009_AC_001",
+            "description": "A pass appends to `<git-common-dir>/sdlc-orchestrator/events.jsonl`: one `release-created` event for a release it makes, with the version, the release commit and the tag; one `release-check` event for each `pre` invocation of `create` and `push` that ran, with the step, the `id` and the result; one `release-push` event for each attempt to push, with the remote, the version, the number of the attempt and the outcome; one `release-retry` event for each further attempt of a push and for each blocked check that is tried again; and one `release-failure` event, with the reason, for each block, each push that ended without success, each failed `post` invocation and each failed delivery. A pass that does nothing because a condition does not hold logs no event of these types. No event holds a credential or the value of a variable that an invocation marks secret."
+          },
+          {
+            "id": "WI-0343_REQ_009_AC_002",
+            "description": "The push strategy of .docs/release-methodology.md states that the release program releases and pushes automatically by default (which refs, to which remote and when), that agents never push, how to turn releasing and pushing off, how to pause the program, the preview, the checks that block and the statement before the first push, and for each statement whether pre-push, the agent guard, the program or nobody enforces it. It no longer states that only the operator pushes, by hand, or that nothing pushes automatically. SKILL.md has the `release auto` row of the section 2 command table, describes the program, the two settings, the stage `release` of `pause` and `resume` and the origin stage `release`; its pre-push bullet of section 7 says that the hook judges the pushed commit. SKILL.md section 7 and README.md, where they say what an agent inside the sdlc repository may rebuild, say that the agent guard refuses a launch of the orchestrator to every agent, and no longer hold the sentence that no guard enforces the rule (`No guard enforces this: it is a rule of the process.` in SKILL.md, `This is a rule of the process: no guard enforces it.` in README.md). README.md names the two settings where it lists the team policy keys. .docs/release-stage-contract.md says that the release program runs the built-in actions of the `release` stage also when the stage is left out, where its invocations run, that the `push` step can run alone for a release that exists, and that the `pre` invocations of `push` read the configuration at the tip of the primary branch at the time they run, also when the program tries a blocked push again. .docs/human-questions-design.md names the origin stage `release`. .docs/release-methodology.md, SKILL.md and README.md each state that, until WI-0346 gives agents and controllers separate identities, a release gate or check runs code that an agent wrote, under the user's own identity and credentials. INDEX.md and the entries under index/ describe the changed and the added files."
+          }
+        ]
+      },
+      {
+        "id": "WI-0343_REQ_010",
+        "name": "command-surface-and-scope",
+        "description": "`sdlc release auto` must follow the command help standard of SKILL.md section 2. This work item pushes the branch and the tag only, adds no approval by a person, and pushes nothing from a real repository: its tests push only from temporary repositories to local bare repositories, and the sdlc repository itself keeps releasing and pushing turned off until WI-0366 turns them on. Apart from the changes of this work item, existing behavior is unchanged and the gates pass.",
+        "reason": "Request, Scope limits: \"This item itself pushes the branch and tag only; GitHub Releases are WI-0361. No approval by a person yet. This work item pushes nothing from a real repository.\" The command help standard of SKILL.md section 2 applies to every command, and the clause on unchanged behavior is the one the planner definition allows.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0343_REQ_010_AC_001",
+            "description": "`sdlc release auto` takes no positional argument and the options `--watch`, `--preview`, `--retry` and `--announce`. `--preview` and `--announce` each stand alone; any other option beside one of them, an unknown option and a positional argument exit 1 with one line on standard error and change nothing. The command declares its help as help metadata in its command module, has a golden help file and characterization rows with a success row, and is listed in the help of the `release` group."
+          },
+          {
+            "id": "WI-0343_REQ_010_AC_002",
+            "description": "No test of this work item releases, tags or pushes from a real repository: every test works on temporary repositories whose remotes are local bare repositories of the test, or, for the login case only, a stand-in of the test on the same machine in front of one (a Git remote helper, or a server bound to the loopback interface); no test reads a remote of the sdlc repository or contacts another machine. The committed `.sdlc/config.json` of the sdlc repository sets `automaticRelease` and `automaticPush` to `off`, and the diff changes neither package.json nor a file under `.sdlc/release/`. The program creates no GitHub Release and never waits for an approval by a person."
+          },
+          {
+            "id": "WI-0343_REQ_010_AC_003",
+            "description": "`yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 and `node ./bin/cli.js work-item validate --work-item WI-0343 --json` exit 0 on the final tip, and `git diff --name-only master...HEAD` lists only the ownedPaths of the implementation task, as extended by approved scope requests, and the work item's own records."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0343/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the command `sdlc release auto`, the settings `automaticRelease` and `automaticPush`, the stage `release` of `pause` and `resume`, one origin stage of human-question/v1 and agent guard rules for the command and for a launch of the orchestrator, and makes pre-push judge the pushed commit. Every existing command, option and document keeps working. The new default, releasing and pushing without a person, is a change of the workflow of every repository that sdlc runs in: the reviewer may rate it `major`.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
