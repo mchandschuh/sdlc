@@ -70,7 +70,7 @@ governance:
         - --json
       expectedExitCode: 0
 task:
-  status: active
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -136,9 +136,9 @@ task:
       - After the final edit, run `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0308 --json`, and record each exit status in the result as the gate evidence for the operational case.
       - Commit only the paths in ownedPaths, with the commit subject of governance.commitSubject and the required body sections.
   result:
-    status: partially-implemented
+    status: implemented
     implementation:
-      summary: "A work-item.json whose status is withdrawn or abandoned records no waits in the dispatch classification, so the work items its dependsOn names gain no effectivePriority, priorityFrom, unblocks or unblocksWeight from it, directly or through a chain of waiters; its own stage stays other. Every other status, deferred included, waits as before. The comment above START_ORDER and SKILL.md section 5 state this rule. The three executable cases of the strategy each have one marked test in tests/claude-entry-dispatch/WI-0308.test.ts. Recorded before the gates and the fail-without-change proof, which the next commit of this task records."
+      summary: "A work-item.json whose status is withdrawn or abandoned records no waits in the dispatch classification, so the work items its dependsOn names gain no effectivePriority, priorityFrom, unblocks or unblocksWeight from it, directly or through a chain of waiters; its own stage stays other. Every other status, deferred included, waits as before. The comment above START_ORDER and SKILL.md section 5 state this rule. The three executable cases of the strategy each have one marked test in tests/claude-entry-dispatch/WI-0308.test.ts. The gates and the fail-without-change proof are recorded in verification."
       changes:
         - id: WI-0308-20000000_CHANGE-001
           type: production-code
@@ -176,13 +176,40 @@ task:
           path: tests/claude-entry-dispatch/WI-0308.test.ts
           selector: WI-0308-10000000_TC-OTHER-STATUSES an abandoned work item raises nothing, and a deferred work item keeps raising its dependency
           traceMarker: "SDLC-TEST-CASE: WI-0308-10000000_TC-OTHER-STATUSES"
-      verification:
-        status: not-run
-        objectiveRefs:
-          - WI-0308-20000000_OBJ-001
-          - WI-0308-20000000_OBJ-002
-          - WI-0308-20000000_OBJ-003
-        tests: []
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0308-20000000_OBJ-001
+        - WI-0308-20000000_OBJ-002
+        - WI-0308-20000000_OBJ-003
+      tests:
+        - id: WI-0308-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0308-10000000#test-case/WI-0308-10000000_TC-WITHDRAWN-WAITER
+            - WI-0308-10000000#test-case/WI-0308-10000000_TC-WITHDRAWN-CHAIN
+            - WI-0308-10000000#test-case/WI-0308-10000000_TC-OTHER-STATUSES
+          target: "tests/claude-entry-dispatch/WI-0308.test.ts through classifyRepository of .claude/scripts/sdlc-dispatch-preview.mjs, which runs src/core/work-item-dispatch-agents.ts from dist/"
+          command: "STATE gate-run --work-item WI-0308 --agent sdlc-implementer --command \"yarn vitest run tests/claude-entry-dispatch/WI-0308.test.ts\"; sdlc work-item proof-check --work-item WI-0308 --json"
+          status: passed
+          result: "With the change, the file passes 3 of 3 (.claude/.scratch/WI-0308/implementer-wi0308-run-1.txt, exit 0; the run was made on the commit before the final gates, with the same code). Without the production change, sdlc work-item proof-check (.claude/.scratch/WI-0308/implementer-proof-check-1.json, run at commit ae4f0a9cd) reports all three cases fails, passes-without-change 0, not-run 0 and no removed tests; the three cases fail at the tip as the request requires, not for another reason: each asserts the waits the withdrawn or abandoned record used to raise."
+        - id: WI-0308-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0308-10000000#test-case/WI-0308-10000000_TC-DOCS-STATEMENTS
+          target: "the comment above START_ORDER in src/core/work-item-dispatch-agents.ts and the sentence of SKILL.md section 5 that lists the sources of unblocks"
+          command: "read both texts after the change (sed of the comment lines 131-136 of src/core/work-item-dispatch-agents.ts; the SKILL.md unblocks sentence)"
+          status: passed
+          result: "Both name the same rule: a work-item.json dependsOn makes a waiter unless the record is withdrawn or abandoned, and a deferred one waits as before. The code block in classify tests the same two statuses. The request-only sources (front-matter dependsOn and the recorded planning wait) are unchanged in both texts."
+        - id: WI-0308-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0308-10000000#test-case/WI-0308-10000000_TC-GATES
+          target: "The WI-0308 context branch, at the tip of the commit that records the gates"
+          command: "yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0308 --json; each through STATE gate-run after the final code edit"
+          status: passed
+          result: "typecheck exit 0; build exit 0; yarn test exit 0 (189 files passed, 2193 tests passed, 1 skipped; .claude/.scratch/WI-0308/implementer-gate-test-3.txt); work-item validate exit 0 (.claude/.scratch/WI-0308/implementer-gate-validate-3.txt). The dispatch test files tests/claude-entry-dispatch.test.ts and tests/work-item-dispatch.test.ts pass with their assertions unchanged. STATE validate exit 0; sdlc hook precommit testCase reports no findings."
     limitations:
-      - "The gates, the fail-without-change proof and the evidence check have not run yet on this commit; they are recorded by the following commit of this task."
-      - "deferred keeps waiting, as the request's decision asks it to be stated; the decision is recorded here and in WI-0308_REQ_001."
+      - "plan-currency was run with the main checkout's built CLI, because the branch's own bin predated the command (it exited 1 with findings, .claude/.scratch/WI-0308/implementer-plan-currency.txt). Its touched-path findings are the landings that changed src/core/work-item-dispatch-agents.ts (WI-0311, WI-0175, WI-0384) and SKILL.md. The branch had no commits of its own, so the rebase onto master was a fast-forward; the change was reapplied to the new classify code, where WI-0384 changed the classifyDependency call inside the same wait block, a path the task owns, so no scope request was needed."
+      - "The test strategy record stays at status defined: it is outside the task's ownedPaths. Its status is for the reviewer to set."
+      - "abandoned is read as withdrawn: both close a work item in work-item next, and the request names withdrawn. deferred keeps waiting, as it does today, because a deferred item may be resumed (WI-0308_REQ_001)."
