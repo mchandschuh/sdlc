@@ -30,7 +30,9 @@
 // error. In both cases the session's PATH starts, once, with a directory in the repository's Git common directory
 // (`sdlc-orchestrator/bin`) whose `sdlc` runs the checkout's bin/cli.js, and one warning line says when the build (`dist/`) is
 // older than the sources: a tracked file under `src/`, or `tsconfig.json`, modified after the newest file under `dist/`. Nothing
-// is written into the checkout's working tree, and a dry run writes nothing. A launch of any other repository is unchanged.
+// is written into the checkout's working tree, and a dry run writes nothing. A repository whose `.sdlc/binding.json` names this
+// checkout (WI-0367) is launched in the same way, as the checkout's own, except that the warning line about the build is for the
+// checkout's own repository only. A launch of any other repository is unchanged.
 //
 // Trust (WI-0300): Claude Code skips the guard hooks of an agent whose definition comes from a folder it does not trust, and a
 // folder added with --add-dir is not trusted by default. A launch from a bundle therefore checks, before it starts claude, that
@@ -125,7 +127,8 @@ Options:
 A launch from an installed bundle (this script is <sdlc home>/<id>/scripts/launch.mjs) starts \`claude --add-dir <sdlc home>/<id>
 --agent sdlc-claude-entry\`, so the session uses that bundle's agent definitions; it writes nothing to ~/.claude/agents. A launch
 from a source checkout needs ~/.claude/agents linked to the checkout's definitions and passes no --add-dir, except the launch of the
-sdlc repository itself from its own checkout, which writes development copies when ~/.claude/agents is not a link.
+sdlc repository itself from its own checkout, and of a repository whose binding names that checkout, which write development
+copies when ~/.claude/agents is not a link.
 
 Configuration, from six layers merged lowest first (objects member by member; arrays and single values replaced, so a higher
 layer's gates replace the gates below, and --gate replaces them all):
@@ -236,7 +239,8 @@ function readBundle() {
 }
 
 let BUNDLE;
-// WI-0295: true for the launch of this source checkout's own repository (no bundle, same Git common directory).
+// WI-0295: true for the launch of this source checkout's own repository (no bundle, same Git common directory), and (WI-0367)
+// of a repository whose binding names this checkout.
 let OWN_REPOSITORY = false;
 // WI-0295: true when that launch writes suffixed copies of the checkout's definitions (`~/.claude/agents` is not a link).
 let DEVELOPMENT_COPIES = false;
@@ -266,6 +270,23 @@ function sharesCommonDirectory(directory) {
   const mine = commonDirectory(SDLC_ROOT);
   const theirs = commonDirectory(directory);
   return mine !== undefined && theirs !== undefined && (realpath(mine) ?? mine) === (realpath(theirs) ?? theirs);
+}
+
+/** WI-0367: whether the binding of the repository whose working tree root is `directory` names this source checkout. */
+function bindingNamesThisCheckout(directory) {
+  let sdlc;
+  try {
+    sdlc = JSON.parse(readFileSync(join(directory, '.sdlc', 'binding.json'), 'utf8')).sdlc;
+  } catch {
+    return false;
+  }
+  if (sdlc?.kind !== 'checkout' || typeof sdlc.directory !== 'string' || sdlc.directory === '') return false;
+  // A relative directory is read from the main checkout, the first entry of the worktree list.
+  const listed = spawnSync('git', ['-C', directory, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' });
+  const main = listed.status === 0 ? listed.stdout.split('\n').find((line) => line.startsWith('worktree '))?.slice('worktree '.length) : undefined;
+  const named = sdlc.directory.startsWith('~/') ? join(homedir(), sdlc.directory.slice(2)) : resolve(main ?? directory, sdlc.directory);
+  const mine = realpath(SDLC_ROOT);
+  return mine !== undefined && realpath(named) === mine;
 }
 
 /**
@@ -658,7 +679,8 @@ function preflight(root, config, layers) {
   if (!existsSync(join(SDLC_ROOT, 'dist'))) errors.push(`${join(SDLC_ROOT, 'dist')} is missing; run \`yarn build\` in the sdlc repository (the shared Git hooks run it)`);
 
   const primary = ['master', 'main'].find((branch) => git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]) !== undefined);
-  if (OWN_REPOSITORY && primary && existsSync(join(SDLC_ROOT, 'dist')) && buildIsOlderThanSources()) {
+  // WI-0295, WI-0367: the stale-build line is for the checkout's own repository only, never for one that is only bound to it.
+  if (OWN_REPOSITORY && sharesCommonDirectory(root) && primary && existsSync(join(SDLC_ROOT, 'dist')) && buildIsOlderThanSources()) {
     warnings.push(`the build of ${SDLC_ROOT} (dist/) is older than its sources on ${primary}: a file of src/ or tsconfig.json was modified after the newest file of dist/; ` +
       'run `yarn build` there, because the CLI, the Git hooks and the scripts that read dist/ still run the old build');
   }
@@ -731,7 +753,7 @@ if (options['print-config']) {
 
 BUNDLE = readBundle();
 // WI-0295: the launch of the checkout's own repository from a source checkout writes suffixed copies unless ~/.claude/agents is a link.
-OWN_REPOSITORY = BUNDLE === undefined && sharesCommonDirectory(root);
+OWN_REPOSITORY = BUNDLE === undefined && (sharesCommonDirectory(root) || bindingNamesThisCheckout(root));
 // A directory that resolves to the checkout's own agents (`~/.claude` itself is a link) is the link case too: copies would land in the working tree.
 DEVELOPMENT_COPIES = OWN_REPOSITORY && !isLink(agentDirectory()) && realpath(agentDirectory()) !== realpath(join(SDLC_ROOT, '.claude', 'agents'));
 // WI-0300: a bundle's entry agent keeps its plain name (--add-dir); only the development launch starts a suffixed one.
@@ -801,8 +823,8 @@ else if (JSON.parse(stabilityBaseline.stdout).created) console.error(`launch: re
 /**
  * WI-0287: the PATH of a session a bundle launch starts: `<home>/bin`, where `sdlc` runs the shim, is the first entry, once, so
  * the agents of the session and the commands they run find `sdlc` without a global PATH entry. WI-0295: the launch of a source
- * checkout's own repository does the same with the directory of the checkout's `sdlc` (`developmentBin`). Any other launch from
- * a source checkout leaves PATH as it was and writes nothing.
+ * checkout's own repository, and (WI-0367) of a repository bound to it, does the same with the directory of the checkout's `sdlc`
+ * (`developmentBin`). Any other launch from a source checkout leaves PATH as it was and writes nothing.
  */
 function sessionPath() {
   const current = process.env.PATH ?? '';

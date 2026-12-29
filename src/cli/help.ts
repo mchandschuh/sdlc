@@ -20,7 +20,7 @@ const COLUMN_GAP = '  ';
 const USAGE_PREFIX = 'Usage: sdlc';
 const CONTINUATION_INDENT = '       ';
 const CLOSING_LINE = 'Run "sdlc <command> --help" for the help of a command.';
-const ROOT_SUMMARY = 'Plan, start, inspect, and validate sdlc work items and their task records in a Git repository.';
+const ROOT_SUMMARY = 'Plan, start, inspect, and validate sdlc work items and their task records in a Git repository. The sdlc that runs is chosen by the repository\'s binding, .sdlc/binding.json, which names a bundle or a local checkout; without one it is the bundle that `sdlc use` selected.';
 
 /** Summaries of the groups that are not command modules. A facade group declares its own summary. */
 const GROUP_SUMMARIES: Readonly<Record<string, string>> = {
@@ -49,7 +49,7 @@ export interface RootHelpSection {
 export const ROOT_HELP_SECTIONS: readonly RootHelpSection[] = [
   { title: 'Work', commands: ['work-item', 'task', 'question'] },
   { title: 'Setup', commands: ['bind', 'bootstrap', 'bundle', 'config', 'doctor', 'migrate', 'uninstall', 'unbind', 'use'] },
-  { title: 'Inspect', commands: ['guidelines', 'ref', 'repository', 'stat'] },
+  { title: 'Inspect', commands: ['guidelines', 'ref', 'repository', 'stat', 'version'] },
   { title: 'Internal', commands: ['hook'] },
 ];
 

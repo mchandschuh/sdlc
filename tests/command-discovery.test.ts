@@ -56,6 +56,7 @@ const expectedCommandFiles = [
   'cli/commands/unbind.command.ts',
   'cli/commands/uninstall.command.ts',
   'cli/commands/use.command.ts',
+  'cli/commands/version.command.ts',
   'cli/commands/work-item/abandon.command.ts',
   'cli/commands/work-item/accept.command.ts',
   'cli/commands/work-item/amendments.command.ts',

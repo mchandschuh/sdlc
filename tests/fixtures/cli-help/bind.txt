@@ -1,6 +1,6 @@
-Usage: sdlc bind <id> [--allow-downgrade]
+Usage: sdlc bind (<id> [--allow-downgrade] | --checkout [<directory>] [--no-commit])
 
-Bind the repository to an installed sdlc bundle.
+Bind the repository to an installed sdlc bundle or to a local sdlc checkout.
 
 Binds the repository that holds the working directory to the installed bundle <id> (<semVer>-<hash12>) as
 `scripts/install.mjs --bind` does: .sdlc/binding.json is written with the sdlc fields of the bundle's manifest and the
@@ -29,16 +29,37 @@ directories remembered by `sdlc skill install` again to the bound bundle. A scri
 line of the template is never replaced: the bind is refused, changing nothing. See the section "Installation" of
 README.md.
 
+`sdlc bind --checkout [<directory>]` binds the repository to a local sdlc checkout instead: .sdlc/binding.json gets the
+sdlc member {"kind": "checkout", "directory": "<directory as given>"}, with the repositoryId of the binding it replaces
+(the id of the identity the repository has without one), and one commit on main or master changes that file only.
+<directory> is relative to the main checkout of the repository, starts with ~/ or is absolute, and must be a built sdlc
+checkout. Without <directory>, which only the sdlc repository may use, the repository is bound to its own main checkout.
+The command also approves the checkout for this repository on this machine, in <home>/checkout-approvals.json: a
+checkout binding runs only when approved, and where the binding in the working tree already names the checkout, the
+command only approves it, on any branch, and changes no file of the repository. With --no-commit the binding is written
+and approved but not committed. With <directory> it prints one warning on standard error. When the binding is written,
+the refusals of a commit are those above: a branch other than main or master, a detached HEAD and uncommitted changes to
+.sdlc/binding.json; --no-commit is refused for none of them. `sdlc bind <id>` returns the repository to a fixed version
+and prints one line that says that records the checkout wrote may not validate with it.
+
+No `sdlc use` is needed after a bind: a bound repository runs what its binding names, and `sdlc use` does not affect it.
+
 Options:
-  --allow-downgrade  Bind a bundle of a lower version than the one the repository is bound to. Default: false.
-  -h, --help         Show this help.
-  -v, --version      Show the sdlc version.
+  --allow-downgrade       Bind a bundle of a lower version than the one the repository is bound to. Default: false.
+  --checkout <directory>  Bind to the sdlc checkout in <directory>, as --checkout [<directory>]: without one, the sdlc
+                          repository binds to itself.
+  --no-commit             With --checkout: write the binding in the working tree and make no commit. Default: false.
+  -h, --help              Show this help.
+  -v, --version           Show the sdlc version.
 
 Examples:
   sdlc bind 0.16.0-0123456789ab
   sdlc bind 0.15.0-0123456789ab --allow-downgrade
+  sdlc bind --checkout ../sdlc
+  sdlc bind --checkout
 
 Exit status:
-  0  The repository was bound (one commit), or was already bound to that bundle with a current init script.
-  1  The id is missing, malformed or not installed, a refusal listed above applies, or an option or argument is not
-     recognized.
+  0  The repository was bound (one commit, or a written file with --no-commit), was already bound to that bundle with a
+     current init script, or the checkout its binding names was approved.
+  1  The id is missing, malformed or not installed, the checkout directory is missing, is not an sdlc checkout or has no
+     build, a refusal listed above applies, or an option or argument is not recognized.

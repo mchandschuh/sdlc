@@ -7,14 +7,18 @@ import { BUNDLE_MANIFEST, resolveBundleHome, verifyBundleDirectory } from './bun
 import { DiscoveryError } from './discovery.js';
 import { findLegacyLinks } from './legacy-migration.js';
 import { INIT_SCRIPT_PATH, INIT_SH_PATH } from './repository-bind.js';
-import { BINDING_PATH, parseBinding, type RepositoryBinding } from './repository-binding.js';
+import { checkoutRefusal, mainCheckoutOf, namedCheckout, type NamedCheckout } from './checkout-binding.js';
+import { BINDING_PATH, isCheckoutSdlc, parseBinding, type BundleBinding, type RepositoryBinding } from './repository-binding.js';
 import { repositoryIdentity } from './repository-identity.js';
 import { readRegistryFile } from './repository-registry.js';
 import { skillChecks } from './skill-links.js';
 
 const execFileAsync = promisify(execFile);
 
-/** `sdlc doctor [--verify]` (WI-0287, WI-0299): one line per check of the binding, the init script, the source, the bundle, the hooks, the agents, the registry, PATH and node. */
+/**
+ * `sdlc doctor [--verify]` (WI-0287, WI-0299): one line per check of the binding, the init script, the source, the bundle, the hooks,
+ * the agents, the registry, PATH and node. A binding that names a checkout (WI-0367) has the same checks, read from the checkout.
+ */
 
 export const DOCTOR_CHECKS = ['binding', 'init', 'source', 'bundle', 'hooks', 'agents', 'registry', 'PATH', 'node'] as const;
 export type DoctorCheckName = (typeof DOCTOR_CHECKS)[number];
@@ -83,9 +87,10 @@ async function repositoryRoot(): Promise<string> {
   return top === undefined || top === '' ? process.cwd() : top;
 }
 
-type BindingState = { readonly binding: RepositoryBinding } | { readonly problem: string };
+/** What the checks of a bundle binding read: the binding, or why there is none. */
+type BindingState = { readonly binding: BundleBinding } | { readonly problem: string };
 
-async function readWorkingBinding(root: string): Promise<BindingState> {
+async function readWorkingBinding(root: string): Promise<{ readonly binding: RepositoryBinding } | { readonly problem: string }> {
   const path = join(root, BINDING_PATH);
   let text: string;
   try {
@@ -188,7 +193,8 @@ async function checkBundle(state: BindingState, home: string, verify: boolean): 
   return pass('bundle', `bundle ${id} is installed; its manifest has the binding's id and hash`);
 }
 
-async function checkHooks(root: string): Promise<DoctorCheck> {
+/** `self` names the repository's own hooks too: the dispatch blocks the installer writes in the sdlc repository (WI-0367). */
+async function checkHooks(root: string, self = false): Promise<DoctorCheck> {
   const gitPath = (await gitOutput(root, ['rev-parse', '--git-path', 'hooks']))?.trim();
   if (gitPath === undefined || gitPath === '') return fail('hooks', `${root} has no Git hooks directory`, 'run the command in a Git repository');
   const directory = resolve(root, gitPath);
@@ -202,10 +208,13 @@ async function checkHooks(root: string): Promise<DoctorCheck> {
     }
     const start = content.indexOf(MANAGED_START);
     const end = start < 0 ? -1 : content.indexOf(MANAGED_END, start);
-    if (end < 0 || !content.slice(start, end).includes(`bin/sdlc.mjs" hook ${name}`)) missing.push(name);
+    const block = end < 0 ? '' : content.slice(start, end);
+    // The sdlc repository's own post-checkout block starts nothing; its other three blocks call its dispatcher.
+    const own = self && end >= 0 && (name === 'post-checkout' || block.includes(`git_hooks.mjs" dispatch "${name}"`));
+    if (end < 0 || (!own && !block.includes(`bin/sdlc.mjs" hook ${name}`))) missing.push(name);
   }
   if (missing.length > 0) return fail('hooks', `the ${missing.join(', ')} hook${missing.length > 1 ? 's' : ''} in ${directory} ${missing.length > 1 ? 'have' : 'has'} no managed block that calls the shim`, 'run scripts/install.mjs in the repository to install the hooks');
-  return pass('hooks', `the ${SHIM_HOOKS.join(', ')} hooks call the shim`);
+  return pass('hooks', self ? `the ${SHIM_HOOKS.join(', ')} hooks are the sdlc repository's own` : `the ${SHIM_HOOKS.join(', ')} hooks call the shim`);
 }
 
 /**
@@ -238,6 +247,17 @@ function definitionName(text: string): string | undefined {
   return unquoted === undefined || unquoted === '' ? undefined : unquoted;
 }
 
+/** The definitions of `own` whose front-matter `name` is that of one of the definition files `names`. */
+async function shadowingDefinitions(own: string, names: readonly string[]): Promise<string[]> {
+  const bound = new Set(names.map((file) => file.slice(0, -'.md'.length)));
+  const shadowing: string[] = [];
+  for (const file of (await readdir(own).catch(() => [] as string[])).filter((entry) => entry.endsWith('.md')).sort()) {
+    const name = definitionName(await readFile(join(own, file), 'utf8').catch(() => ''));
+    if (name !== undefined && bound.has(name)) shadowing.push(join(own, file));
+  }
+  return shadowing;
+}
+
 /**
  * `agents` (WI-0300): the bound bundle's `.claude/agents` holds definitions, and the repository's own `.claude/agents` holds none whose
  * front-matter `name` is the name of one of them (Claude Code would use it in place of the bundle's). `~/.claude/agents` is not read
@@ -251,13 +271,8 @@ async function checkAgents(state: BindingState, root: string, home: string, home
   if (names.length === 0) {
     return fail('agents', `the agent definitions of the bound bundle ${id} are missing: ${directory} does not exist or holds no .md definition`, `install the bundle with scripts/install.mjs from a checkout of sdlc ${state.binding.sdlc.version}, or run doctor through a bundle that is installed`);
   }
-  const bundleNames = new Set(names.map((file) => file.slice(0, -'.md'.length)));
   const own = join(root, '.claude', 'agents');
-  const shadowing: string[] = [];
-  for (const file of (await readdir(own).catch(() => [] as string[])).filter((entry) => entry.endsWith('.md')).sort()) {
-    const name = definitionName(await readFile(join(own, file), 'utf8').catch(() => ''));
-    if (name !== undefined && bundleNames.has(name)) shadowing.push(join(own, file));
-  }
+  const shadowing = await shadowingDefinitions(own, names);
   if (shadowing.length > 0) {
     return fail('agents', `${shadowing.join(' and ')} would be used in place of the definition of the same name of the bound bundle ${id} (${directory})`, 'rename or remove each file, or give it another front-matter `name`');
   }
@@ -340,12 +355,78 @@ async function checkSkills(home: string): Promise<DoctorCheck[]> {
   }
 }
 
+/** Whether `root` and `checkout` share their Git common directory: the repository is bound to itself. */
+function isOwnCheckout(root: string, checkout: string): boolean {
+  return mainCheckoutOf(root) === mainCheckoutOf(checkout);
+}
+
+/** The nine checks and `launch` of a repository bound to a checkout (WI-0367): no bundle is read, the checkout is what runs. */
+async function checkoutChecks(root: string, named: NamedCheckout, home: string, homeDirectory: string, options: DoctorOptions): Promise<DoctorCheck[]> {
+  let refusal: string | undefined;
+  try {
+    refusal = await checkoutRefusal(named, home);
+  } catch (error) {
+    refusal = error instanceof Error ? error.message : String(error);
+  }
+  const { directory } = named;
+  const self = isOwnCheckout(root, directory);
+  const binding = refusal === undefined
+    ? pass('binding', `a live checkout of sdlc is used: ${directory}`)
+    : fail('binding', refusal.replace(/; fix: .*$/u, ''), refusal.replace(/^.*?; fix: /u, ''));
+  const noBundle = `no bundle is bound: the checkout ${directory} runs`;
+
+  const agents = join(directory, '.claude', 'agents');
+  const names = (await readdir(agents).catch(() => [] as string[])).filter((file) => file.endsWith('.md')).sort();
+  const own = join(root, '.claude', 'agents');
+  const shadowing = self ? [] : await shadowingDefinitions(own, names);
+  const definitions = names.length === 0
+    ? fail('agents', `the agent definitions of the bound checkout are missing: ${agents} does not exist or holds no .md definition`, 'name an sdlc checkout that has them: sdlc bind --checkout <directory>')
+    : shadowing.length > 0
+      ? fail('agents', `${shadowing.join(' and ')} would be used in place of the definition of the same name of the bound checkout (${agents})`, 'rename or remove each file, or give it another front-matter `name`')
+      : pass('agents', `the bound checkout has ${names.length} agent definition${names.length === 1 ? '' : 's'} in ${agents}`);
+
+  let range: string | undefined;
+  try {
+    range = (JSON.parse(await readFile(join(directory, 'package.json'), 'utf8')) as { engines?: { node?: string } }).engines?.node;
+  } catch {
+    range = undefined;
+  }
+  const version = options.nodeVersion ?? process.versions.node;
+  const node = range === undefined || satisfiesRange(version, range)
+    ? pass('node', range === undefined ? 'the bound checkout names no Node range' : `the running Node satisfies ${range}`)
+    : fail('node', `Node ${version} does not satisfy ${range}, the range the bound checkout needs`, `run sdlc with a Node that satisfies ${range}`);
+
+  const userAgents = join(homeDirectory, '.claude', 'agents');
+  const linked = (await lstat(userAgents).catch(() => undefined))?.isSymbolicLink() === true;
+  const resolved = linked ? await realpath(userAgents).catch(() => undefined) : undefined;
+  const launch = !linked || resolved === await realpath(agents).catch(() => agents)
+    ? pass('launch', `${userAgents} is no link to other agent definitions, so a launch uses those of the bound checkout`)
+    : await checkLaunch(home, homeDirectory);
+
+  return [
+    binding,
+    pass('init', 'a checkout binding has no bundle to install, so a clone needs no init script of its own'),
+    pass('source', noBundle),
+    pass('bundle', noBundle),
+    await checkHooks(root, self),
+    definitions,
+    await checkRegistry(root, homeDirectory),
+    await checkPath(home, options.path ?? process.env.PATH ?? ''),
+    node,
+    launch,
+  ];
+}
+
 /** Run the nine checks, then `launch` and the `skill:<dir>` checks, in order. Nothing is written and no network is used. */
 export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorCheck[]> {
   const home = options.home ?? resolveBundleHome();
   const homeDirectory = options.homeDirectory ?? homedir();
   const root = await repositoryRoot();
-  const state = await readWorkingBinding(root);
+  const read = await readWorkingBinding(root);
+  if ('binding' in read && isCheckoutSdlc(read.binding.sdlc)) {
+    return [...await checkoutChecks(root, namedCheckout(root, read.binding.sdlc.directory), home, homeDirectory, options), ...await checkSkills(home)];
+  }
+  const state = read as BindingState;
   const binding = 'problem' in state
     ? fail('binding', state.problem, 'restore the file with git, or bind the repository: sdlc bind <id>')
     : pass('binding', `${join(root, BINDING_PATH)} names sdlc ${state.binding.sdlc.version} (bundle ${state.binding.sdlc.id})`);

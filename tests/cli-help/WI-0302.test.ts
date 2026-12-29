@@ -131,7 +131,7 @@ describe('WI-0302 root help sections', () => {
     const paths = (title: string): string[] => sections.find((section) => section.title === title)!.rows.map((row) => row.path);
     expect(paths('Work')).toEqual(['question', 'task', 'work-item']);
     expect(paths('Setup')).toEqual(['bind', 'bootstrap', 'bundle', 'config', 'doctor', 'migrate', 'unbind', 'uninstall', 'use']);
-    expect(paths('Inspect')).toEqual(['guidelines', 'ref', 'repository', 'stat']);
+    expect(paths('Inspect')).toEqual(['guidelines', 'ref', 'repository', 'stat', 'version']);
     expect(paths('Internal')).toEqual(['hook']);
     const named = new Set(['Work', 'Setup', 'Inspect', 'Internal'].flatMap(paths));
     expect(paths('Other')).toEqual(topLevelCommands().filter((command) => !named.has(command)));

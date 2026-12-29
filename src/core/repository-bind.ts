@@ -5,15 +5,19 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { verifyBundleDirectory, resolveBundleHome, BUNDLE_MANIFEST } from './bundle-install.js';
+import { approveCheckout, checkoutProblem, mainCheckoutOf, readApprovals, resolveCheckoutDirectory } from './checkout-binding.js';
 import { DiscoveryError } from './discovery.js';
 import {
   BINDING_PATH,
+  BINDING_SCHEMA,
   LEGACY_PIN_PATH,
   bindingFromManifest,
   bundleDirectory,
   generateRepositoryId,
   isBundleId,
+  isCheckoutSdlc,
   parseBinding,
+  readBinding,
   writeBinding,
   type BindingSource,
   type RepositoryBinding,
@@ -76,6 +80,24 @@ export interface BindResult {
   readonly id: string;
   readonly version: string;
   readonly repositoryId: string;
+  /** The commit that holds the binding, when committed. */
+  readonly commit?: string;
+  /** Whether the binding that was replaced named a checkout (WI-0367). */
+  readonly replacedCheckout?: boolean;
+}
+
+export interface BindCheckoutOptions extends Pick<BindOptions, 'home' | 'homeDirectory'> {
+  /** The directory as the user gave it; undefined for the sdlc repository's binding to itself. */
+  readonly checkoutDirectory?: string;
+  /** Whether the binding is committed; otherwise it stays in the working tree. */
+  readonly commit: boolean;
+}
+
+export interface BindCheckoutResult {
+  /** `approved` when the working tree's binding already named the checkout, so only the approval was recorded. */
+  readonly status: 'committed' | 'written' | 'approved';
+  /** The resolved checkout directory. */
+  readonly directory: string;
   /** The commit that holds the binding, when committed. */
   readonly commit?: string;
 }
@@ -389,11 +411,14 @@ export async function bindRepository(directory: string, id: string, options: Bin
 
   const committed = await committedBytes(root, BINDING_PATH);
   const existing: RepositoryBinding | undefined = committed === undefined ? undefined : parseBinding(committed, `${BINDING_PATH} at HEAD of ${root}`);
-  if (existing !== undefined && options.allowDowngrade !== true && compareVersions(bundle.version, existing.sdlc.version) < 0) {
-    throw new DiscoveryError(`sdlc ${bundle.version} is lower than the version ${existing.sdlc.version} (bundle ${existing.sdlc.id}) this repository is bound to; add --allow-downgrade to bind it anyway`);
+  // WI-0367: a checkout binding has no version to compare; the bind replaces it.
+  const bound = existing === undefined || isCheckoutSdlc(existing.sdlc) ? undefined : existing.sdlc;
+  const replacedCheckout = existing !== undefined && bound === undefined;
+  if (bound !== undefined && options.allowDowngrade !== true && compareVersions(bundle.version, bound.version) < 0) {
+    throw new DiscoveryError(`sdlc ${bundle.version} is lower than the version ${bound.version} (bundle ${bound.id}) this repository is bound to; add --allow-downgrade to bind it anyway`);
   }
   const legacy = (await git(root, ['ls-tree', '-r', '--name-only', '-z', 'HEAD', '--', ...LEGACY_PATHS])).stdout.split('\0').filter(Boolean);
-  const current = existing !== undefined && existing.sdlc.id === bundle.id && existing.sdlc.hash === bundle.hash;
+  const current = bound !== undefined && bound.id === bundle.id && bound.hash === bundle.hash;
   const mjsCurrent = committedInit === template && (await committedMode(root, INIT_SCRIPT_PATH)) === '100755';
   const shCurrent = committedSh === shTemplate && (await committedMode(root, INIT_SH_PATH)) === '100755';
   const initCurrent = mjsCurrent && shCurrent;
@@ -440,7 +465,68 @@ export async function bindRepository(directory: string, id: string, options: Bin
   const message = `${subject}\n\nWritten by sdlc bind (or scripts/install.mjs --bind): ${parts.join('; ')}.\n`;
   const commit = await commitPaths(root, tip, changed, message, created);
   await registerRoot(repositoryId, identity.root, options.homeDirectory);
-  return { status: 'committed', id: bundle.id, version: bundle.version, repositoryId, commit };
+  return { status: 'committed', id: bundle.id, version: bundle.version, repositoryId, commit, ...(replacedCheckout ? { replacedCheckout } : {}) };
+}
+
+/**
+ * Bind the repository that holds `directory` to a local sdlc checkout (WI-0367) and approve that checkout for it on this machine.
+ * The working tree's binding that already names the checkout is only approved, on any branch. Otherwise the binding is written,
+ * keeping the `repositoryId` of the binding it replaces (the id of the repository's identity without one), and, unless `commit`
+ * is false, committed alone on main or master with the refusals of a bind. Every refusal throws one line before anything is written.
+ */
+export async function bindCheckout(directory: string, options: BindCheckoutOptions): Promise<BindCheckoutResult> {
+  const home = options.home ?? resolveBundleHome();
+  const asGiven = options.checkoutDirectory;
+  const top = await workingTreeRoot(directory);
+  const repository = mainCheckoutOf(top);
+  if (asGiven === undefined && !(await isSdlcRepository(repository))) {
+    throw new DiscoveryError(`${repository} is not the sdlc repository, so it cannot be bound to itself; name the checkout: sdlc bind --checkout <directory>`);
+  }
+  const checkout = resolveCheckoutDirectory(asGiven, repository);
+  const problem = checkoutProblem(checkout, asGiven === undefined);
+  if (problem !== undefined) throw new DiscoveryError(problem);
+  await readApprovals(home);
+  const reading = await readBinding(top);
+  const existing = reading.status === 'bound' ? reading.binding : undefined;
+  if (existing !== undefined && isCheckoutSdlc(existing.sdlc) && resolveCheckoutDirectory(existing.sdlc.directory, repository) === checkout) {
+    await approveCheckout(home, repository, checkout);
+    return { status: 'approved', directory: checkout };
+  }
+
+  const tip = options.commit ? (await checkRepository(directory, 'bind', [BINDING_PATH])).tip : undefined;
+  await readRegistryFile(options.homeDirectory === undefined ? {} : { homeDirectory: options.homeDirectory });
+  const identity = await repositoryIdentity(top);
+  const binding: RepositoryBinding = {
+    schema: BINDING_SCHEMA,
+    repositoryId: existing?.repositoryId ?? identity.id,
+    sdlc: { kind: 'checkout', ...(asGiven === undefined ? {} : { directory: asGiven }) },
+  };
+  let commit: string | undefined;
+  if (tip === undefined) await writeBinding(top, binding);
+  else {
+    const created = (await pathExists(join(top, '.sdlc'))) ? [] : [join(top, '.sdlc')];
+    const message = `chore(sdlc): bind this repository to a local sdlc checkout\n\nWritten by sdlc bind --checkout: ${BINDING_PATH} names ${asGiven === undefined ? 'the repository itself' : `the checkout ${asGiven}`}.\n`;
+    // The commit runs the repository's hooks, and they run the checkout the written binding names: approve it before, and take
+    // the approval back when the commit is not made.
+    const revoke = await approveCheckout(home, repository, checkout);
+    try {
+      try {
+        await writeBinding(top, binding);
+        const added = await git(top, ['add', '--', BINDING_PATH]);
+        if (!added.ok) throw new DiscoveryError(`git add failed: ${oneLine(added.stderr)}`);
+      } catch (error) {
+        await restore(top, [BINDING_PATH], created);
+        throw error;
+      }
+      commit = await commitPaths(top, tip, [BINDING_PATH], message, created);
+    } catch (error) {
+      await revoke?.();
+      throw error;
+    }
+  }
+  await approveCheckout(home, repository, checkout);
+  await registerRoot(binding.repositoryId, identity.root, options.homeDirectory);
+  return commit === undefined ? { status: 'written', directory: checkout } : { status: 'committed', directory: checkout, commit };
 }
 
 /**

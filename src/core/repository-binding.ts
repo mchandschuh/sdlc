@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { checkoutFindings } from './checkout-binding.js';
 import { DiscoveryError } from './discovery.js';
 
 /** WI-0281: the schema identifier of `.sdlc/binding.json`, the only file a repository commits to be bound to sdlc. */
@@ -52,11 +53,28 @@ export interface BindingSdlc {
   readonly node: string;
 }
 
+/** The checkout form of the `sdlc` member (WI-0367): a local sdlc checkout in place of a bundle. */
+export interface BindingCheckout {
+  readonly kind: 'checkout';
+  /** Relative to the repository's main checkout, `~/…` or absolute; absent for the sdlc repository's own binding. */
+  readonly directory?: string;
+}
+
 /** The content of `.sdlc/binding.json` (schema sdlc-binding/v1). */
 export interface RepositoryBinding {
   readonly schema: typeof BINDING_SCHEMA;
   readonly repositoryId: string;
+  readonly sdlc: BindingSdlc | BindingCheckout;
+}
+
+/** A binding that names a bundle. */
+export interface BundleBinding extends RepositoryBinding {
   readonly sdlc: BindingSdlc;
+}
+
+/** Whether the `sdlc` member of a binding is the checkout form. */
+export function isCheckoutSdlc(sdlc: BindingSdlc | BindingCheckout): sdlc is BindingCheckout {
+  return (sdlc as { readonly kind?: unknown }).kind === 'checkout';
 }
 
 /** What a directory says about its binding. */
@@ -105,6 +123,8 @@ export function bindingFindings(value: unknown): string[] {
   const sdlc = value.sdlc;
   if (sdlc === undefined) return findings;
   if (!isObject(sdlc)) return [...findings, '$.sdlc must be an object.'];
+  // WI-0367: a `kind` member makes it the checkout form.
+  if (Object.hasOwn(sdlc, 'kind')) return [...findings, ...checkoutFindings(sdlc)];
   checkClosed(sdlc, ['version', 'hash', 'id', 'source', 'archives', 'lockfileSha256', 'node'], ['version', 'hash', 'id', 'source', 'archives', 'lockfileSha256', 'node'], '$.sdlc', findings);
   if (sdlc.version !== undefined) checkPattern(sdlc.version, SEMANTIC_VERSION, '$.sdlc.version', 'a semantic version', findings);
   if (sdlc.hash !== undefined) checkPattern(sdlc.hash, SHA256, '$.sdlc.hash', '64 lowercase hex characters', findings);
@@ -202,7 +222,7 @@ export function generateRepositoryId(): string {
 export function bindingFromManifest(
   manifest: BundleManifestFields,
   parts: { readonly repositoryId: string; readonly source: BindingSource; readonly archives?: readonly BindingArchive[] },
-): RepositoryBinding {
+): BundleBinding {
   return {
     schema: BINDING_SCHEMA,
     repositoryId: parts.repositoryId,

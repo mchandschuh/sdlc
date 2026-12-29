@@ -178,6 +178,8 @@ The current command registry exposes these families:
 | `bundle pack` | `--id <id> [--out <file>] [--json]`: verify the installed bundle and write it as a portable gzip-compressed tar archive of directories and regular files (no symbolic links), which holds no path of this machine and installs under any home, reporting the archive path and its sha256; a bundle that cannot be made portable, or whose `node_modules` holds a native file, writes no archive; `--json` emits `cli-bundle-pack/v1` (section 7). |
 | `uninstall` | `[--purge] [--json]`: remove each `sdlc` PATH entry that is a symbolic link into `<home>`, the managed hook blocks that call the shim from the hooks of every registered repository, and the registry; `--purge` also removes the installed bundles; never a user file, a committed binding or a regular file at a PATH location; `--json` emits `cli-uninstall/v1` (section 7). |
 | `bind` | `<id> [--allow-downgrade]`: bind the repository to the installed bundle `<id>` in one commit on `main` or `master` that adds `.sdlc/binding.json` (`source` from `<home>/sources/<id>.json`) and the repository's init scripts `scripts/init.mjs` and `scripts/init.sh` (executable byte copies of `scripts/init-template.mjs` and `scripts/init-sh-template.sh`, which a bind to another bundle refreshes in the same commit) and removes the legacy `.sdlc/version.json` and the six entry scripts; a repository already bound to the bundle gets no commit when both scripts have those bytes and are executable, and otherwise one commit that adds or updates only the scripts; it then links the skill directories remembered by `skill install` again to the bound bundle; refuses (exit 1, nothing changed) an id that is not installed or has no source record, another branch, a detached HEAD, uncommitted changes to those paths, a `scripts/init.mjs` or `scripts/init.sh` at HEAD without the template's marker line (never replaced), and a lower version than the bound one without `--allow-downgrade`. |
+| `bind --checkout` | `[<directory>] [--no-commit]`: bind the repository to a local sdlc checkout in one commit that changes only `.sdlc/binding.json` and approve it on this machine; without `<directory>` the sdlc repository binds to itself (section 7). |
+| `version` | `[--json]`: print what runs, a bundle or a checkout, its version and the source; `--json` emits `cli-version/v2` (section 7). |
 | `unbind` | Commit the removal of `.sdlc/binding.json` and nothing else, on `main` or `master`; no commit without a binding; changes no shim, PATH or terminal. |
 | `use` | `<id>` or `<path>`: write `<home>/current.json` (`sdlc-current/v1`) naming an installed bundle, the one the shim runs when neither `SDLC_BUNDLE` nor a binding chooses one. The one target is a bundle id or a directory path, which names the bundle id of the nearest `.sdlc/binding.json` at or above it (`.` is the working directory); a valid bundle id is an id even when a directory has that name. It prints one line that names the bundle id and its version and, for a path, the repository root and the binding file it read, and writes no other file but the remembered skill links, which it links again to the bundle `current.json` names; a target that is neither, a directory in no binding, a malformed binding, a bundle that is not installed or not intact, and a missing or repeated target are one line on standard error and exit 1, `current.json` unchanged. |
 | `doctor` | `[--verify]`: read-only, no network, one line each for binding, init (the repository tracks `scripts/init.mjs` and `scripts/init.sh`), source (the binding lists an archive or a source URL), bundle, hooks, agents (the bound bundle's `.claude/agents` holds definitions and the repository's own `.claude/agents` holds none whose front-matter `name` is a bundle definition's, which Claude Code would use in place of the bundle's; a `~/.claude/agents` link does not fail it, and while `~/.claude/agents` holds leftover version-suffixed agent copies the ok line names their number and `sdlc migrate`), registry, PATH and node, then `launch` (`warn` when `~/.claude/agents` is a link into an sdlc source checkout, which a launch from the bound bundle does not use) and one `skill:<dir>` line for each skill directory that `skill install` remembered (`warn` when the link is stale, a copy or missing), each `ok (...)`, `<name>: warn: <problem>; fix: <fix>` for a problem that does not stop sdlc from working, or `<name>: <problem>; fix: <fix>` for a failure (the `PATH` fix is `. scripts/init.sh` and `node scripts/init.mjs --persist --yes`); exit 1 when a check fails, not for a `warn`; `--json` prints the checks as one `cli-checks/v1` document; `--verify` also checks the bytes of every listed bundle file. |
@@ -551,7 +553,7 @@ fixed layout of at most 120 columns. yargs only parses and dispatches.
 
 The root help (`sdlc --help`) lists the top-level commands in titled sections, in this order: Work (`question`,
 `task`, `work-item`), Setup (`bind`, `bootstrap`, `bundle`, `config`, `doctor`, `migrate`, `unbind`, `uninstall`, `use`),
-Inspect (`guidelines`, `ref`, `repository`, `stat`) and Internal (`hook`), alphabetical within a section, then a final
+Inspect (`guidelines`, `ref`, `repository`, `stat`, `version`) and Internal (`hook`), alphabetical within a section, then a final
 section Other that holds every command in none of them, so a new command is never hidden. The sections come from one table,
 `ROOT_HELP_SECTIONS` in `src/cli/help.ts`; a command module declares no category, and a new command needs no table entry
 to appear (it is listed under Other until one is added). Every command is listed once, with its own one-line summary; group
@@ -2853,7 +2855,7 @@ are the closed schemas `sdlc-cli-bundle-prune/v1`, `sdlc-cli-bundle-pack/v1` and
 
 `scripts/sdlc-shim.mjs` is the version-independent shim that `sdlc` on PATH is meant to run, installed as
 `<home>/bin/sdlc.mjs` and `<home>/bin/sdlc` by `install.mjs`: one Node.js script that imports only `node:` modules, holds no sdlc
-logic, never resolves into a checkout and writes nothing. The sdlc home is `SDLC_HOME` when that is set and not empty,
+logic, leaves its own location out of the choice and writes nothing. The sdlc home is `SDLC_HOME` when that is set and not empty,
 otherwise `~/.sdlc`. Its leading arguments are `--repository <name>` and `--force-binding-override`, in either order, before
 the command; the flag is removed and every other argument is forwarded. It chooses the bundle `<home>/<id>` by the first of these that applies: `SDLC_BUNDLE` (a bundle id,
 source `env`), unless a binding applies to the run (the binding of the repository `--repository` names, otherwise the nearest
@@ -2871,14 +2873,36 @@ directory, standard streams, exit status and signals forwarded. A missing, inval
 file, `current.json` or registry, or an id that is not `<semVer>-<12 hex>` is one line on standard error, exit status 1,
 nothing run and no fallback; the line for a missing bundle names the binding file, `SDLC_BUNDLE` or `current.json`, the
 id and the fix (for a binding, the repository's init script when it holds `scripts/init.mjs`, and `bundle install` always). `sdlc version [--json]` is answered by the shim, not
-by a command of the CLI: it reports the bundle's id, version and source (`pin`, `env` or `current`), and `--json` emits
-`sdlc-cli-version/v1` (`schemas/sdlc-cli-version/v1`). README.md describes the shim in full.
+by the bundle or checkout it runs: it reports what runs, its version and source (`pin`, `env` or `current`; `direct` for
+`node <root>/bin/cli.js version`), and `--json` emits `sdlc-cli-version/v2` (`schemas/sdlc-cli-version/v2`) with `kind`
+`bundle` (`id`) or `checkout` (`directory`, `commit`, `dirty`); `version --help` is forwarded. README.md describes the shim
+in full.
+
+Checkout binding (WI-0367). The `sdlc` member of a binding is either the bundle form or `{"kind": "checkout"}` with an
+optional `directory` and no other member (a `commit`, `tag` or `version` beside it is refused). `sdlc bind --checkout
+[<directory>] [--no-commit]` writes it in one commit on `main` or `master` that changes only `.sdlc/binding.json`, keeping
+the repository id, and approves the checkout for the repository on this machine. Without `directory` the repository is bound
+to its own main checkout, which only the sdlc repository can be; `~/...`, absolute paths and paths relative to the main
+checkout resolve to the same directory from every worktree. With a `directory` it prints one warning line on standard error
+(behavior changes with the checkout, it may write records an installed version cannot read, machines without it such as CI
+cannot run sdlc, `sdlc bind <id>` goes back), and an absolute path adds a line that it works on this machine only. The shim,
+the Git hooks, `sdlc launch`, the skill links and `sdlc doctor` then use the live checkout, source `pin`, without verifying
+its files. It runs only when the directory exists, is a Git checkout of the package `sdlc` with `bin/cli.js`, has a build
+(`dist/cli/main.js`) and is approved for the repository's main checkout in `<home>/checkout-approvals.json`
+(`sdlc-checkout-approvals/v1`); otherwise one line names the fix and nothing runs. Linked worktrees share the approval; a
+clone, or a binding changed to another directory, needs `sdlc bind --checkout` again, which changes no repository file when
+the binding already names it. `SDLC_BUNDLE` beside a checkout binding is refused without `--force-binding-override`. A
+worktree reads the binding of its own branch, so a branch cut before the bind keeps the earlier choice until it takes the
+primary branch; `work-item validate` and `task validate` run from a checkout say when findings come from a branch behind it.
+`sdlc bind <id>` and `install.mjs --bind` replace a checkout binding with one warning line, and `sdlc unbind` removes it.
+The order of the change on a machine is build, `node scripts/install.mjs`, then `sdlc bind --checkout`: an older installed
+shim refuses the new form.
 
 A launch from an installed bundle (`node <home>/<id>/scripts/launch.mjs`, WI-0284, WI-0300) starts the orchestrator with that
 bundle's agents. The scripts of a bundle are known to be a bundle's by its `bundle.json` in the sdlc root; a launch from a
 source checkout has none and is unchanged: it still requires `~/.claude/agents` to link to the checkout's agent
 definitions, passes no `--add-dir` or other agent-loading argument and exports no `SDLC_HOME`, except for the launch of the checkout's own
-repository (the development mode, below). A launch from a bundle starts
+repository, or of a repository bound to that checkout (the development mode, below). A launch from a bundle starts
 `claude --add-dir <home>/<id> --agent sdlc-claude-entry`: `--add-dir` names, once, the bundle's root, the directory that holds
 `.claude/agents` (not the agents directory itself), and the entry agent has its plain name; the launch never passes `--agents`
 and rewrites no definition, so every agent runs under its plain name with the bundle's own guard hook. It writes nothing to
@@ -2906,10 +2930,12 @@ session: the variable when set and not empty, otherwise `<HOME>/.sdlc`. The path
 the bundle's definitions are the absolute paths the bundle build bakes in, so they work with the checkout renamed away.
 README.md describes it in full.
 
-The development mode (WI-0295). The sdlc repository runs from its own main checkout, never from a bundle, and is never
-bound: `install.mjs --bind` refuses it, and no `.sdlc/binding.json` is committed there; every other repository on the
-machine runs from its bound bundle. The development mode is what `scripts/launch.mjs` of a source checkout does for the
-repository that shares the checkout's Git common directory:
+The development mode (WI-0295). The sdlc repository runs from its own main checkout, never from a bundle: it is bound to
+its own checkout (`sdlc bind --checkout`, WI-0367), and `install.mjs --bind` and `sdlc bind <id>` refuse it; to run a
+worktree's own code, run `node ./bin/cli.js` there. Every other repository on the machine runs what its own binding names.
+The development mode is what `scripts/launch.mjs` of a source checkout does for the
+repository that shares the checkout's Git common directory and, the stale-build line excepted, for a repository whose
+binding names that checkout (WI-0367):
 - **No link.** While `~/.claude/agents` is not a symbolic link, a launch that is not a dry run writes into it, as regular
   files and creating the directory, one copy of each of the checkout's agent definitions under the suffix
   `-dev-<8 hex characters of the sha256 of the checkout's path>` (the suffix goes on the `name:` value, the entry agent's `Agent(...)` list and the guard hook's `--agent` value, and
@@ -2919,14 +2945,14 @@ repository that shares the checkout's Git common directory:
   from a bundle writes nothing there, so the development copies never block a bundle launch of another repository. While
   `~/.claude/agents` is a link to the checkout's own `.claude/agents` the launch runs as before; a link to any other directory
   is the missing-link error and writes nothing. A dry run writes nothing, and no launch writes into the checkout's working
-  tree. A launch of any other repository from a source checkout still requires the link, writes no copy and leaves PATH as it
-  was.
+  tree. A launch from a source checkout of any other repository, one that is not bound to that checkout, still requires the
+  link, writes no copy and leaves PATH as it was.
 - **The session's `sdlc`.** The same launch, with or without the link, starts claude with a PATH whose first entry, held
   once, is `sdlc-orchestrator/bin` of the repository's Git common directory, where `sdlc` runs the checkout's `bin/cli.js`
   with its arguments; `git status` of the checkout never reports it.
 - **The stale-build line.** The launch (and `--dry-run`) prints one warning line, naming the primary branch and
   `yarn build`, when a file tracked under `src/`, or `tsconfig.json`, was modified after the newest file under `dist/`;
-  never for another repository.
+  never for another repository, one bound to the checkout included.
 - **The delay of each component.** The orchestrator scripts, the agent guard and the Git hooks' handler run the merged master
   at the merge, because the main checkout holds them and each run reads them there. The CLI, and what the scripts take from
   `dist/` (the repository identity, the hooks' CLI), run it after the post-merge `yarn build` that the merge train and the
@@ -3108,7 +3134,7 @@ The important active handlers are:
 - **post-checkout** prints the binding-change notice when `.sdlc/binding.json`
   differs between the previous and the new commit that Git passes to it, and
   nothing otherwise; it never fails. The notice is one line that names
-  `.sdlc/binding.json` and the bundle ids before and after.
+  `.sdlc/binding.json` and, for each side, the bundle id or the checkout.
 - **pre-push** forbids SemVer release tags from non-primary branches. On the
   primary branch it checks completed work-item impact, package version, annotated
   tag type, tag target, and tag ref updates. It does not rewrite `package.json` or

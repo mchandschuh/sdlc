@@ -9,6 +9,7 @@ import {
   REGISTRY_SCHEMA_PATH,
   SHIM_SOURCE,
   VERSION_SCHEMA_PATH,
+  VERSION_V2_SCHEMA_PATH,
   alive,
   bindDirectory,
   bindingDocument,
@@ -479,8 +480,8 @@ describe('WI-0282 the version-independent shim', () => {
       const json = await run(box, cwd, [...prefix, 'version', '--json'], { ...env, ...extra });
       expect(json.code, `${name} ${json.stderr}`).toBe(0);
       const response = JSON.parse(json.stdout);
-      expect(response).toEqual({ schema: 'https://schemas.handschuh.dev/sdlc/cli-version/v1', id: bundle.id, version: bundle.version, source });
-      expect(await validateAgainstSchema(VERSION_SCHEMA_PATH, response), name).toEqual([]);
+      expect(response).toEqual({ schema: 'https://schemas.handschuh.dev/sdlc/cli-version/v2', kind: 'bundle', id: bundle.id, version: bundle.version, source });
+      expect(await validateAgainstSchema(VERSION_V2_SCHEMA_PATH, response), name).toEqual([]);
       if (source === 'current') expect(lines(json.stderr)).toHaveLength(1);
       else expect(json.stderr, name).toBe('');
     }

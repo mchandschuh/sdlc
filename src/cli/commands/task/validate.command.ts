@@ -1,5 +1,6 @@
 import type { CommandHelp, SdlcCommandContext, SdlcCommandModule } from '../../command-types.js';
 import { registerDocumentedOptions, renderUsage } from '../../help.js';
+import { branchBehindLine } from '../../../core/branch-behind.js';
 import { DiscoveryError } from '../../../core/discovery.js';
 import { resolveCommandContext } from '../../../core/operative-root.js';
 import { validateWorkItem, type WorkItemValidationReport } from '../../../core/work-item-validation.js';
@@ -20,7 +21,8 @@ export const HELP: CommandHelp = {
   kind: 'command',
   path: 'task validate',
   summary: 'Validate one canonical task record, its selected payload, and its references.',
-  description: ['Validates the task envelope and its intent and result against the selected task schema and checks its references; without --json, every finding is printed on stderr.'],
+  description: ['Validates the task envelope and its intent and result against the selected task schema and checks its references; without --json, every finding is printed on stderr.',
+    'When an sdlc checkout (not an installed bundle) reports findings in a working tree whose branch does not contain the tip of the primary branch, one more line on standard error says that the branch is behind it and names the fix: git rebase <primary>, or git merge <primary> on a <ID>-planning branch.'],
   options: [
     { name: 'task', type: 'string', placeholder: 'task-identifier', description: 'Canonical task identifier, for example WI-0001-10000000.', required: true },
     { name: 'repository-root', type: 'string', placeholder: 'path', description: 'Use an explicit repository root instead of the current directory.' },
@@ -53,6 +55,10 @@ export default function createTaskValidateCommand(_context: SdlcCommandContext):
       const context = await resolveCommandContext(typeof argv.repositoryRoot === 'string' ? argv.repositoryRoot : undefined);
       const report = await validateWorkItem(context.repositoryRoot, workItemId, argv.task, context.schemaRegistryRoot);
       printReport(report, argv.json === true);
+      if (report.findings.length > 0 || report.objects.some((object) => object.findings.length > 0)) {
+        const behind = await branchBehindLine(context.repositoryRoot);
+        if (behind !== undefined) console.error(behind);
+      }
       return report.valid ? 0 : 1;
     },
   };

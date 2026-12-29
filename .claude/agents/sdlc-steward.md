@@ -84,7 +84,8 @@ repository that uses sdlc:
   retries, and the "unproven" and "limitations" sections of agent reports.
 - For each repository you read, how it uses sdlc, from its files and commands only: its binding
   `.sdlc/binding.json` (for a repository not rebound yet, the legacy pin `.sdlc/version.json`) compared with the
-  sdlc version the review runs from, or that the repository is the sdlc repository itself, which has no binding;
+  sdlc version the review runs from, or that the repository is the sdlc repository itself, which is bound to its own
+  checkout and so runs the version of its main checkout;
   `.sdlc/config.json`, the repository's own committed orchestrator configuration, when it exists; and
   `STATE usage --repository <path>`, which reports tokens and durations per agent run.
 Privacy: transcripts contain unrelated and personal material. Extract only evidence about the sdlc process

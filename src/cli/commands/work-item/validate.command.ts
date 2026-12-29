@@ -1,5 +1,6 @@
 import type { CommandHelp, SdlcCommandContext, SdlcCommandModule } from '../../command-types.js';
 import { registerDocumentedOptions, renderUsage } from '../../help.js';
+import { branchBehindLine } from '../../../core/branch-behind.js';
 import { DiscoveryError } from '../../../core/discovery.js';
 import { resolveCommandContext } from '../../../core/operative-root.js';
 import { validateWorkItem, type WorkItemValidationReport } from '../../../core/work-item-validation.js';
@@ -24,6 +25,7 @@ export const HELP: CommandHelp = {
   summary: 'Validate one complete work item, its task records, references, and dependencies.',
   description: [
     'Validates work-item.json and every task record of the work item against their schemas, resolves their references, and checks the work-item dependsOn graph; without --json, every finding is printed on stderr. A request-only work item cannot be validated.',
+    'When an sdlc checkout (not an installed bundle) reports findings in a working tree whose branch does not contain the tip of the primary branch, one more line on standard error says that the branch is behind it and names the fix: git rebase <primary>, or git merge <primary> on a <ID>-planning branch.',
   ],
   options: [
     { name: 'work-item', type: 'string', placeholder: 'work-item', description: 'Work-item ID.', required: true },
@@ -56,6 +58,10 @@ export default function createWorkItemValidateCommand(_context: SdlcCommandConte
       // The repository registry (the configuration's map while the registry file does not exist) lets validation read dependencies on other repositories' work items.
       const report = await validateWorkItem(context.repositoryRoot, argv.workItem, undefined, context.schemaRegistryRoot, { repositories: await registeredRepositories(context.config?.repositories) });
       printReport(report, argv.json === true);
+      if (report.findings.length > 0 || report.objects.some((object) => object.findings.length > 0)) {
+        const behind = await branchBehindLine(context.repositoryRoot);
+        if (behind !== undefined) console.error(behind);
+      }
       return report.valid ? 0 : 1;
     },
   };

@@ -23,7 +23,8 @@ terminal, in a directory of the repository:
   ${EVAL_LINE}
 
 It looks up the nearest .sdlc/binding.json at or above the working directory, checks that it is valid and that the
-bundle it names is installed (the id and hash of its bundle.json equal the binding's), and prints the code that makes
+bundle it names is installed (the id and hash of its bundle.json equal the binding's), or that the binding names a
+local sdlc checkout in place of a bundle, and prints the code that makes
 <home>/bin, where \`sdlc\` runs the shim and the shim runs the bundle each repository is bound to, the first entry of
 PATH, once: an entry of that path further back is removed. It prints one line on standard error that names the
 repository, the bound version and the id. When there is no usable binding it prints nothing on standard output and
@@ -117,6 +118,12 @@ function register(home) {
   }
   const { path, root, document } = found;
   const sdlc = isObject(document) ? document.sdlc : undefined;
+  // WI-0367: a checkout binding has no bundle to check; the shim checks the checkout when it runs.
+  if (isObject(sdlc) && sdlc.kind === 'checkout' && Object.keys(sdlc).every((name) => name === 'kind' || (name === 'directory' && typeof sdlc.directory === 'string' && sdlc.directory !== ''))) {
+    const named = sdlc.directory === undefined ? 'its own checkout' : `the checkout ${sdlc.directory}`;
+    process.stderr.write(`sdlc: ${root} is bound to ${named}; ${join(home, 'bin')} is now first on the PATH of this shell.\n`);
+    return shellCode(join(home, 'bin'), true);
+  }
   if (!isObject(sdlc) || typeof sdlc.id !== 'string' || !BUNDLE_ID.test(sdlc.id) || typeof sdlc.hash !== 'string' || !SHA256.test(sdlc.hash)) {
     return refuse(`${path} does not name a bundle (sdlc.id and sdlc.hash); fix it with git, or rebind the repository with \`sdlc bind <id>\`.`);
   }
