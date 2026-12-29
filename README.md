@@ -1244,3 +1244,9 @@ directory name of the repository's main checkout and `<id8>` the first 8 charact
   (schema `orchestrator-session/v1`, no path of a layer), so an edit to a layer file applies at the next dispatch
   classification under the options; an edit that makes a layer invalid keeps the last valid configuration and is
   reported as a `config-invalid` attention entry. A session recorded by an earlier build keeps its stored configuration.
+
+## License
+
+sdlc is under the PolyForm Noncommercial License 1.0.0; the terms are in `LICENSE.md`. Any noncommercial purpose is
+permitted. Commercial use is not licensed: write to mhandschuh@gmail.com first. `NOTICE.md` holds the
+`Required Notice:` line that the license obliges everyone who passes sdlc on to pass on with the terms.

@@ -119,9 +119,10 @@ A user can turn the trailer off today without changing any code, in any of these
 
 ### Licence
 
-The repository has no LICENSE file. `package.json` declares `"license": "UNLICENSED"` and
-`"private": true`. Whether an open-source user may lawfully remove the trailer depends on the licence the
-project is published under, and that licence does not exist yet. Approach 10 covers this.
+When this document was written the repository had no LICENSE file and `package.json` declared
+`"license": "UNLICENSED"` and `"private": true`. Since 2026-12-28 it is under the PolyForm Noncommercial
+License 1.0.0 (`LICENSE.md`, `NOTICE.md`, and the `license` field of `package.json`). Whether a user may lawfully
+remove the trailer depends on that licence, which does not mention the trailer. Approach 10 covers this.
 
 ## Scales
 
@@ -462,8 +463,9 @@ trailer remains the job of approaches 2 and 3; this approach enforces it where t
 ### 10. Licence obligation
 
 **Idea.** Publish the project under a licence that requires keeping the attribution, and point to the
-trailer as the form that attribution takes. The repository has no licence today (no LICENSE file;
-`package.json` says `UNLICENSED`). This approach adds nothing to commits by itself. It makes removing
+trailer as the form that attribution takes. The repository had no licence when this was written (no LICENSE
+file; `package.json` said `UNLICENSED`); its licence since 2026-12-28, the PolyForm Noncommercial License 1.0.0,
+has no such requirement. This approach adds nothing to commits by itself. It makes removing
 approaches 2 and 3 a licence breach.
 
 - **Commits and where it acts.**
