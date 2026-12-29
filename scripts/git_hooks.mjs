@@ -66,6 +66,8 @@ const FRONT_MATTER_TITLE = /^title:[ \t]*\S/u;
 const ACCEPTANCE_KEY = /^acceptance:[ \t]*(?:#.*)?$/u;
 const REJECTED_DECISION = /^[ \t]+decision:[ \t]*(?:"rejected"|'rejected'|rejected)[ \t]*(?:#.*)?$/u;
 const SEMVER_TAG = /^\d+\.\d+\.\d+$/u;
+// WI-0387: a plain 0.Y.Z version, without leading zeros or a suffix, so that its numbers can be compared.
+const ZERO_MAJOR_VERSION = /^0\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u;
 // The `schema` of an sdlc configuration layer (SDLC_CONFIG_SCHEMA in src/core/configuration.ts).
 const SDLC_CONFIG_SCHEMA = 'https://schemas.handschuh.dev/sdlc/config/v1';
 const ZERO_SHA = '0'.repeat(40);
@@ -684,13 +686,25 @@ export function prePush(args = [], stdin = '') {
     return 1;
   }
   const impact = completed.reduce((highest, item) => Math.max(highest, { revision: 1, minor: 2, major: 3 }[item.impact] || 0), 0);
-  const expected = completed.length > 0 ? nextVersion(releaseBaseline(root, baseSha), impact) : packageVersion;
-  if (packageVersion !== expected) {
-    printLines([finding(
-      `Primary release version mismatch: completed work items require ${expected}, but package.json contains ${packageVersion}. Human intervention is required; the hook will not rewrite the version.`,
-      `set "version" in package.json to ${expected} and commit it, create the annotated tag ${expected} at that commit with git tag --annotate ${expected} -m "Release ${expected}", and push the branch together with the tag.`,
-    )]);
-    return 1;
+  let expected = packageVersion;
+  if (completed.length > 0) {
+    const baseline = releaseBaseline(root, baseSha);
+    expected = nextVersion(baseline, impact);
+    // WI-0387: a major impact on a 0.x baseline does not require 1.0.0; a 0.x version from the next minor version on is
+    // accepted too, and the release tag is then the one of that version.
+    const lowestZeroMajor = impact === 3 && Number(baseline.split('.')[0]) === 0 ? nextVersion(baseline, 2) : null;
+    if (lowestZeroMajor && isZeroMajorFrom(packageVersion, lowestZeroMajor)) expected = packageVersion;
+    if (packageVersion !== expected) {
+      const required = lowestZeroMajor ? `a 0.x version from ${lowestZeroMajor} on, or ${expected}` : expected;
+      const remediation = lowestZeroMajor
+        ? `set "version" in package.json to ${lowestZeroMajor}, a later 0.x version or ${expected} and commit it, create the annotated tag of that version at that commit with git tag --annotate <version> -m "Release <version>", and push the branch together with the tag.`
+        : `set "version" in package.json to ${expected} and commit it, create the annotated tag ${expected} at that commit with git tag --annotate ${expected} -m "Release ${expected}", and push the branch together with the tag.`;
+      printLines([finding(
+        `Primary release version mismatch: completed work items require ${required}, but package.json contains ${packageVersion}. Human intervention is required; the hook will not rewrite the version.`,
+        remediation,
+      )]);
+      return 1;
+    }
   }
   return validatePrimaryTagUpdates(root, updates, remoteName, localSha, expected);
 }
@@ -937,6 +951,10 @@ function compareVersions(left, right) {
   const a = left.split('.').map(Number);
   const b = right.split('.').map(Number);
   return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+}
+
+function isZeroMajorFrom(version, lowest) {
+  return typeof version === 'string' && ZERO_MAJOR_VERSION.test(version) && compareVersions(version, lowest) >= 0;
 }
 
 function nextVersion(base, impact) {

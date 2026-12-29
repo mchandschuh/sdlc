@@ -3157,8 +3157,11 @@ The important active handlers are:
     tag reachable from the base of the pushed range; when there is none, it is
     the `X.Y.Z` version of `package.json` in that base commit, and `0.0.0` when
     that file is missing, unparsable, or has no such version. Lightweight tags
-    are never the baseline. A release still needs the annotated tag of the
-    required version at the primary branch tip, included in the push.
+    are never the baseline. One case does not require that version (WI-0387):
+    while the baseline is `0.Y.Z` and the highest completed impact is `major`,
+    any `0.x` version from `0.(Y+1).0` on, or `1.0.0`, is accepted. A release
+    still needs the annotated tag of the accepted `package.json` version at the
+    primary branch tip, included in the push.
   - In a repository without `package.json`, the release version check and the
     release-tag requirement are skipped with the missing `package.json` notice;
     a push that deletes a SemVer tag is still refused, and the notice then

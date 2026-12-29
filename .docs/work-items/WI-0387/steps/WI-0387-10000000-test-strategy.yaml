@@ -46,7 +46,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: awaiting-review
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -220,6 +220,24 @@ task:
           - FIX-PUSH-REPOSITORY
         limitations:
           - The wording of the finding is the implementer's, within the pass criteria.
+      - id: WI-0387-10000000_TC-NUMERIC-PLAIN
+        title: Compare a 0.x version by its numbers and refuse one that is not a plain X.Y.Z version
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: positive and negative boundary case for WI-0387_REQ_001_AC_001 and WI-0387_REQ_003_AC_001. 0.10.0 is above 0.4.0, so a comparison of the version strings fails; 0.7.0-rc.1 and 0.07.0 are not plain X.Y.Z versions and were refused before, so a numeric comparison without a form check fails."
+        procedure:
+          executionMode: executable
+          target: pre-push run through the dispatcher in FIX-PUSH-REPOSITORY, in tests/git-hooks/WI-0387.test.ts
+          steps:
+            - From base package.json 0.3.1 without a SemVer tag, push a range that completes a `major` work item for package.json 0.10.0, with the annotated tag 0.10.0 at the tip and in the push.
+            - Push such a range for package.json 0.7.0-rc.1 and for 0.07.0, each with the annotated tag of that version at the tip and in the push.
+        expectedOutcome: 0.10.0 is accepted and the two other versions are refused.
+        passCriteria: The first run exits 0 with empty output. Each other run exits 1 with exactly one finding that names the package.json version and 0.4.0 as the lowest accepted version.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-PUSH-REPOSITORY
+        limitations:
+          - Two forms that are not plain X.Y.Z versions are pushed, not every possible one.
       - id: WI-0387-10000000_TC-OTHER-RULES
         title: Keep the exact version rule for minor, revision and a 1.x baseline
         type: integration
@@ -300,7 +318,8 @@ task:
           - WI-0387-10000000_OBJ-002
         testCaseRefs:
           - WI-0387-10000000_TC-REFUSED
-        rationale: Both ends of the range and the missing tag are refused.
+          - WI-0387-10000000_TC-NUMERIC-PLAIN
+        rationale: Both ends of the range, the missing tag and a version that is not plain X.Y.Z are refused.
       - id: COV-003
         requirementRefs:
           - REQ-002
@@ -330,6 +349,7 @@ task:
       - WI-0387-10000000_TC-OTHER-RULES
       - WI-0387-10000000_TC-DOCS
       - WI-0387-10000000_TC-GATES
+      - WI-0387-10000000_TC-NUMERIC-PLAIN
     recommendedTestCaseRefs: []
     evidenceLimitations:
       - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
