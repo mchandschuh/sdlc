@@ -3482,10 +3482,10 @@ layer file):
 ### Model policy
 
 A model policy selects the model of planner and implementer starts from a Markdown file with YAML front matter
-(WI-0332). This section describes the contract and its resolver only: **no dispatch consults a policy yet**. The
-rule evaluation, the stage context, the policy function and the dispatch integration are later work items
-(WI-0333 to WI-0336), so a policy changes the model of no start entry today and every start is selected as
-section 5 describes.
+(WI-0332). This section describes the contract, its resolver and its evaluator (WI-0334): **no dispatch consults a
+policy yet**. The stage context (WI-0333) and the evaluator exist, but nothing in dispatch calls them, nothing runs a
+policy function (WI-0335) and the dispatch integration is WI-0336, so a policy changes the model of no start entry
+today and every start is selected as section 5 describes.
 
 - **The file.** Its first line is `---` and the YAML front matter runs to the next `---` line; the Markdown body below
   is free text and is never read, so `---` blocks and YAML-like lines in it change nothing. The schema is
@@ -3513,7 +3513,32 @@ section 5 describes.
   must fit the leaf (`routine`, `moderate` or `high` for a level, a number for a count and `round`, a boolean for
   `planning.upgraded`). The reserved keys `any` and `all` take a non-empty list of nested conditions and `not` takes
   one, nested to at most four logical levels below the rule's `when`. The validator checks all of this when the policy
-  is loaded; how a condition evaluates against a context, and what a missing leaf does, is for WI-0334.
+  is loaded.
+- **Evaluation.** `evaluateModelPolicy` of `src/core/model-policy-evaluator.ts` decides one start from a validated
+  policy and a model-selection-context/v1 value (WI-0333). It is pure and synchronous: it reads no file, clock,
+  configuration or environment and changes neither argument. A leaf is the context's own path, with no alias between
+  the score's `complexity` (`score.scores.complexity.level`) and the planner's (`planning.complexity.planning`). A
+  scalar holds for the equal value of the same type, a list for a member, `min` and `max` for a number inside the
+  inclusive bounds, `{not: scalar}` for a present value that differs, and `{exists: true|false}` for a leaf that is, or
+  is not, present and not null (0 and `false` are present). The entries of one `when` are ANDed; `any` needs one of its
+  conditions, `all` every one and `not` negates its condition; an empty `when` holds. **A missing or null leaf** (a
+  context without `score` or `planning`, an absent custom score key, a null count) fails equality, membership, bounds
+  and the leaf `not` and satisfies only `exists: false`; a logical `not` over such a failing condition therefore holds.
+  Nothing is coerced. The rules of the context's role are taken in order: **the first rule whose `when` holds** gives
+  the model, and without one the role's **`default`** does. A model of **`null` is a decision**, not an absence: the
+  agent definition decides, and a `null` rule shadows the rules after it and the default. A decision names its model,
+  its source (`upgrade`, `rule` or `default`), the rule's name or null, and a reason. A rule that nests deeper than four
+  logical levels (a policy that was not validated) gives a refusal with the code `when-too-deep` when it is reached,
+  not a decision.
+- **Upgrade and function.** The upgrade condition is the existing upgrade predicate, which the context carries as
+  `planning.upgraded`: the planner requested an upgrade, or it is revising after a `revise` round of at least
+  `planner.upgradeAfterFailedRounds`. For an upgraded planner a present `roles.planner.upgrade` (an alias or `null`) is
+  chosen before any rule, with the source `upgrade`; a missing one falls through to the rules and the default. The
+  implementer never uses an upgrade. The result of the policy's function is **the final authority**:
+  `applyModelFunctionResult` keeps the decision for `undefined` and otherwise replaces it with the returned
+  `{model, reason}`, an upgrade included and also with `null`, gives it the source `function` and keeps the replaced
+  decision under `declarative`. It takes a result that was validated already; loading, running and checking a function
+  is WI-0335.
 - **The function.** An optional top-level `function` has `module`, `export` and an optional `timeoutMs`, an integer
   from 1 to the configured `modelFunction.maxTimeoutMs`; a policy whose `timeoutMs` is outside that range is refused
   when it is loaded. Without `timeoutMs` the configured `modelFunction.timeoutMs` applies. A `function` inside a role
@@ -3528,10 +3553,7 @@ section 5 describes.
   per-user setting never applies while a committed source does. `modelPolicy` in the `SDLC_CONFIG` layer is not a
   source and is refused. The result names the source (`committed-explicit`, `committed-conventional`,
   `user-repository`, `user` or `built-in`), the file, the commit and the validated policy, or it is a refusal. The
-  built-in policy gives neither role a default model, gives `haiku` for a `routine` score of `complexity` and of
-  `levelOfEffort`, and gives the planner `upgrade` the configured `planner.upgradeModel`; WI-0334 proves its
-  equivalence with today's selection. The resolver takes no work item and reads no `modelPolicy` of a work item's
-  request or a policy under its directory.
+  resolver takes no work item and reads no `modelPolicy` of a work item's request or a policy under its directory.
 - **Path rules.** A repository-relative path, from any layer, names a regular file tracked at the primary-branch
   commit (`master`, otherwise `main`) that the resolver reads once; the file is read from that commit with read-only
   Git object reads and the result names the commit. An absolute path is accepted from the per-user repository and
@@ -3542,6 +3564,30 @@ section 5 describes.
 - **No fall-through.** When the selected source fails (its path is refused, its file is missing, or its front matter
   does not validate), the resolver returns a refusal that names the source, the file and each problem. It never
   selects a lower source or the built-in policy instead.
+- **The built-in policy.** It gives neither role a default model, gives both roles the rule that selects `haiku` for a
+  `routine` score of `complexity` and of `levelOfEffort` (`risk`, custom keys and the planner's `complexity` are not
+  read), and gives the planner `upgrade` the configured `planner.upgradeModel`. **It has no `upgrade` when
+  `planner.upgradeModel` equals `planner.model`**, because dispatch has no upgrade then, so the routine rule applies.
+  It gives the model today's dispatch gives (section 5) for planner (`plan`, `plan-revise`) and implementer
+  (`implement`, `rework`, `resume`) starts with `routine` complexity and level of effort, with `routine` complexity and
+  `moderate` level of effort, with `high` risk beside `routine` ratings and without a score record, and for planner
+  starts upgraded by a planner request or the failed-round threshold, or not upgraded one round below it. A record that
+  does not validate gives no context and so no decision, where dispatch today starts the agent all the same. Two other
+  starts differ, both because of how the context is built, and the dispatch integration (WI-0336) has to reconcile
+  them: a request-only work item without a planning branch
+  whose score record is on the primary branch (the context reads that record and gives `haiku`; dispatch gives no
+  model), and a plan sent back to the planner (`planning --status revise-requested`) while its newest strategy round
+  says `revise` at or above the failed-round threshold, as after declined findings, with no upgrade recorded (the
+  context says upgraded; dispatch does not upgrade).
+- **Legacy keys and migration.** Without a policy file the built-in policy applies, so `planner.upgradeModel` stays the
+  model of an upgraded planner unless it equals `planner.model`, and **`planner.model` stays unused**: it is only
+  compared with `planner.upgradeModel` and never selects a model. A selected policy (any source but `built-in`)
+  supersedes both keys: they change none of its decisions. To migrate, set the planner's model in
+  `roles.planner.default` and the upgraded planner's in `roles.planner.upgrade`. `modelPolicyDiagnostics(source,
+  configuration)` returns for such a source one deprecation diagnostic (code `legacy-model-keys`) that names
+  `planner.model`, `planner.upgradeModel` and both replacement paths, and none for the built-in policy; it changes no
+  decision and no selection, and nothing reports it yet (WI-0336). **No command edits configuration values or a
+  policy**: `sdlc config show` only reads, and the files are edited by hand.
 - **Trust rule.** A policy, and so the module its `function` names, is never taken from a planning branch, a context
   branch, the index or a working tree: only from the primary-branch commit, or from a user-controlled absolute file.
   The resolver neither reads nor loads the module (WI-0335 does, and decides where a module may live).

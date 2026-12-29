@@ -404,15 +404,16 @@ export function parseModelPolicy(text: string, options: ParseModelPolicyOptions)
 
 /**
  * The built-in model policy: both roles without a default model, the rule that gives `haiku` for `routine` complexity
- * and `routine` level of effort, and the planner `upgrade` from the configured `planner.upgradeModel`. Its equivalence
- * with today's selection is for WI-0334 to prove.
+ * and `routine` level of effort, and the planner `upgrade` from the configured `planner.upgradeModel`. As in today's
+ * dispatch, there is no upgrade when `upgradeModel` is the configured `planner.model`; `plannerModel` is compared only
+ * and is never selected.
  */
-export function builtInModelPolicy(upgradeModel: ModelAlias): ModelPolicy {
+export function builtInModelPolicy(upgradeModel: ModelAlias, plannerModel?: ModelAlias): ModelPolicy {
   const rule = (): ModelPolicyRule => ({ name: 'routine-by-score', when: { 'score.scores.complexity.level': 'routine', 'score.scores.levelOfEffort.level': 'routine' }, model: 'haiku' });
   return {
     schema: MODEL_POLICY_SCHEMA,
     roles: {
-      planner: { default: null, upgrade: upgradeModel, rules: [rule()] },
+      planner: { default: null, ...(upgradeModel === plannerModel ? {} : { upgrade: upgradeModel }), rules: [rule()] },
       implementer: { default: null, rules: [rule()] },
     },
   };
@@ -603,7 +604,7 @@ export function resolveModelPolicy(options: ResolveModelPolicyOptions): ModelPol
 
   const selected = candidates[0];
   if (selected === undefined) {
-    return finish({ ok: true, source: 'built-in', file: null, commit: null, settingFile: null, policy: builtInModelPolicy(config.planner.upgradeModel as ModelAlias), modelFunction });
+    return finish({ ok: true, source: 'built-in', file: null, commit: null, settingFile: null, policy: builtInModelPolicy(config.planner.upgradeModel as ModelAlias, config.planner.model as ModelAlias), modelFunction });
   }
 
   const named = selected.settingFile ?? selected.path;
