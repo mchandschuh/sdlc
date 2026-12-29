@@ -56,12 +56,12 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: awaiting-review
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
   intent:
-    summary: "Nine marked integration tests in the new file tests/claude-entry-dispatch/WI-0351.test.ts run `gate-run`, `load-run`, `gate-wait` and `lock` of the state script as child processes in temporary repositories with a linked worktree and fake commands that hold until the test releases them: the sequence under one turn, its stop at a failure, the refused empty command, the events, the integrator's next free turn, the limit, the order without a lock, the load-run rule and gate-wait. One marked unit test in the new file tests/agent-definitions/WI-0351.test.ts pins the three definition texts. One operational case records the diff scope and the gates."
+    summary: "Nine marked integration tests in the new file tests/claude-entry-dispatch/WI-0351.test.ts run `gate-run`, `load-run`, `gate-wait` and `lock` of the state script as child processes in temporary repositories with a linked worktree and fake commands that hold until the test releases them: the sequence under one turn, its stop at a failure, the refused empty command, the events, the integrator's next free turn, the limit, the order without a lock, the load-run rule and gate-wait. One marked unit test in the new file tests/agent-definitions/WI-0351.test.ts pins the three definition texts. One operational case records the diff scope and the gates. Four more integration cases in the first file were added during implementation: a signal that ends a sequence, a sequence killed after a passed command, a sequence of record validations, and a run of an earlier version of the script."
     inputs:
       - id: WI-0351-10000000_INPUT-REQ-001
         kind: requirement
@@ -550,6 +550,70 @@ task:
         fixtureRefs:
           - FIX-QUALITY-GATES
         limitations: []
+      - id: WI-0351-10000000_TC-SEQUENCE-SIGNAL
+        title: A signal ends the sequence although the command that was running exits 0
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: negative case for WI-0351_REQ_001 and WI-0351_REQ_005. A command that traps the signal and exits 0 does not stop a sequence by its status: an implementation that starts the next command, exits 0 or lets `gate-wait` report the run as ended with 0 fails it."
+        procedure:
+          executionMode: executable
+          target: "`gate-run` of .claude/scripts/sdlc-orchestrator-state.mjs in FIX-GATE-TURNS-REPOSITORY with `gateConcurrency` 1"
+          steps:
+            - "Start a `gate-run` of a command A that survives SIGTERM and a command B. While A runs, send SIGTERM to `gate-run`, release A, wait for the run and call `gate-wait`."
+        expectedOutcome: "No command starts after the signal and the run is not reported as passed."
+        passCriteria: "The invocation exits 143, B has no start record, the events are `gate-start` A and `gate-end` A with `exitCode` 0, and the `gate-wait` entry has `state` `ended` and `exitCode` 143."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-GATE-TURNS-REPOSITORY
+        limitations: []
+      - id: WI-0351-10000000_TC-GATE-WAIT-KILLED-SEQUENCE
+        title: gate-wait does not report a sequence killed after a passed command as ended
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: negative case for WI-0351_REQ_005. An implementation that takes the `gate-end` of a passed first command as the end of the run, or that infers the end from a missing turn file, reports gates as passed that never ran."
+        procedure:
+          executionMode: executable
+          target: "`gate-run` of .claude/scripts/sdlc-orchestrator-state.mjs in FIX-GATE-TURNS-REPOSITORY with `gateConcurrency` 1"
+          steps:
+            - "Start a `gate-run` of a command A that exits 0 and a command B that holds. When B runs, kill the process group with SIGKILL and call `gate-wait`; then run a `gate-run` of another work item, which removes the turn file of the dead process, and call `gate-wait` again."
+        expectedOutcome: "The run is reported without a result, with and without its turn file."
+        passCriteria: "Both calls exit 0 and report one entry with `state` `ended-without-result` and null `exitCode`, `waitMs` and `runMs`."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-GATE-TURNS-REPOSITORY
+        limitations: []
+      - id: WI-0351-10000000_TC-SEQUENCE-OF-VALIDATIONS
+        title: A sequence of record validations takes a turn
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: boundary case for WI-0351_REQ_001 beside WI-0352_REQ_001, which gives a call with one record validation no turn: a sequence is not such a call, so it runs under one turn as every sequence does."
+        procedure:
+          executionMode: executable
+          target: "`gate-run` of .claude/scripts/sdlc-orchestrator-state.mjs in FIX-GATE-TURNS-REPOSITORY with `gateConcurrency` 1"
+          steps:
+            - "While a run of another work item holds the only turn, run one record validation through `gate-run`, then a `gate-run` with two record validations; release the holder."
+        expectedOutcome: "The single validation takes no turn; the sequence waits for the turn."
+        passCriteria: "The single call exits 0 while the holder runs and its events carry `turn: false`; the sequence logs only its first `gate-start` while the holder runs, and its four events carry no `turn` property."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-GATE-TURNS-REPOSITORY
+        limitations: []
+      - id: WI-0351-10000000_TC-EARLIER-VERSION-RUN
+        title: The run of the lock work item passes no run of an earlier version of the state script
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: boundary case for WI-0351_REQ_003 and WI-0351_REQ_006. A process that still holds an earlier version of the script writes a turn file and nothing that says whether it runs, so passing it could start a command beyond `gateConcurrency`."
+        procedure:
+          executionMode: executable
+          target: "`gate-run` of .claude/scripts/sdlc-orchestrator-state.mjs in FIX-GATE-TURNS-REPOSITORY with `gateConcurrency` 1"
+          steps:
+            - "With an integrator lock that names WI-0001, write the turn file of a live gate run of WI-0002 as an earlier version does, start a `gate-run` of WI-0001, watch for HOLD_MS, then remove that turn file."
+        expectedOutcome: "The run of WI-0001 waits behind the run of the earlier version."
+        passCriteria: "The command of WI-0001 has no start record while the turn file exists, and runs once it is removed."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-GATE-TURNS-REPOSITORY
+        limitations: []
     fixtures:
       - id: FIX-GATE-TURNS-REPOSITORY
         name: gate-turns-repository
@@ -583,6 +647,8 @@ task:
           - WI-0351-10000000_TC-SEQUENCE-ONE-TURN
           - WI-0351-10000000_TC-SEQUENCE-STOPS-AT-FAILURE
           - WI-0351-10000000_TC-EMPTY-COMMAND-REFUSED
+          - WI-0351-10000000_TC-SEQUENCE-SIGNAL
+          - WI-0351-10000000_TC-SEQUENCE-OF-VALIDATIONS
         rationale: The order, the single turn and the pass-through; the stop at a failing and at a signalled command with the freed turn; the refused empty command.
       - id: COV-002
         requirementRefs:
@@ -612,6 +678,7 @@ task:
           - WI-0351-10000000_TC-LIMIT-HELD
           - WI-0351-10000000_TC-NO-LOCK-NO-PRIORITY
           - WI-0351-10000000_TC-INTEGRATOR-AND-LOAD-RUN
+          - WI-0351-10000000_TC-EARLIER-VERSION-RUN
         rationale: The next free turn for the lock of the primary branch and of another merge target; the limit with held and with racing runs; the unchanged order without a lock that names the work item; a running and a waiting load-run.
       - id: COV-004
         requirementRefs:
@@ -635,6 +702,7 @@ task:
           - WI-0351-10000000_OBJ-005
         testCaseRefs:
           - WI-0351-10000000_TC-GATE-WAIT
+          - WI-0351-10000000_TC-GATE-WAIT-KILLED-SEQUENCE
         rationale: gate-wait during and after a sequence, the entry of the ended invocation, and the states under the integrator rule.
       - id: COV-006
         requirementRefs:
@@ -659,6 +727,10 @@ task:
       - WI-0351-10000000_TC-DEFINITIONS
       - WI-0351-10000000_TC-GATE-WAIT
       - WI-0351-10000000_TC-SCOPE-AND-GATES
+      - WI-0351-10000000_TC-SEQUENCE-SIGNAL
+      - WI-0351-10000000_TC-GATE-WAIT-KILLED-SEQUENCE
+      - WI-0351-10000000_TC-SEQUENCE-OF-VALIDATIONS
+      - WI-0351-10000000_TC-EARLIER-VERSION-RUN
     recommendedTestCaseRefs: []
     evidenceLimitations:
       - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
