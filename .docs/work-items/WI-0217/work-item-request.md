@@ -1,6 +1,6 @@
 ---
 title: "Add sdlc release create: make the release commit and annotated tag locally after the gates pass"
-priority: high
+priority: urgent
 ---
 
 ## Observed need
