@@ -1,6 +1,6 @@
 ---
 title: Set the primary branch at bind and install
-priority: high
+priority: urgent
 authoredBy: Michael Handschuh
 fromRepository: sdlc
 dependsOn:
