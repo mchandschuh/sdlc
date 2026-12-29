@@ -1,6 +1,6 @@
 ---
 title: "Release sdlc itself on merge: tag, push and publish the installer to GitHub"
-priority: high
+priority: urgent
 authoredBy: Claude Code session (owner request)
 fromRepository: sdlc
 dependsOn:
