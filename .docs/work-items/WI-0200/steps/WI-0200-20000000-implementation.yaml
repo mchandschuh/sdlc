@@ -74,7 +74,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -187,4 +187,151 @@ task:
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it, for TC-ALL-REPOSITORIES, TC-WORKTREE-ONCE, TC-UNREADABLE, TC-PRIORITY-ORDER, TC-NO-OPEN-QUESTIONS, TC-POLL-INTERVAL, TC-INVALID-OPTIONS, TC-ANSWER, TC-ANSWER-REFUSED, TC-DISPATCH-RELEASE, TC-SKILL-DOCS, with the id in the test title."
       - Record fail-before evidence for the tests that fail on the unchanged code and that all eleven pass after the change.
       - Run the gates after the final edit and record a verification.tests entry for WI-0200-10000000_TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "Adds .claude/scripts/sdlc-questions.mjs, which imports node: modules only. It reads the roots from `sdlc repository list --json` (its own sdlc), groups them by Git common directory, names each repository by its main checkout, runs `sdlc question list --state open --json` there (through <sdlc home>/bin/sdlc.mjs when the main checkout holds .sdlc/binding.json, never falling back to its own CLI), prints one list in priority, asked-at, repository and id order, polls at --interval and on an empty line, shows a selected question with `sdlc question show` and records the decision with `sdlc question answer` (`--option <id>`, or after `y` `--text <line>`, written `--text=<line>` for a line that begins with a hyphen). SKILL.md describes it in the human-questions inbox section; thirteen marked tests."
+      changes:
+        - id: WI-0200-20000000_CHANGE-001
+          type: production-code
+          summary: The operator script. The child processes run synchronously, so polls, answers and input lines never interleave. The option ids come from `question show --json`; the text shown is that of `question show`. Git variables that name a repository (GIT_DIR and the like) are removed from the environment of the child processes.
+          objectiveRefs:
+            - WI-0200-20000000_OBJ-001
+            - WI-0200-20000000_OBJ-002
+            - WI-0200-20000000_OBJ-003
+            - WI-0200-20000000_OBJ-004
+            - WI-0200-20000000_OBJ-005
+          paths:
+            - .claude/scripts/sdlc-questions.mjs
+        - id: WI-0200-20000000_CHANGE-002
+          type: documentation
+          summary: 'SKILL.md: the subsection "The operator script" at the end of "The human-questions inbox".'
+          objectiveRefs:
+            - WI-0200-20000000_OBJ-006
+          paths:
+            - SKILL.md
+        - id: WI-0200-20000000_CHANGE-003
+          type: test-code
+          summary: "Thirteen marked tests: the eleven of the strategy, TC-GIT-ENVIRONMENT and TC-ANSWER-VERBATIM. TC-ANSWER-REFUSED also asserts that the list printed after the refused free text still holds that question (strategy review finding SR-1); TC-ANSWER uses a free text that begins with a hyphen."
+          objectiveRefs:
+            - WI-0200-20000000_OBJ-001
+            - WI-0200-20000000_OBJ-002
+            - WI-0200-20000000_OBJ-003
+            - WI-0200-20000000_OBJ-004
+            - WI-0200-20000000_OBJ-005
+            - WI-0200-20000000_OBJ-006
+          paths:
+            - tests/claude-entry-dispatch/WI-0200.test.ts
+        - id: WI-0200-20000000_CHANGE-004
+          type: documentation
+          summary: "Task records: this result, and in the test strategy the case TC-ANSWER-VERBATIM (added during implementation: `sdlc question answer` removes the quotes around a `--text=<value>`), coverage COV-015, and the case TC-GIT-ENVIRONMENT (added during implementation: a script started by a process that sets GIT_DIR, such as a Git hook, would otherwise read one repository for every root), coverage COV-014, its entry in minimumRequiredTestCaseRefs, and the status awaiting-review."
+          objectiveRefs:
+            - WI-0200-20000000_OBJ-001
+            - WI-0200-20000000_OBJ-007
+          paths:
+            - .docs/work-items/WI-0200/steps/WI-0200-20000000-implementation.yaml
+            - .docs/work-items/WI-0200/steps/WI-0200-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0200-10000000#test-case/WI-0200-10000000_TC-ALL-REPOSITORIES
+          path: tests/claude-entry-dispatch/WI-0200.test.ts
+          selector: WI-0200-10000000_TC-ALL-REPOSITORIES lists exactly the open questions of every registered repository, a bound one through the shim
+          traceMarker: "SDLC-TEST-CASE: WI-0200-10000000_TC-ALL-REPOSITORIES"
+        - testCaseRef: WI-0200-10000000#test-case/WI-0200-10000000_TC-WORKTREE-ONCE
+          path: tests/claude-entry-dispatch/WI-0200.test.ts
+          selector: WI-0200-10000000_TC-WORKTREE-ONCE counts a main checkout and its linked worktree as one repository named by the main checkout
+          traceMarker: "SDLC-TEST-CASE: WI-0200-10000000_TC-WORKTREE-ONCE"
+        - testCaseRef: WI-0200-10000000#test-case/WI-0200-10000000_TC-UNREADABLE
+          path: tests/claude-entry-dispatch/WI-0200.test.ts
+          selector: WI-0200-10000000_TC-UNREADABLE stops on an invalid registry, and names a repository it cannot read while listing the others
+          traceMarker: "SDLC-TEST-CASE: WI-0200-10000000_TC-UNREADABLE"
+        - testCaseRef: WI-0200-10000000#test-case/WI-0200-10000000_TC-GIT-ENVIRONMENT
+          path: tests/claude-entry-dispatch/WI-0200.test.ts
+          selector: WI-0200-10000000_TC-GIT-ENVIRONMENT reads every repository when the environment names one Git repository
+          traceMarker: "SDLC-TEST-CASE: WI-0200-10000000_TC-GIT-ENVIRONMENT"
+        - testCaseRef: WI-0200-10000000#test-case/WI-0200-10000000_TC-PRIORITY-ORDER
+          path: tests/claude-entry-dispatch/WI-0200.test.ts
+          selector: WI-0200-10000000_TC-PRIORITY-ORDER shows one numbered list across repositories in priority, asked-at, repository and id order
+          traceMarker: "SDLC-TEST-CASE: WI-0200-10000000_TC-PRIORITY-ORDER"
+        - testCaseRef: WI-0200-10000000#test-case/WI-0200-10000000_TC-NO-OPEN-QUESTIONS
+          path: tests/claude-entry-dispatch/WI-0200.test.ts
+          selector: WI-0200-10000000_TC-NO-OPEN-QUESTIONS prints No open questions. when no repository has an open question
+          traceMarker: "SDLC-TEST-CASE: WI-0200-10000000_TC-NO-OPEN-QUESTIONS"
+        - testCaseRef: WI-0200-10000000#test-case/WI-0200-10000000_TC-POLL-INTERVAL
+          path: tests/claude-entry-dispatch/WI-0200.test.ts
+          selector: WI-0200-10000000_TC-POLL-INTERVAL polls again at the interval and on an empty line, numbers by the latest list, and quits on q
+          traceMarker: "SDLC-TEST-CASE: WI-0200-10000000_TC-POLL-INTERVAL"
+        - testCaseRef: WI-0200-10000000#test-case/WI-0200-10000000_TC-INVALID-OPTIONS
+          path: tests/claude-entry-dispatch/WI-0200.test.ts
+          selector: WI-0200-10000000_TC-INVALID-OPTIONS refuses an interval that is not a positive integer and an unknown option before reading any repository
+          traceMarker: "SDLC-TEST-CASE: WI-0200-10000000_TC-INVALID-OPTIONS"
+        - testCaseRef: WI-0200-10000000#test-case/WI-0200-10000000_TC-ANSWER
+          path: tests/claude-entry-dispatch/WI-0200.test.ts
+          selector: WI-0200-10000000_TC-ANSWER shows a selected question and records an option answer and a free-text answer in their own repositories
+          traceMarker: "SDLC-TEST-CASE: WI-0200-10000000_TC-ANSWER"
+        - testCaseRef: WI-0200-10000000#test-case/WI-0200-10000000_TC-ANSWER-VERBATIM
+          path: tests/claude-entry-dispatch/WI-0200.test.ts
+          selector: WI-0200-10000000_TC-ANSWER-VERBATIM records a free-text line that begins and ends with a quote as it was entered
+          traceMarker: "SDLC-TEST-CASE: WI-0200-10000000_TC-ANSWER-VERBATIM"
+        - testCaseRef: WI-0200-10000000#test-case/WI-0200-10000000_TC-ANSWER-REFUSED
+          path: tests/claude-entry-dispatch/WI-0200.test.ts
+          selector: WI-0200-10000000_TC-ANSWER-REFUSED records nothing for a refused, unconfirmed or empty answer or an unknown number, and goes on
+          traceMarker: "SDLC-TEST-CASE: WI-0200-10000000_TC-ANSWER-REFUSED"
+        - testCaseRef: WI-0200-10000000#test-case/WI-0200-10000000_TC-DISPATCH-RELEASE
+          path: tests/claude-entry-dispatch/WI-0200.test.ts
+          selector: WI-0200-10000000_TC-DISPATCH-RELEASE releases the work item a blocking question held once the script answers it with a continue option
+          traceMarker: "SDLC-TEST-CASE: WI-0200-10000000_TC-DISPATCH-RELEASE"
+        - testCaseRef: WI-0200-10000000#test-case/WI-0200-10000000_TC-SKILL-DOCS
+          path: tests/claude-entry-dispatch/WI-0200.test.ts
+          selector: WI-0200-10000000_TC-SKILL-DOCS documents the script in the human-questions inbox section of SKILL.md
+          traceMarker: "SDLC-TEST-CASE: WI-0200-10000000_TC-SKILL-DOCS"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0200-20000000_OBJ-001
+        - WI-0200-20000000_OBJ-002
+        - WI-0200-20000000_OBJ-003
+        - WI-0200-20000000_OBJ-004
+        - WI-0200-20000000_OBJ-005
+        - WI-0200-20000000_OBJ-006
+        - WI-0200-20000000_OBJ-007
+      tests:
+        - id: WI-0200-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0200-10000000#test-case/WI-0200-10000000_TC-ALL-REPOSITORIES
+            - WI-0200-10000000#test-case/WI-0200-10000000_TC-WORKTREE-ONCE
+            - WI-0200-10000000#test-case/WI-0200-10000000_TC-UNREADABLE
+            - WI-0200-10000000#test-case/WI-0200-10000000_TC-GIT-ENVIRONMENT
+            - WI-0200-10000000#test-case/WI-0200-10000000_TC-PRIORITY-ORDER
+            - WI-0200-10000000#test-case/WI-0200-10000000_TC-NO-OPEN-QUESTIONS
+            - WI-0200-10000000#test-case/WI-0200-10000000_TC-POLL-INTERVAL
+            - WI-0200-10000000#test-case/WI-0200-10000000_TC-INVALID-OPTIONS
+            - WI-0200-10000000#test-case/WI-0200-10000000_TC-ANSWER
+            - WI-0200-10000000#test-case/WI-0200-10000000_TC-ANSWER-VERBATIM
+            - WI-0200-10000000#test-case/WI-0200-10000000_TC-ANSWER-REFUSED
+            - WI-0200-10000000#test-case/WI-0200-10000000_TC-DISPATCH-RELEASE
+            - WI-0200-10000000#test-case/WI-0200-10000000_TC-SKILL-DOCS
+          target: tests/claude-entry-dispatch/WI-0200.test.ts
+          command: yarn vitest run tests/claude-entry-dispatch/WI-0200.test.ts
+          status: passed
+          result: "With the change: 13 of 13 tests pass (.claude/.scratch/WI-0200/implementer-tests-after-2.log), also in the full `yarn test` run. Fail-without-change: `sdlc work-item proof-check --work-item WI-0200` on the commit that holds this code and these tests (amended afterwards only in the task records) reports fails 13, passes-without-change 0, not-run 0 (.claude/.scratch/WI-0200/implementer-proof-check-final.txt); no test passes either way. Before the script existed the eleven tests of the strategy failed (.claude/.scratch/WI-0200/implementer-tests-before.log). The two cases added during implementation also failed against the script without the behavior each proves: TC-GIT-ENVIRONMENT with the Git variables passed on (.claude/.scratch/WI-0200/implementer-gitenv-without.log: one entry listed, not two) and TC-ANSWER-VERBATIM with `--text=<line>` for every line (.claude/.scratch/WI-0200/implementer-verbatim-before.log: the first and last quote were lost)."
+        - id: WI-0200-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0200-10000000#test-case/WI-0200-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0200 context branch after the final edit of code
+          command: git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test (each through STATE gate-run); HOME="$PWD/.claude/.scratch/WI-0200/implementer-schema-home" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0200 --json; STATE validate --work-item WI-0200; sdlc hook precommit testCase
+          status: passed
+          result: The name-only diff lists .claude/scripts/sdlc-questions.mjs, SKILL.md, tests/claude-entry-dispatch/WI-0200.test.ts and the two WI-0200 task records, and `work-item paths-check` has no finding. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (186 files passed, 2179 tests passed, 1 skipped, 637 s; .claude/.scratch/WI-0200/implementer-gate-test.log); schema gate exit 0 (136 schema files; .claude/.scratch/WI-0200/implementer-gate-schemas.log); work-item validate with the CLI of the worktree exit 0, valid; STATE validate exit 0; the pre-commit hook ran the test-case check on the staged markers at the commit, and a later standalone `sdlc hook precommit testCase`, with nothing staged, exited 0.
+    limitations:
+      - The tests run a stand-in shim that runs the CLI of this checkout; that the real shim chooses the bound bundle or checkout is proven by the shim's own tests. No case runs the script from an installed bundle, and no case drives a terminal session.
+      - "The agent guard does not know the script: by reading the guard, an agent that pipes input into it would record an answer as the user, which the guard refuses for `sdlc question answer` itself. The work item forbids changing the guard; request draft WI-0200-sdlc-implementer-guard-operator-question-script."
+      - Two clones with one directory name are two entries with the same repository name in the list; the answer prompt names the main checkout path of the selected question.
+      - WI-0200_REQ_001 calls the sdlc repository "never bound", which WI-0367 (landed after the plan) changed. The script decides only by whether the main checkout holds .sdlc/binding.json, so a repository bound to a checkout goes through the shim like any bound one.
+      - At the answer prompt `q` is a free-text line as WI-0200_REQ_004 states (any line that is not empty and no option id); it is recorded only after `y`, and `q` at that confirmation quits.
+      - 'INDEX.md and index/ are unchanged (outside ownedPaths): the entry "Questions for the user that do not stop work" points at the SKILL.md section that now describes the script, and its one line does not mention it.'
+      - The script does not filter terminal control characters in the titles and question texts of a registered repository.
+      - "Plan currency (`work-item plan-currency`): the run before the first change reported 19 landings on SKILL.md and their work items. The branch was cut from a master that holds them all. Relied on and checked in the code: `question answer` and its output (WI-0206), the shim and checkout bindings (WI-0367), the shim path and `repository list` (WI-0331). WI-0347 added the repository index (next entry about it above), and WI-0311 the `Questions:` line, which TC-DISPATCH-RELEASE does not compare. The diffs of the other landings were not read one by one. A second run after the implementation, saved to .claude/.scratch/WI-0200/implementer-plan-currency.txt, reports 20: the same and WI-0334."
+      - After the branch was cut at cf33a420a, master gained the landings of WI-0334, WI-0211 and WI-0325 (and start commits of other work items), as of the last check. Their SKILL.md hunks are far below the human-questions inbox section (from line 3482 of the old text; the section ends before line 542). The branch was not rebased.
+      - TC-SKILL-DOCS checks only that the four names are in the section, not that the text is right.
+      - "tests/claude-entry-dispatch/WI-0200.test.ts takes 26.6 s alone and 29.3 s in the full run: each case runs the script, which starts several CLI processes."

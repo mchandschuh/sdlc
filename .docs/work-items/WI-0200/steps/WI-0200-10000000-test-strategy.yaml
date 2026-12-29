@@ -49,7 +49,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: awaiting-review
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -514,6 +514,22 @@ task:
         fixtureRefs:
           - FIX-OPERATOR-WORLD
         limitations: []
+      - id: WI-0200-10000000_TC-ANSWER-VERBATIM
+        title: records a free-text line that begins and ends with a quote as it was entered
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: boundary case for WI-0200_REQ_004_AC_001: the command line of `sdlc question answer` removes the quotes around a value given as `--text=<line>`, so the form in which the script passes the line must keep the operator's words."
+        procedure:
+          executionMode: executable
+          target: .claude/scripts/sdlc-questions.mjs, run with node by tests/claude-entry-dispatch/WI-0200.test.ts in the operator world (FIX-OPERATOR-WORLD)
+          steps:
+            - Register R1 with one open question that allows free text; select it, enter a line that begins and ends with a double quote, confirm it with `y`, and enter `q`.
+        expectedOutcome: The committed answer's text is the line as entered, quotes included; the script exits 0.
+        passCriteria: R1's entry on the primary branch is `answered` with `optionId` null and `text` equal to the entered line; exit status 0. A script that passes every line as `--text=<line>` records it without its first and last quote. TC-ANSWER proves that a line beginning with a hyphen is kept.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-OPERATOR-WORLD
+        limitations: []
       - id: WI-0200-10000000_TC-ANSWER-REFUSED
         title: records nothing for a refused, unconfirmed or empty answer or an unknown number, and goes on
         type: integration
@@ -563,6 +579,22 @@ task:
         passCriteria: The section text contains `.claude/scripts/sdlc-questions.mjs`, `--interval`, `bin/sdlc.mjs` and `sdlc question answer`; text placed in another section does not count.
         evidenceTier: unit
         fixtureRefs: []
+        limitations: []
+      - id: WI-0200-10000000_TC-GIT-ENVIRONMENT
+        title: reads every repository when the environment names one Git repository
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: boundary case for WI-0200_REQ_001_AC_001: Git sets variables such as GIT_DIR for a process it starts inside a repository, and they must not make every registered repository read as that one."
+        procedure:
+          executionMode: executable
+          target: .claude/scripts/sdlc-questions.mjs, run with node by tests/claude-entry-dispatch/WI-0200.test.ts in the operator world (FIX-OPERATOR-WORLD)
+          steps:
+            - Register R1 and R2, each with one open question, and start the script with GIT_DIR naming R1's Git directory and standard input that ends at once.
+        expectedOutcome: The list holds R1's and R2's open questions, each under its own repository's name; the script exits 0.
+        passCriteria: The list has exactly two numbered entries, R1's question under R1 and R2's under R2; exit status 0. A script that passes GIT_DIR on to its child processes reads R1 for both roots and lists only R1's question.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-OPERATOR-WORLD
         limitations: []
       - id: WI-0200-10000000_TC-SCOPE-AND-GATES
         title: Change only owned paths and pass the gates
@@ -744,6 +776,28 @@ task:
         testCaseRefs:
           - WI-0200-10000000_TC-SCOPE-AND-GATES
         rationale: "Positive case for WI-0200_REQ_007_AC_001: nothing outside the script, its test file, SKILL.md and the work item's records changes, and the gates pass."
+      - id: COV-014
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+        invariantRefs:
+          - WI-0200-10000000_INV-001
+        objectiveRefs:
+          - WI-0200-10000000_OBJ-001
+        testCaseRefs:
+          - WI-0200-10000000_TC-GIT-ENVIRONMENT
+        rationale: "Boundary case for WI-0200_REQ_001_AC_001, added during implementation: Git variables of the starting process must not make every registered repository read as one."
+      - id: COV-015
+        requirementRefs:
+          - REQ-004
+          - REQ-004-AC-001
+        invariantRefs:
+          - WI-0200-10000000_INV-001
+        objectiveRefs:
+          - WI-0200-10000000_OBJ-004
+        testCaseRefs:
+          - WI-0200-10000000_TC-ANSWER-VERBATIM
+        rationale: "Boundary case for WI-0200_REQ_004_AC_001, added during implementation: the free-text line is recorded as entered, quotes included."
     minimumRequiredTestCaseRefs:
       - WI-0200-10000000_TC-ALL-REPOSITORIES
       - WI-0200-10000000_TC-WORKTREE-ONCE
@@ -753,9 +807,11 @@ task:
       - WI-0200-10000000_TC-POLL-INTERVAL
       - WI-0200-10000000_TC-INVALID-OPTIONS
       - WI-0200-10000000_TC-ANSWER
+      - WI-0200-10000000_TC-ANSWER-VERBATIM
       - WI-0200-10000000_TC-ANSWER-REFUSED
       - WI-0200-10000000_TC-DISPATCH-RELEASE
       - WI-0200-10000000_TC-SKILL-DOCS
+      - WI-0200-10000000_TC-GIT-ENVIRONMENT
       - WI-0200-10000000_TC-SCOPE-AND-GATES
     recommendedTestCaseRefs: []
     evidenceLimitations:
