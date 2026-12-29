@@ -910,11 +910,12 @@ describe('sdlc agent definitions', () => {
   });
 
   // SDLC-TEST-CASE: WI-0241-10000000_TC-DISPATCHER-RULE-4-UNCHANGED
-  it('WI-0241-10000000_TC-DISPATCHER-RULE-4-UNCHANGED keeps the flag-after-two-stops sentence and the integrator exception in rule 4 and exempts exactly two stops', async () => {
+  it('WI-0241-10000000_TC-DISPATCHER-RULE-4-UNCHANGED keeps the flag-after-two-stops sentence and the integrator exceptions in rule 4 and exempts exactly three stops', async () => {
     const rule = dispatchCycleRule4(await agentBody('sdlc-claude-entry.md'));
     expect(rule, 'still begins with the flag-after-two-stops sentence').toMatch(/^4\. If an agent stops on a failed precondition twice for the same work item and stage, do not start it a third time: flag the item/u);
     expect(rule, 'keeps the integrator exception').toContain('An integrator that reports that it is waiting for the main-checkout lock has not stopped on a failed precondition: do not count it; the classification offers the item again once the lock is free.');
-    expect(rule.split('has not stopped on a failed precondition').length - 1, 'the integrator and the planner are the only exceptions').toBe(2);
+    expect(rule, 'keeps the merge-train exception').toContain('An integrator that reports that the merge train holds the integrator lock has not stopped on a failed precondition either: do not count it; the classification offers the item again once the train has released the lock.');
+    expect(rule.split('has not stopped on a failed precondition').length - 1, 'the integrator (lock wait and merge train) and the planner are the only exceptions').toBe(3);
   });
 
   // SDLC-TEST-CASE: WI-0232-10000000_TC-INTEGRATOR-LOCK-WAIT
