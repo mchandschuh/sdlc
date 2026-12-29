@@ -539,6 +539,45 @@ the primary branch (`master`, otherwise `main`) through the commit path of
   and change nothing; a held lock exits 2. The agent guard, the dispatch
   classification and the dispatcher do not use the commands yet.
 
+#### The operator script
+
+```bash
+node <sdlc>/.claude/scripts/sdlc-questions.mjs [--interval <seconds>]
+```
+
+The script gives the operator the open questions of every repository on the
+machine in one place and records the answers. `<sdlc>` is an sdlc checkout or an
+installed bundle under the sdlc home; the script runs from any directory.
+
+- **What it reads.** Every repository `sdlc repository list` reports, a main
+  checkout and its linked worktrees once, named by the directory name of the main
+  checkout, with `sdlc question list --state open --json` in that checkout. For a
+  bound repository (its main checkout holds `.sdlc/binding.json`) every `sdlc
+  question` command goes through the shim `<sdlc home>/bin/sdlc.mjs`, so what the
+  repository is bound to reads and answers its inbox; for every other repository
+  it runs with the CLI of `<sdlc>`. A registered root, a repository or an inbox
+  entry that cannot be read is named in a line above the list, and the other
+  questions are still listed. A registry that `sdlc repository list` cannot read
+  ends the script with exit status 1.
+- **The list.** The open questions of all repositories, numbered from 1, ordered
+  by priority (`urgent`, `high`, `medium`, `low`, `nit`), then asked-at time
+  (earliest first), then repository name, then question id. Each entry is the
+  repository, question id, priority, work item (`-` without one) and `blocks
+  <ids>` or `blocks nothing`, with the title on the next line. Without an open
+  question it prints `No open questions.`
+- **Polling.** It reads every repository again every `--interval <seconds>`
+  seconds (a positive integer, 60 by default) and prints the list when it
+  changed; an empty line polls and prints it at once. `q` or the end of the input
+  ends the script with exit status 0. Another option or an invalid interval ends
+  it with exit status 1.
+- **Answering.** The number of a question in the list printed last shows it, as
+  `sdlc question show` prints it. Then the id of an option answers with that
+  option, an empty line goes back, and any other line is a free-text answer,
+  recorded only after `y` on the next line (`q` there quits). `sdlc question
+  answer` records the answer in the question's repository, and the script prints
+  what that command prints and polls again. The script asks, resolves and
+  withdraws nothing, and carries out no action.
+
 ### Command help standard
 
 Every command declares its help once, as help metadata (`CommandHelp` in
