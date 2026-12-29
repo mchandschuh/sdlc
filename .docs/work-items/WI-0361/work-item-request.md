@@ -1,6 +1,6 @@
 ---
 title: "GitHub Releases destination: publish a release's files to GitHub with the user's gh login"
-priority: high
+priority: urgent
 authoredBy: Claude Code session (owner request)
 fromRepository: sdlc
 dependsOn:
