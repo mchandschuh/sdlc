@@ -1,6 +1,6 @@
 ---
 title: "Release stage runner: run pre, action and post invocations with retries, time limits and logs"
-priority: high
+priority: urgent
 authoredBy: Claude Code session (owner request)
 fromRepository: sdlc
 dependsOn:
