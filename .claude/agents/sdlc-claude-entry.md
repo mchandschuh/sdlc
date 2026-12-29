@@ -52,9 +52,10 @@ Run `SDLC work-item dispatch agents --json`. It is the only classification you u
   `held`, the urgent work items not started because the role was full; `urgentCaps`, beside `caps`, holds the
   urgent cap of each of these roles.
 - `items`: every open work item with its `stage` and `reason`. `needs-user` items are questions for the user.
-- `attention`: stale locks, stale claims, an invalid configuration file and a `primary-gates-failed` entry
-  (`stage: needs-user`; the last names the `branch` and the `commit` of a primary tip on which the gates
-  fail), and notes (`stage: info`).
+- `attention`: stale locks, stale claims, flagged agents (the steward or the stability improver, which a
+  needs-user flag stops: `kind: flagged-agent`, with the agent as `workItemId`), an invalid configuration file
+  and a `primary-gates-failed` entry (`stage: needs-user`; the last names the `branch` and the `commit` of a
+  primary tip on which the gates fail), and notes (`stage: info`).
 - `counts`: the number of items per stage, `counts.byEffectivePriority`, the breakdown of the startable
   items (`startable`: the start candidates, whether or not a cap lets them start) and the `blocked` items
   by effective priority (`urgent`, `high`, `medium`, `low`, `nit`), and `counts.requires-approval`, the
@@ -136,7 +137,7 @@ Run it on start, on every Monitor line, on every agent completion notification, 
       <workItemId> --agent <agent> --detail "<one-line outcome>"`.
    c. Report its outcome in one line; then run a cycle.
 4. If an agent stops on a failed precondition twice for the same work item and stage, do not start it a
-   third time: flag the item with `node SCRIPTS/sdlc-orchestrator-state.mjs flag --work-item <ID> --by
+   third time: flag the item with `node SCRIPTS/sdlc-orchestrator-state.mjs flag --work-item <workItemId> --by
    sdlc-claude-entry --reason "<what failed twice>"`. It then appears as `needs-user`. An integrator that
    reports that it is waiting for the main-checkout lock has not stopped on a failed precondition: do not
    count it; the classification offers the item again once the lock is free. An integrator that reports that
@@ -149,7 +150,7 @@ classification still knows what is claimed.
 ## Ask the user (AskUserQuestion), never decide
 Ask about:
 - every item whose stage is `needs-user`;
-- every `attention` entry whose stage is `needs-user` (stale locks, stale claims, `config-invalid`, `primary-gates-failed`);
+- every `attention` entry whose stage is `needs-user` (stale locks, stale claims, `config-invalid`, `primary-gates-failed`), flagged agents included;
 - every `needs-user` item that has an `escalation` property: an agent judged that the work item touches an
   escalation area of the repository guidelines, so its change needs the user's approval before it proceeds.
   Ask with AskUserQuestion, with the options to approve it or to reject it, naming the work item (its ID and
@@ -180,7 +181,8 @@ Carry out the user's answer with the state script, and only with it:
   `unlock --name integrator --target <target> --owner sdlc-claude-entry --override "<the user's answer>"`, with the `target` of its attention entry;
   for a stale branch lock (the refresher's lock on one work item's branch, whose `pid` process or entry session is gone)
   `unlock --name branch --work-item <ID> --owner sdlc-claude-entry --override "<the user's answer>"`, with the `workItemId` of its attention entry;
-- a flagged item the user resolved: `clear --work-item <ID> --key needs-user`;
+- a flagged item or flagged agent the user resolved: `clear --work-item <ID> --key needs-user`, with `steward` or
+  `stability-improver` as the `--work-item` value for a flagged agent;
 - a `primary-gates-failed` question the user answers by running the gates again on the same primary tip:
   `primary-gates-rerun --primary <branch>`, which replaces the recorded result;
 - a `primary-gates-failed` question the user answers by naming a work item that fixes the failing gate,

@@ -9183,3 +9183,166 @@ describe('WI-0202 land-plan', () => {
     }
   }, LAND_TIMEOUT * 2);
 });
+
+// WI-0175: flag and clear accept the pseudo work items `steward` and `stability-improver`, and the classification
+// starts no flagged agent. FIX-STEWARD-REPOSITORY and FIX-STABILITY-REPOSITORY are temporary repositories
+// built with the WI-0110 cadence fixture, and the state script runs against them only through `--repository`.
+// The steward state of such a repository is its own `steward.json` in the Git common directory, so no case reads
+// or writes the live steward state, and none asserts what the live steward lock decides.
+
+interface FlaggedStart {
+  readonly workItemId: string;
+  readonly stage: string;
+  readonly agent: string;
+  readonly prompt: string;
+}
+
+interface FlaggedReport {
+  readonly start: readonly FlaggedStart[];
+  readonly attention: ReadonlyArray<Record<string, unknown>>;
+  readonly steward: Record<string, unknown>;
+}
+
+interface StateOutcome {
+  readonly status: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+const WI0175_TIMEOUT = DISPATCH_INTEGRATION_TEST_TIME_LIMIT_MS;
+const DISPATCH_AGENTS_SCHEMA = 'sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json';
+
+/** The classification of `root` with DEFAULT_CONFIG, the pinned round limits and the given intervals. */
+async function flaggedClassification(root: string, intervals: { readonly stewardEvery: number; readonly stabilityImproverEvery: number }): Promise<FlaggedReport> {
+  const { DEFAULT_CONFIG } = await orchestratorLib();
+  const config = { ...structuredClone(DEFAULT_CONFIG), ...ROUND_LIMITS, ...intervals };
+  const { classifyRepository } = await preview() as unknown as { classifyRepository(root: string, options: unknown): FlaggedReport };
+  return classifyRepository(root, { config });
+}
+
+/** The state script for `root`, with its exit status and both streams. */
+async function stateOutcome(root: string, args: readonly string[]): Promise<StateOutcome> {
+  try {
+    const { stdout, stderr } = await execFileAsync('node', [join(scripts, 'sdlc-orchestrator-state.mjs'), ...args, '--repository', root], { encoding: 'utf8', env: gitEnvironment });
+    return { status: 0, stdout, stderr };
+  } catch (error) {
+    const failed = error as { code?: number; stdout?: string; stderr?: string };
+    return { status: failed.code ?? 1, stdout: failed.stdout ?? '', stderr: failed.stderr ?? '' };
+  }
+}
+
+function flaggedAgentEntries(report: FlaggedReport): ReadonlyArray<Record<string, unknown>> {
+  return report.attention.filter((entry) => entry.kind === 'flagged-agent');
+}
+
+function startOf(report: FlaggedReport, id: string): FlaggedStart[] {
+  return report.start.filter((entry) => entry.workItemId === id);
+}
+
+/** Every file below `directory` with its bytes, keyed by its path below `directory`; empty when there is none. */
+async function filesBelow(directory: string): Promise<Record<string, string>> {
+  const found: Record<string, string> = {};
+  let names: string[];
+  try {
+    names = await readdir(directory, { recursive: true });
+  } catch {
+    return found;
+  }
+  for (const name of names.sort()) {
+    const path = join(directory, name);
+    if ((await stat(path)).isFile()) found[name] = await readFile(path, 'utf8');
+  }
+  return found;
+}
+
+describe('sdlc-claude-entry flagged non-item agents (WI-0175)', () => {
+  // SDLC-TEST-CASE: WI-0175-10000000_TC-STEWARD-FLAG-STOP
+  it('WI-0175-10000000_TC-STEWARD-FLAG-STOP stops the steward while it is flagged and starts it again after clear', async () => {
+    // The steward lock is the sdlc checkout's, so the scripts run from a disposable sdlc checkout: the live lock
+    // decides nothing here. The consumer repository has WI-0001 to WI-0003 complete and WI-0004 planned.
+    const sdlc = await disposableSdlc();
+    const consumer = await consumerRepository();
+    await write(consumer, '.git/sdlc-orchestrator/config.json', `${JSON.stringify({ stewardEvery: 2 }, null, 2)}\n`);
+    const { classifyRepository } = await sdlcPreview(sdlc) as unknown as { classifyRepository(root: string): FlaggedReport };
+    expect((await sdlcState(sdlc, consumer, ['steward-baseline'])).status, 'a baseline covering WI-0001 to WI-0003').toBe(0);
+    await complete(consumer, 'WI-0005');
+    expect(classifyRepository(consumer).steward, 'one uncovered work item is below stewardEvery').toMatchObject({ every: 2, due: false });
+
+    const flag = await sdlcState(sdlc, consumer, ['flag', '--work-item', 'steward', '--by', 'sdlc-claude-entry', '--reason', 'the steward failed twice']);
+    expect(flag.status, flag.stderr).toBe(0);
+    const expected = { kind: 'flagged-agent', stage: 'needs-user', workItemId: 'steward', reason: 'flagged by sdlc-claude-entry: the steward failed twice' };
+    const notDue = classifyRepository(consumer);
+    expect(startOf(notDue, 'steward'), 'flagged, not due').toEqual([]);
+    expect(flaggedAgentEntries(notDue), 'flagged, not due').toEqual([expected]);
+    expect(await validateAgainstSchema(DISPATCH_AGENTS_SCHEMA, notDue), 'the flagged steward report validates against the closed response schema').toEqual([]);
+
+    await complete(consumer, 'WI-0006');
+    const flaggedDue = classifyRepository(consumer);
+    expect(flaggedDue.steward, 'the steward is due').toMatchObject({ every: 2, due: true, completedSinceReview: ['WI-0005', 'WI-0006'] });
+    expect(startOf(flaggedDue, 'steward'), 'flagged and due').toEqual([]);
+    expect(flaggedAgentEntries(flaggedDue), 'flagged and due').toEqual([expected]);
+    expect(flaggedDue.start.map((entry) => entry.workItemId), 'the classification still starts other agents').toContain('WI-0004');
+
+    const cleared = await sdlcState(sdlc, consumer, ['clear', '--work-item', 'steward', '--key', 'needs-user']);
+    expect(cleared.status, cleared.stderr).toBe(0);
+    const after = classifyRepository(consumer);
+    expect(flaggedAgentEntries(after), 'the flag is gone').toEqual([]);
+    const entries = startOf(after, 'steward');
+    expect(entries, 'the due steward starts again').toHaveLength(1);
+    expect(entries[0]).toMatchObject({ stage: 'steward', agent: 'sdlc-steward' });
+    expect(completedLine(entries[0]), 'the uncovered completed work items').toBe('Completed since the last review: WI-0005, WI-0006');
+    expect(after.steward, 'the flag does not change the steward report').toEqual(flaggedDue.steward);
+  }, WI0175_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0175-10000000_TC-STABILITY-FLAG-STOP
+  it('WI-0175-10000000_TC-STABILITY-FLAG-STOP stops the stability improver while it is flagged, due or not, and starts it again after clear', async () => {
+    const root = await cadenceFixture();
+    const intervals = { stewardEvery: 1000, stabilityImproverEvery: 5 };
+    expect((await stateOutcome(root, ['stability-baseline'])).status, 'a coverage record covering nothing').toBe(0);
+    await complete(root, 'WI-0001', 'WI-0002', 'WI-0003', 'WI-0004');
+    expect(improverEntries((await flaggedClassification(root, intervals)).start), 'four uncovered work items are below the threshold').toEqual([]);
+
+    const flag = await stateOutcome(root, ['flag', '--work-item', 'stability-improver', '--by', 'sdlc-claude-entry', '--reason', 'the improver failed twice']);
+    expect(flag.status, flag.stderr).toBe(0);
+    const expected = { kind: 'flagged-agent', stage: 'needs-user', workItemId: 'stability-improver', reason: 'flagged by sdlc-claude-entry: the improver failed twice' };
+    const below = await flaggedClassification(root, intervals);
+    expect(improverEntries(below.start), 'flagged, below the threshold').toEqual([]);
+    expect(flaggedAgentEntries(below), 'flagged, below the threshold').toEqual([expected]);
+    expect(await validateAgainstSchema(DISPATCH_AGENTS_SCHEMA, below), 'the flagged stability improver report validates against the closed response schema').toEqual([]);
+
+    await complete(root, 'WI-0005');
+    const atThreshold = await flaggedClassification(root, intervals);
+    expect(improverEntries(atThreshold.start), 'flagged, at the threshold').toEqual([]);
+    expect(flaggedAgentEntries(atThreshold), 'flagged, at the threshold').toEqual([expected]);
+    expect(atThreshold.start.map((entry) => entry.workItemId), 'the classification still starts other agents').toContain('WI-0020');
+
+    const cleared = await stateOutcome(root, ['clear', '--work-item', 'stability-improver', '--key', 'needs-user']);
+    expect(cleared.status, cleared.stderr).toBe(0);
+    const after = await flaggedClassification(root, intervals);
+    expect(flaggedAgentEntries(after), 'the flag is gone').toEqual([]);
+    const entries = improverEntries(after.start);
+    expect(entries, 'the due stability improver starts again').toHaveLength(1);
+    expect(entries[0]).toMatchObject({ stage: 'stability-improver', agent: 'sdlc-stability-improver' });
+    expect(completedLine(entries[0]), 'the uncovered completed work items').toBe('Completed since the last review: WI-0001, WI-0002, WI-0003, WI-0004, WI-0005');
+  }, WI0175_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0175-10000000_TC-FLAG-REFUSED
+  it('WI-0175-10000000_TC-FLAG-REFUSED refuses flag and clear for a name that is neither a work-item identifier nor a pseudo work item, and writes no state', async () => {
+    const root = await cadenceFixture();
+    const items = join(root, '.git', 'sdlc-orchestrator', 'items');
+    const before = await filesBelow(items);
+    for (const name of ['reviewer', 'Steward', 'stability-improver-2', 'WI-0001-x']) {
+      const flag = await stateOutcome(root, ['flag', '--work-item', name, '--by', 'sdlc-claude-entry', '--reason', 'failed twice']);
+      expect(flag.status, `flag ${name}`).toBe(1);
+      expect(flag.stderr, `flag ${name}`).toContain('is not a work-item identifier');
+      const clear = await stateOutcome(root, ['clear', '--work-item', name, '--key', 'needs-user']);
+      expect(clear.status, `clear ${name}`).toBe(1);
+      expect(clear.stderr, `clear ${name}`).toContain('is not a work-item identifier');
+    }
+    expect(await filesBelow(items), 'no orchestrator item state written').toEqual(before);
+
+    const steward = await stateOutcome(root, ['flag', '--work-item', 'steward', '--by', 'sdlc-claude-entry', '--reason', 'failed twice']);
+    expect(steward.status, 'the refusals come from the name check, not from the repository').toBe(0);
+    expect(Object.keys(await filesBelow(items)), 'the steward flag writes one item state').toEqual(['steward.json']);
+  }, WI0175_TIMEOUT);
+});
