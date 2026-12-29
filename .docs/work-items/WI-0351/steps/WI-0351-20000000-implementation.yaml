@@ -83,7 +83,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -177,4 +177,181 @@ task:
       - "Create tests/claude-entry-dispatch/WI-0351.test.ts with one executable test for each of the nine integration cases TC-SEQUENCE-ONE-TURN, TC-SEQUENCE-STOPS-AT-FAILURE, TC-EMPTY-COMMAND-REFUSED, TC-SEQUENCE-EVENTS, TC-INTEGRATOR-NEXT-TURN, TC-LIMIT-HELD, TC-NO-LOCK-NO-PRIORITY, TC-INTEGRATOR-AND-LOAD-RUN and TC-GATE-WAIT, with the shared helpers of tests/support/claude-entry-dispatch.ts and tests/support/primary-gates.ts and the fixture and fake-command helpers of tests/claude-entry-dispatch/WI-0313.test.ts rewritten locally (that file's helpers are not exported and the file is not edited). Create tests/agent-definitions/WI-0351.test.ts with one executable test for TC-DEFINITIONS, built from the helpers of tests/support/agent-definitions.ts as tests/agent-definitions/WI-0313.test.ts is. Put exactly one `// SDLC-TEST-CASE: <id>` marker on each of the ten tests, with the canonical id of its case."
       - "Other non-complete work items own the same files: WI-0329 (planned; `gate-run` joins a run in progress, keyed on the command of a call), WI-0327 (active; the agent guard lets a test-runner command pass only as a `--command` value of `gate-run`, and adds a sentence to the three definitions), WI-0352 (request-only; record validations through `gate-run` take no turn), WI-0160, WI-0175, WI-0230, WI-0310 and WI-0338 (the state script), and WI-0160, WI-0193, WI-0306, WI-0322 and WI-0323 (definitions). If one of them has landed first and moved, replaced or reworded what this task changes, rebase the context branch onto the primary branch (never merge the primary branch into it), keep both behaviors (a requirement of a work item complete on the primary branch prevails where the two conflict), request the paths where the code or the pinned text then lives with `STATE scope-request` (for example the agent guard, if it refuses a `gate-run` call with several `--command` options), and request the wording of each criterion and test case that names the old place with `STATE amend-request`, naming the prevailing requirement with `--conflicts-with`. Never stop or flag the work item for that."
       - Run the unchanged tests of the gate turns first (`tests/orchestrator-gate-run.test.ts`, `tests/claude-entry-dispatch/WI-0313.test.ts`, `tests/claude-entry-dispatch/WI-0318.test.ts`, `tests/orchestrator-branch-refresher.test.ts`, `tests/agent-definitions.test.ts`), each run through `STATE gate-run`. After the final edit run every gate through `STATE gate-run`, run the diff checks of TC-SCOPE-AND-GATES, and record a verification.tests entry for WI-0351-10000000_TC-SCOPE-AND-GATES (operational, no marker).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`STATE gate-run` runs repeated `--command` options as one sequence under one gate turn with one pair of gate events per command; a waiting run of the work item a held integrator lock names takes the next free turn, within `gateConcurrency` and the load-run rule; `gate-wait` follows both; the implementer, integrator and reviewer definitions name the sequence form; fourteen marked tests in two new files. Plan currency (sdlc work-item plan-currency): after the plan landed, WI-0325, WI-0327, WI-0345, WI-0347, WI-0352 and WI-0384 changed the state script or the three definitions. The change was built on top of all of them: gate-wait (WI-0325) follows sequences, the guard (WI-0327) accepts the sequence form, a single record validation still takes no turn (WI-0352, which amends WI-0351_REQ_003), and the sentences their definition tests pin are kept."
+      changes:
+        - id: WI-0351-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: `--command` is repeatable for `gate-run` only; an empty value refuses the whole invocation before anything starts or is logged, with the message of the single-command case unchanged (`missing --command`). `runCounted` takes the turn once and runs the commands in order, stopping at the first that does not exit 0; a signal received while a command runs is forwarded as before and no later command starts, and when the running command exited 0 and commands were left the invocation exits 128 plus the signal number. Each started command has its own `gate-start` and `gate-end` with one run id, `waitMs` 0 after the first; a `gate-end` that a further command follows carries `continues: true`, and the last one of a sequence that a signal stopped after an exit 0 carries `invocationExitCode`. A sequence always takes a turn; only an invocation with one `--command` can be a record validation without one (WI-0352). An invocation with one `--command` logs the same events as before. The usage comment describes all of it."
+          objectiveRefs:
+            - WI-0351-20000000_OBJ-001
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0351-20000000_CHANGE-002
+          type: production-code
+          summary: "The turn order: each run writes a mark `announced` in the new directory `sdlc-orchestrator/gate-starts/`, under its turn file's name, before it creates the turn file, and `running` when it starts; the turn directory keeps one file per run with a bare ticket. The waiting rule is one pure function, `mayRun`: against a run stand every run marked `running`, whatever its ticket, and every waiting run ahead of it, the gate runs of the work items that held integrator lock owner records name being ahead of all others and otherwise the lower ticket. A run marks itself `running` and reads the queue again, and steps back when `mayRun` refuses it then, so two runs that decide at once cannot both exceed the limit. While a turn file without a mark is live (a process of an earlier version of the script) only the tickets decide. The owner records are read from the lock directories with `integratorLockName`, without the Git processes `integratorLocks` starts at each call. Mark files are removed after the turn file, by `freeTurn`, also for dead runs."
+          objectiveRefs:
+            - WI-0351-20000000_OBJ-002
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0351-20000000_CHANGE-003
+          type: production-code
+          summary: "`gate-wait` (WI-0325): a run has ended only with a `gate-end` without `continues`; its entry takes `command`, `runMs` and `exitCode` (`invocationExitCode` when present) from the last `gate-end` and `waitMs` from the first. A run with a `gate-end` and no turn file is `ended-without-result`. `running` is a turn marked `running` or one `mayRun` allows, so it follows the order `takeGateTurn` applies; turn files without a mark are read by the tickets as before."
+          objectiveRefs:
+            - WI-0351-20000000_OBJ-003
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0351-20000000_CHANGE-004
+          type: documentation
+          summary: "The implementer's bullet `After the final edit`, the integrator's gate step 4 and the reviewer's gates criterion name one `STATE gate-run` call with one `--command` for each gate. The implementer's and the integrator's text also keep the literal call with `--command \"<gate>\"` that WI-0352-10000000_TC-DEFINITIONS pins, and the reviewer's criterion keeps its first sentence unchanged and gains one sentence."
+          objectiveRefs:
+            - WI-0351-20000000_OBJ-003
+          paths:
+            - .claude/agents/sdlc-implementer.md
+            - .claude/agents/sdlc-integrator.md
+            - .claude/agents/sdlc-reviewer.md
+        - id: WI-0351-20000000_CHANGE-005
+          type: test-code
+          summary: "Two new test files with fourteen marked tests: the ten planned executable cases and four added during implementation (TC-SEQUENCE-SIGNAL, TC-GATE-WAIT-KILLED-SEQUENCE, TC-SEQUENCE-OF-VALIDATIONS, TC-EARLIER-VERSION-RUN). No existing test file changes."
+          objectiveRefs:
+            - WI-0351-20000000_OBJ-001
+            - WI-0351-20000000_OBJ-002
+            - WI-0351-20000000_OBJ-003
+          paths:
+            - tests/claude-entry-dispatch/WI-0351.test.ts
+            - tests/agent-definitions/WI-0351.test.ts
+        - id: WI-0351-20000000_CHANGE-006
+          type: documentation
+          summary: "The test strategy has the four added cases with their coverage and minimum-required entries and the status `awaiting-review`; this record."
+          objectiveRefs:
+            - WI-0351-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0351/steps/WI-0351-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0351/steps/WI-0351-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0351-10000000#test-case/WI-0351-10000000_TC-SEQUENCE-ONE-TURN
+          path: tests/claude-entry-dispatch/WI-0351.test.ts
+          selector: "WI-0351-10000000_TC-SEQUENCE-ONE-TURN runs three commands in order under one turn, passes their output through and exits 0"
+          traceMarker: "SDLC-TEST-CASE: WI-0351-10000000_TC-SEQUENCE-ONE-TURN"
+        - testCaseRef: WI-0351-10000000#test-case/WI-0351-10000000_TC-SEQUENCE-STOPS-AT-FAILURE
+          path: tests/claude-entry-dispatch/WI-0351.test.ts
+          selector: "WI-0351-10000000_TC-SEQUENCE-STOPS-AT-FAILURE stops at the first command that fails or is ended by a signal, exits with its status and frees the turn"
+          traceMarker: "SDLC-TEST-CASE: WI-0351-10000000_TC-SEQUENCE-STOPS-AT-FAILURE"
+        - testCaseRef: WI-0351-10000000#test-case/WI-0351-10000000_TC-EMPTY-COMMAND-REFUSED
+          path: tests/claude-entry-dispatch/WI-0351.test.ts
+          selector: "WI-0351-10000000_TC-EMPTY-COMMAND-REFUSED refuses an empty command among others before anything starts or is logged"
+          traceMarker: "SDLC-TEST-CASE: WI-0351-10000000_TC-EMPTY-COMMAND-REFUSED"
+        - testCaseRef: WI-0351-10000000#test-case/WI-0351-10000000_TC-SEQUENCE-EVENTS
+          path: tests/claude-entry-dispatch/WI-0351.test.ts
+          selector: "WI-0351-10000000_TC-SEQUENCE-EVENTS logs one gate-start and one gate-end per started command, with the wait on the first only"
+          traceMarker: "SDLC-TEST-CASE: WI-0351-10000000_TC-SEQUENCE-EVENTS"
+        - testCaseRef: WI-0351-10000000#test-case/WI-0351-10000000_TC-INTEGRATOR-NEXT-TURN
+          path: tests/claude-entry-dispatch/WI-0351.test.ts
+          selector: "WI-0351-10000000_TC-INTEGRATOR-NEXT-TURN gives the work item a held integrator lock of any merge target names the next free turn"
+          traceMarker: "SDLC-TEST-CASE: WI-0351-10000000_TC-INTEGRATOR-NEXT-TURN"
+        - testCaseRef: WI-0351-10000000#test-case/WI-0351-10000000_TC-LIMIT-HELD
+          path: tests/claude-entry-dispatch/WI-0351.test.ts
+          selector: "WI-0351-10000000_TC-LIMIT-HELD still waits for a free turn, and racing runs never exceed gateConcurrency"
+          traceMarker: "SDLC-TEST-CASE: WI-0351-10000000_TC-LIMIT-HELD"
+        - testCaseRef: WI-0351-10000000#test-case/WI-0351-10000000_TC-NO-LOCK-NO-PRIORITY
+          path: tests/claude-entry-dispatch/WI-0351.test.ts
+          selector: "WI-0351-10000000_TC-NO-LOCK-NO-PRIORITY keeps the order of waiting without a held integrator lock that names the work item"
+          traceMarker: "SDLC-TEST-CASE: WI-0351-10000000_TC-NO-LOCK-NO-PRIORITY"
+        - testCaseRef: WI-0351-10000000#test-case/WI-0351-10000000_TC-INTEGRATOR-AND-LOAD-RUN
+          path: tests/claude-entry-dispatch/WI-0351.test.ts
+          selector: "WI-0351-10000000_TC-INTEGRATOR-AND-LOAD-RUN waits for a running load-run of another work item and passes a waiting one"
+          traceMarker: "SDLC-TEST-CASE: WI-0351-10000000_TC-INTEGRATOR-AND-LOAD-RUN"
+        - testCaseRef: WI-0351-10000000#test-case/WI-0351-10000000_TC-GATE-WAIT
+          path: tests/claude-entry-dispatch/WI-0351.test.ts
+          selector: "WI-0351-10000000_TC-GATE-WAIT keeps waiting for a sequence until its last command has ended and names the run that holds the turn"
+          traceMarker: "SDLC-TEST-CASE: WI-0351-10000000_TC-GATE-WAIT"
+        - testCaseRef: WI-0351-10000000#test-case/WI-0351-10000000_TC-SEQUENCE-SIGNAL
+          path: tests/claude-entry-dispatch/WI-0351.test.ts
+          selector: "WI-0351-10000000_TC-SEQUENCE-SIGNAL starts no later command after a signal, and exits with the signal status although the command exited 0"
+          traceMarker: "SDLC-TEST-CASE: WI-0351-10000000_TC-SEQUENCE-SIGNAL"
+        - testCaseRef: WI-0351-10000000#test-case/WI-0351-10000000_TC-GATE-WAIT-KILLED-SEQUENCE
+          path: tests/claude-entry-dispatch/WI-0351.test.ts
+          selector: "WI-0351-10000000_TC-GATE-WAIT-KILLED-SEQUENCE never reports a sequence killed after a passed command as ended with that command's status"
+          traceMarker: "SDLC-TEST-CASE: WI-0351-10000000_TC-GATE-WAIT-KILLED-SEQUENCE"
+        - testCaseRef: WI-0351-10000000#test-case/WI-0351-10000000_TC-SEQUENCE-OF-VALIDATIONS
+          path: tests/claude-entry-dispatch/WI-0351.test.ts
+          selector: "WI-0351-10000000_TC-SEQUENCE-OF-VALIDATIONS takes a turn for a sequence of record validations"
+          traceMarker: "SDLC-TEST-CASE: WI-0351-10000000_TC-SEQUENCE-OF-VALIDATIONS"
+        - testCaseRef: WI-0351-10000000#test-case/WI-0351-10000000_TC-EARLIER-VERSION-RUN
+          path: tests/claude-entry-dispatch/WI-0351.test.ts
+          selector: "WI-0351-10000000_TC-EARLIER-VERSION-RUN passes no run of an earlier version of the state script, which says nothing about whether it runs"
+          traceMarker: "SDLC-TEST-CASE: WI-0351-10000000_TC-EARLIER-VERSION-RUN"
+        - testCaseRef: WI-0351-10000000#test-case/WI-0351-10000000_TC-DEFINITIONS
+          path: tests/agent-definitions/WI-0351.test.ts
+          selector: "WI-0351-10000000_TC-DEFINITIONS the implementer, integrator and reviewer definitions name the sequence form where they tell the agent to run every gate"
+          traceMarker: "SDLC-TEST-CASE: WI-0351-10000000_TC-DEFINITIONS"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0351-20000000_OBJ-001
+        - WI-0351-20000000_OBJ-002
+        - WI-0351-20000000_OBJ-003
+      tests:
+        - id: WI-0351-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0351-10000000#test-case/WI-0351-10000000_TC-SEQUENCE-ONE-TURN
+            - WI-0351-10000000#test-case/WI-0351-10000000_TC-SEQUENCE-STOPS-AT-FAILURE
+            - WI-0351-10000000#test-case/WI-0351-10000000_TC-EMPTY-COMMAND-REFUSED
+            - WI-0351-10000000#test-case/WI-0351-10000000_TC-SEQUENCE-EVENTS
+            - WI-0351-10000000#test-case/WI-0351-10000000_TC-INTEGRATOR-NEXT-TURN
+            - WI-0351-10000000#test-case/WI-0351-10000000_TC-LIMIT-HELD
+            - WI-0351-10000000#test-case/WI-0351-10000000_TC-NO-LOCK-NO-PRIORITY
+            - WI-0351-10000000#test-case/WI-0351-10000000_TC-INTEGRATOR-AND-LOAD-RUN
+            - WI-0351-10000000#test-case/WI-0351-10000000_TC-DEFINITIONS
+            - WI-0351-10000000#test-case/WI-0351-10000000_TC-GATE-WAIT
+            - WI-0351-10000000#test-case/WI-0351-10000000_TC-SEQUENCE-SIGNAL
+            - WI-0351-10000000#test-case/WI-0351-10000000_TC-GATE-WAIT-KILLED-SEQUENCE
+            - WI-0351-10000000#test-case/WI-0351-10000000_TC-SEQUENCE-OF-VALIDATIONS
+            - WI-0351-10000000#test-case/WI-0351-10000000_TC-EARLIER-VERSION-RUN
+          target: "tests/claude-entry-dispatch/WI-0351.test.ts tests/agent-definitions/WI-0351.test.ts"
+          command: "yarn vitest run tests/claude-entry-dispatch/WI-0351.test.ts tests/agent-definitions/WI-0351.test.ts (through STATE gate-run)"
+          status: passed
+          result: "Exit 0, 14 tests in 2 files passed (.claude/.scratch/WI-0351/implementer-new-tests-1.log). Fail-without-change proof with `sdlc work-item proof-check --work-item WI-0351` through STATE gate-run (.claude/.scratch/WI-0351/implementer-proof-check.log): fails 12, passes-without-change 2, not-run 0. The two that pass either way are TC-NO-LOCK-NO-PRIORITY and TC-EARLIER-VERSION-RUN: each pins that the order of waiting is the one of the tickets, which the state script without this change also applies."
+        - id: WI-0351-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0351-10000000#test-case/WI-0351-10000000_TC-SCOPE-AND-GATES
+          target: "The WI-0351 context branch"
+          command: "yarn typecheck; yarn build; yarn test (each through STATE gate-run); STATE validate --work-item WI-0351; git diff --name-only master...HEAD; git diff --stat master...HEAD -- tests/orchestrator-gate-run.test.ts tests/claude-entry-dispatch/WI-0313.test.ts tests/claude-entry-dispatch/WI-0318.test.ts tests/orchestrator-branch-refresher.test.ts tests/agent-definitions.test.ts"
+          status: passed
+          result: "`yarn typecheck` exit 0; `yarn build` exit 0; `yarn test` exit 0 (190 test files passed; 2200 tests passed, 1 skipped) (.claude/.scratch/WI-0351/implementer-gates-1-summary.txt and the three logs beside it for the first run). The gates were run again after the last edit, a sentence about sequences in the gate-wait usage comment of the state script (.claude/.scratch/WI-0351/implementer-gates-2-summary.txt and its three logs, with the same results); only this record changed afterwards. proof-check ran before that comment edit, which changes no executed line. `git diff --name-only master...HEAD` lists the six other ownedPaths, this record and the test-strategy record. The diff of the five unchanged test files is empty. The configuration schema, the defaults, .sdlc/config.json, sdlc-merge-train.mjs and sdlc-steward.md are unchanged. The plan asked to run the unchanged tests of the gate turns first; they ran as part of the `yarn test` gate, not separately before it."
+        - id: WI-0351-20000000_EXEC-003
+          type: manual
+          testCaseRefs:
+            - WI-0351-10000000#test-case/WI-0351-10000000_TC-LIMIT-HELD
+          target: ".claude/scripts/sdlc-orchestrator-state.mjs with real gate-run processes in a temporary repository"
+          command: "STATE load-run --command 'node .claude/.scratch/WI-0351/implementer-stress.mjs <worktree state script> <scratch directory>'"
+          status: passed
+          result: "Four rounds of 24 racing gate-run invocations (every fourth with two commands), 30 commands a round, with gateConcurrency 1, 3, 1, 3 while the integrator lock was taken and released for changing work items: the largest number of commands executing at once equalled the limit in each round and never exceeded it, no invocation failed, and no turn or mark file was left. The run measures the limit while the priority rule is in play, not the order of the turns. The script does not check the exit status of its lock calls; the same `lock` and `unlock` calls run once in a temporary repository exited 0 and wrote the owner record with the work item (.claude/.scratch/WI-0351/implementer-stress.log)."
+        - id: WI-0351-20000000_EXEC-004
+          type: manual
+          testCaseRefs:
+            - WI-0351-10000000#test-case/WI-0351-10000000_TC-DEFINITIONS
+          target: ".claude/hooks/sdlc-agent-guard.mjs"
+          command: "node .claude/.scratch/WI-0351/implementer-guard.mjs"
+          status: passed
+          result: "`decide` allows one gate-run call with three `--command` options for the roles implementer, reviewer and integrator, and still refuses a direct `yarn test`."
+        - id: WI-0351-20000000_EXEC-005
+          type: operational
+          testCaseRefs:
+            - WI-0351-10000000#test-case/WI-0351-10000000_TC-SCOPE-AND-GATES
+          target: "The WI-0351 context branch rebased on master at 1b0d3555e (rework round 1, handoff of the branch refresher)"
+          command: "git rebase master; yarn typecheck; yarn build; yarn test (each through STATE gate-run); STATE rebase-compare"
+          status: passed
+          result: "The branch refresher rebased the branch (old tip 6d8abf8b9) on 1b0d3555e, and its `yarn test` exited 1 with 6 failed, 2222 passed and 1 skipped, the one failing file being tests/work-item-dispatch/WI-0384.test.ts, which this work item does not change. The rework rebased 6d8abf8b9 on the same commit without a conflict (tip 951ece5bb before this record), changed no file for the gates, and `yarn typecheck`, `yarn build` and `yarn test` exit 0 (192 test files; 2228 passed, 1 skipped; .claude/.scratch/WI-0351/implementer-r1-gate-test-1.log). `rebase-compare` reports the rebased change `identical` to the change at 6d8abf8b9 and to the change at 36164d954, the tip before the refresher's first rebase. The brief does not show all six failures. The four it shows, one only in part, point at `process.chdir` in the `finally` of `runMain` in tests/support/repository-registry.ts, and the three with a message are ENOENT errors. Full runs of WI-0329 and WI-0389 the same day failed six tests of that file, the first with `Test timed out in 90000ms` and then such `chdir` errors, so a timeout under host load is the likely cause here; that is an inference. Queued as the request draft WI-0351-sdlc-implementer-wi0384-dispatch-test-timeouts. Plan currency: the landing since the previous base (WI-0193) changes the scratch-directory sentences of the three definitions, not the sentences this work item changes."
+    limitations:
+      - "A lock counts as held while its directory exists, as lockOwner and integratorLocks of the library count it: the lock a crashed integrator left behind keeps giving precedence to the gate runs of its work item, whichever agent starts them, until it is released."
+      - "While a gate-run, load-run or primary-gates process of an earlier version of the state script waits or runs, its turn file has no mark and the tickets alone decide, so the run of the integrator gets no precedence. This ends when the processes started before the landing have ended."
+      - "The merge train's integrator lock names no work item, so its waits are not shortened, and the merge train and the branch refresher still call gate-run once for each gate, as the plan leaves them."
+      - "A run that already holds a turn is not interrupted: with every turn taken, the run of the integrator waits until one of them ends."
+      - "A process killed between writing its mark and creating its turn file leaves a mark file in gate-starts that nothing removes. It holds nothing, because a mark is read only beside a turn file."
+      - "The header comment of .claude/scripts/sdlc-orchestrator-lib.mjs, outside the ownedPaths, does not name the gate-starts directory; queued as the request draft WI-0351-implementer-document-gate-starts-directory."
+      - "gate-wait reports a record validation that takes no turn (WI-0352) as waiting while it runs and as ended-without-result after 30 seconds. This work item does not change that; a request draft from sdlc-integrator WI-0325 is already queued."
