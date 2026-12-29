@@ -235,6 +235,9 @@ Report: decision; each amendment with the checks and their result; the commit; t
 - Every command that `STATE gates --work-item <ID>` prints (the gates in force when your work item was
   claimed) passes when you run it through `STATE gate-run`, and so does `STATE validate --work-item <ID>`,
   which validates the work item against the schemas of the worktree's own tree.
+  A record validation (`STATE validate`, or `work-item validate`, `task validate` or `work-item trace` of the
+  sdlc CLI) that is the whole `--command` of a `STATE gate-run` call, written in plain words (no quote, `$`,
+  redirection or further command), takes no turn and starts at once.
 Consult the advisor only when you cannot decide whether a finding is `high`; state the finding and the
 evidence, and record the decision as yours.
 

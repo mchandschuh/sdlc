@@ -4,7 +4,7 @@ taskUid: WI-0352-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Start a record validation run through gate-run without a gate turn
 objective: 'Make `STATE gate-run` start a command line that is a record validation at once, without a turn and with `turn: false` on its two events, leave every other call as it is, add the sentence to the implementer, reviewer and integrator definitions, and add the tests of the WI-0352 strategy.'
 references:
@@ -85,7 +85,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -179,4 +179,115 @@ task:
       - Run `yarn test tests/orchestrator-gate-run.test.ts tests/orchestrator-branch-refresher.test.ts tests/claude-entry-dispatch/WI-0313.test.ts tests/claude-entry-dispatch/WI-0318.test.ts tests/agent-definitions.test.ts tests/agent-definitions` unchanged first, through `STATE gate-run`; none of their commands has the form of a record validation (quoted `node` calls, `touch marker.txt`, `exit 5`, and the configured gates the branch refresher runs), so none of them should be recognised. If one fails because of this change, request its path once with `STATE scope-request`, together with every other path the gates show missing.
       - 'Other non-complete work items own the same files (master at c7bf3b28c): the state script WI-0160, WI-0175, WI-0230, WI-0310, WI-0325, WI-0329, WI-0338, WI-0339, WI-0345, WI-0346 and WI-0351; the definitions WI-0160, WI-0193, WI-0306, WI-0325, WI-0327, WI-0329, WI-0347 and WI-0351. Four of them change `gate-run` or read its records: WI-0329 (planned; it joins a `gate-run` call to a run in progress, finds that run by its turn file, and adds `cwd` to `gate-start`), WI-0325 (active; `gate-wait` reads the gate events and the turn files), WI-0351 (planned; several `--command` options of one invocation run as a sequence under one turn, a waiting run of the work item an integrator lock names takes the next free turn, and it rewords the three list items this task adds its sentence to) and WI-0346 (planned; with `isolation` `required` every command line of `gate-run` runs in a sandbox). WI-0327 and WI-0329 add a sentence in the passage that states the `STATE gate-run` rule, not in the three items of this task, and WI-0325 adds one at a place its plan leaves open. If one has landed first and moved or reworded what this task changes, rebase the context branch onto the primary branch (never merge the primary branch into it) and keep both behaviors: a record validation has no turn file, so a second call of it is not joined (WI-0329_REQ_001, which WI-0352_REQ_001 declares in `amends`) and `gate-wait` knows it by its events alone (WI-0325); only an invocation with exactly one `--command` can be a record validation, a sequence takes its one turn whatever its commands are, and a record validation of the work item an integrator lock names starts at once like any other (WI-0351; WI-0352_REQ_001 declares WI-0351_REQ_003 in `amends`); a record validation runs where every command line of `gate-run` then runs, a sandbox included, and leaves out only the turn (WI-0346); and its events keep every field those work items added. In each of the three list items, add the sentence at the end of the item as it then reads. Request the paths where the code then lives with `STATE scope-request`, and request the wording of each criterion and test case that names the old place or an old text (for example the texts TC-DEFINITIONS says the items still contain, once WI-0351 has reworded them) with `STATE amend-request`; do not stop or flag the work item for it.'
       - Run every gate through `STATE gate-run` after the final edit, run the diff check of TC-SCOPE-AND-GATES, and record a verification.tests entry for WI-0352-10000000_TC-SCOPE-AND-GATES (operational).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: '`STATE gate-run` starts a command line that is a record validation at once: it takes no `gateConcurrency` turn, creates no turn file, and logs `gate-start` and `gate-end` with `turn: false`. The recognition is a function of the command line, the directory of the call and the gates of the call''s work item: plain words only, in one of the forms of WI-0352_REQ_001, whose program is the sdlc CLI or the state script of an sdlc package directory; a command that `STATE gates --work-item <ID>` prints (compared word by word) and anything that cannot be decided take a turn. Every other call, `load-run`, `primary-gates`, the turn files and the turn order are unchanged. The implementer, reviewer and integrator definitions carry the pinned sentence.'
+      changes:
+      - id: WI-0352-20000000_CHANGE-001
+        type: production-code
+        summary: '.claude/scripts/sdlc-orchestrator-state.mjs: new isSdlcPackageFile, validationWords and isRecordValidation; `gate-run` passes `takesTurn` to runCounted, which skips takeGateTurn and adds `turn: false` to both events when it is false. The path of the program must name an existing regular file of an sdlc package directory; a path that names no file takes a turn. The usage comment of `gate-run` says which command lines are record validations.'
+        objectiveRefs:
+        - WI-0352-20000000_OBJ-001
+        - WI-0352-20000000_OBJ-002
+        - WI-0352-20000000_OBJ-003
+        paths:
+        - .claude/scripts/sdlc-orchestrator-state.mjs
+      - id: WI-0352-20000000_CHANGE-002
+        type: documentation
+        summary: 'The sentence of WI-0352_REQ_005_AC_001 at the end of the three list items the criterion names; nothing there is reworded or removed.'
+        objectiveRefs:
+        - WI-0352-20000000_OBJ-004
+        paths:
+        - .claude/agents/sdlc-implementer.md
+        - .claude/agents/sdlc-reviewer.md
+        - .claude/agents/sdlc-integrator.md
+      - id: WI-0352-20000000_CHANGE-003
+        type: test-code
+        summary: 'tests/claude-entry-dispatch/WI-0352.test.ts (new): seven marked integration tests on temporary repositories with stand-in programs that record their starts and ends. tests/agent-definitions/WI-0352.test.ts (new): TC-DEFINITIONS. Beyond the listed steps of the strategy, within the same cases and requirements: TC-OTHER-COMMANDS-WAIT also gives `node --title=x/../.claude/scripts/sdlc-orchestrator-state.mjs validate` (strategy review finding SR-5), TC-NOT-COUNTED also starts a second identical validation while the first holds (SR-6), and TC-CONFIGURED-GATE-WAITS also gives the gate with two spaces between two words (the word by word comparison of WI-0352_REQ_002). No existing test file changed.'
+        objectiveRefs:
+        - WI-0352-20000000_OBJ-001
+        - WI-0352-20000000_OBJ-002
+        - WI-0352-20000000_OBJ-003
+        - WI-0352-20000000_OBJ-004
+        paths:
+        - tests/claude-entry-dispatch/WI-0352.test.ts
+        - tests/agent-definitions/WI-0352.test.ts
+      - id: WI-0352-20000000_CHANGE-004
+        type: documentation
+        summary: 'Task records: the test strategy moves from defined to awaiting-review (result.status stays defined); this task moves from planned to implemented with processingStatus processing_completed. work-item.json was set active by the start commit on master.'
+        objectiveRefs:
+        - WI-0352-20000000_OBJ-004
+        paths:
+        - .docs/work-items/WI-0352/steps/WI-0352-10000000-test-strategy.yaml
+        - .docs/work-items/WI-0352/steps/WI-0352-20000000-implementation.yaml
+      testImplementations:
+      - testCaseRef: WI-0352-10000000#test-case/WI-0352-10000000_TC-STARTS-WITH-TURNS-TAKEN
+        path: tests/claude-entry-dispatch/WI-0352.test.ts
+        selector: 'WI-0352-10000000_TC-STARTS-WITH-TURNS-TAKEN starts each of the eleven forms of a record validation while every turn is taken'
+        traceMarker: 'SDLC-TEST-CASE: WI-0352-10000000_TC-STARTS-WITH-TURNS-TAKEN'
+      - testCaseRef: WI-0352-10000000#test-case/WI-0352-10000000_TC-NOT-COUNTED
+        path: tests/claude-entry-dispatch/WI-0352.test.ts
+        selector: 'WI-0352-10000000_TC-NOT-COUNTED does not count a running record validation toward the limit'
+        traceMarker: 'SDLC-TEST-CASE: WI-0352-10000000_TC-NOT-COUNTED'
+      - testCaseRef: WI-0352-10000000#test-case/WI-0352-10000000_TC-LOAD-RUN
+        path: tests/claude-entry-dispatch/WI-0352.test.ts
+        selector: 'WI-0352-10000000_TC-LOAD-RUN neither waits for a load-run of another work item nor holds one back'
+        traceMarker: 'SDLC-TEST-CASE: WI-0352-10000000_TC-LOAD-RUN'
+      - testCaseRef: WI-0352-10000000#test-case/WI-0352-10000000_TC-CONFIGURED-GATE-WAITS
+        path: tests/claude-entry-dispatch/WI-0352.test.ts
+        selector: "WI-0352-10000000_TC-CONFIGURED-GATE-WAITS lets a gate of the work item's claim take a turn although it has the words of a record validation"
+        traceMarker: 'SDLC-TEST-CASE: WI-0352-10000000_TC-CONFIGURED-GATE-WAITS'
+      - testCaseRef: WI-0352-10000000#test-case/WI-0352-10000000_TC-OTHER-COMMANDS-WAIT
+        path: tests/claude-entry-dispatch/WI-0352.test.ts
+        selector: 'WI-0352-10000000_TC-OTHER-COMMANDS-WAIT gives no other wording of a command and no option a run without a turn'
+        traceMarker: 'SDLC-TEST-CASE: WI-0352-10000000_TC-OTHER-COMMANDS-WAIT'
+      - testCaseRef: WI-0352-10000000#test-case/WI-0352-10000000_TC-EVENTS
+        path: tests/claude-entry-dispatch/WI-0352.test.ts
+        selector: 'WI-0352-10000000_TC-EVENTS logs both events of a record validation with turn false and those of another run without turn'
+        traceMarker: 'SDLC-TEST-CASE: WI-0352-10000000_TC-EVENTS'
+      - testCaseRef: WI-0352-10000000#test-case/WI-0352-10000000_TC-PASS-THROUGH
+        path: tests/claude-entry-dispatch/WI-0352.test.ts
+        selector: 'WI-0352-10000000_TC-PASS-THROUGH passes the output and the exit status of a record validation through unchanged'
+        traceMarker: 'SDLC-TEST-CASE: WI-0352-10000000_TC-PASS-THROUGH'
+      - testCaseRef: WI-0352-10000000#test-case/WI-0352-10000000_TC-DEFINITIONS
+        path: tests/agent-definitions/WI-0352.test.ts
+        selector: 'WI-0352-10000000_TC-DEFINITIONS the implementer, reviewer and integrator definitions say that a record validation run through STATE gate-run takes no turn'
+        traceMarker: 'SDLC-TEST-CASE: WI-0352-10000000_TC-DEFINITIONS'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0352-20000000_OBJ-001
+      - WI-0352-20000000_OBJ-002
+      - WI-0352-20000000_OBJ-003
+      - WI-0352-20000000_OBJ-004
+      tests:
+      - id: WI-0352-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0352-10000000#test-case/WI-0352-10000000_TC-STARTS-WITH-TURNS-TAKEN
+        - WI-0352-10000000#test-case/WI-0352-10000000_TC-NOT-COUNTED
+        - WI-0352-10000000#test-case/WI-0352-10000000_TC-LOAD-RUN
+        - WI-0352-10000000#test-case/WI-0352-10000000_TC-CONFIGURED-GATE-WAITS
+        - WI-0352-10000000#test-case/WI-0352-10000000_TC-OTHER-COMMANDS-WAIT
+        - WI-0352-10000000#test-case/WI-0352-10000000_TC-EVENTS
+        - WI-0352-10000000#test-case/WI-0352-10000000_TC-PASS-THROUGH
+        - WI-0352-10000000#test-case/WI-0352-10000000_TC-DEFINITIONS
+        target: tests/claude-entry-dispatch/WI-0352.test.ts and tests/agent-definitions/WI-0352.test.ts
+        command: sdlc work-item proof-check --work-item WI-0352 --json, through STATE gate-run; npx vitest run of the two files and yarn test, through STATE gate-run
+        status: passed
+        result: 'Rework round 2, after the branch was rebased onto master 6dfcd8b1f. proof-check at tip 8d2a1d01a against merge base 6dfcd8b1f (.claude/.scratch/WI-0352/implementer-r2-proof-check.json): 6 fail without the change (TC-STARTS-WITH-TURNS-TAKEN, TC-NOT-COUNTED, TC-LOAD-RUN, TC-CONFIGURED-GATE-WAITS, TC-EVENTS, TC-DEFINITIONS), 2 pass without the change, 0 not run, no removed test. TC-OTHER-COMMANDS-WAIT and TC-PASS-THROUGH pass either way, as expected: the unchanged script gives every call a turn and already passes output and exit status through; they guard against a recognition that admits too much and a validation path that alters output. With the change all 8 tests pass (part of the yarn test run of the next entry).'
+      - id: WI-0352-20000000_EXEC-002
+        type: cli-audit
+        testCaseRefs:
+        - WI-0352-10000000#test-case/WI-0352-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0352 context branch worktree after the final edit of code, definitions and tests
+        command: git diff --name-status master...HEAD; STATE gate-run --work-item WI-0352 --agent sdlc-implementer --command "<gate>" for yarn typecheck, yarn build and yarn test; STATE validate --work-item WI-0352; sdlc hook precommit testCase
+        status: passed
+        result: 'Diff scope (git diff --name-status master...HEAD): M .claude/agents/sdlc-implementer.md, sdlc-integrator.md, sdlc-reviewer.md, M .claude/scripts/sdlc-orchestrator-state.mjs, A tests/agent-definitions/WI-0352.test.ts, A tests/claude-entry-dispatch/WI-0352.test.ts and the WI-0352 step records; no existing test file and no path under a forbiddenFileWrites entry. Gates on the rebased tip 8d2a1d01a, which contains master 6dfcd8b1f (.claude/.scratch/WI-0352/implementer-r2-typecheck.log, implementer-r2-build.log, implementer-r2-test.log): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 169 test files passed and 2051 tests passed, 1 skipped (2052), WI-0149-10000000_TC-WITHOUT-REPOSITORY-FILE among them (review finding WI-0352-30000000_FIND-001). Only this record changed afterwards; STATE validate --work-item WI-0352 and sdlc hook precommit testCase ran after that edit (see the commit).'
+    limitations:
+    - The tests use stand-in programs; they do not run the sdlc CLI or the state script's own validate as the validation, and do not measure the waits of live agents.
+    - A case that shows a command does not start watches the waiting call for a bounded time; a slow host can let such a defect pass but cannot fail a correct run.
+    - 'A running session keeps the state script of the main checkout, so validations start without a turn only after the change is merged there.'
+    - 'Other starts of a validation still take a turn, as planned: a quoted or `$` form such as the `STATE` expansion of the agent definitions passed with its quotes inside `--command`, the shim by its path, `yarn` and `npx`, and a command line with a redirection or a further command.'
+    - 'plan-currency at rework round 2 reports the WI-0345 landing (state script) and the WI-0327 landing (the three definitions). The branch is rebased onto master 6dfcd8b1f, which contains both, without a conflict; no source line was changed by hand, both behaviours are kept, the pinned sentence still ends each of the three list items, and every gate passes on the rebased tip. Master moved again during that run (to 79e219a27: the WI-0159 landing and work-item start commits, documentation and work-item records only; git merge-tree reports no conflict) and the branch is not rebased onto that.'

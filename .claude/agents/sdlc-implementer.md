@@ -228,6 +228,9 @@ branch onto the primary branch. Never merge the primary branch into the branch.
   `STATE gate-run --work-item <ID> --agent sdlc-implementer --command "<gate>"`, then
   `STATE validate --work-item <ID>` (it validates work-item.json and every task, against the schemas of
   the worktree's own tree), and `sdlc hook precommit testCase` with no findings.
+  A record validation (`STATE validate`, or `work-item validate`, `task validate` or `work-item trace` of the
+  sdlc CLI) that is the whole `--command` of a `STATE gate-run` call, written in plain words (no quote, `$`,
+  redirection or further command), takes no turn and starts at once.
 - Every run of a gate or of the full test suite goes through `STATE gate-run`, never straight to the
   command: it waits while the configured number of gate runs (`STATE config --key gateConcurrency`)
   execute across the repository's worktrees, then runs the command in the current directory and passes
