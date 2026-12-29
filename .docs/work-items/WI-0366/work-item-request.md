@@ -33,11 +33,23 @@ intake work.
 - README and release methodology describe installing, upgrading, turning automatic release off, and replacing a bad release.
 - The first real publication waits for the owner's confirmation.
 
-**Owner decisions (2026-12-28):** the GitHub repository will be public, and the license is MIT.
+**Owner decisions (2026-12-28):** the GitHub repository will be public. The license is the PolyForm Noncommercial License;
+this replaces the MIT decision recorded earlier the same day. Commercial use is not licensed: whoever wants it writes to
+mhandschuh@gmail.com first.
 
-**Proposed by the Claude Code session, not yet decided by the owner:** set `license` in `package.json` to `MIT`, which says
-`UNLICENSED` today; add a `LICENSE` file with the MIT text, whose copyright holder and year the owner names; and keep
-`"private": true` in `package.json`, because nothing is published to npm.
+**Proposed by the Claude Code session, not yet decided by the owner:**
+
+- The version is 1.0.0, the text at <https://polyformproject.org/licenses/noncommercial/1.0.0>.
+- `license` in `package.json`, which says `UNLICENSED` today, becomes the SPDX identifier `PolyForm-Noncommercial-1.0.0`.
+  `"private": true` stays, because nothing is published to npm.
+- A `LICENSE` file holds the official plain text, unaltered (<https://polyformproject.org/licenses/noncommercial/1.0.0.txt>).
+- The license text has no clause about commercial permission, so the contact stands beside the text, not in it: a
+  `Required Notice:` line with the copyright holder and year, which the owner names, and the address for commercial licenses,
+  and a "License" section of the README that says the same. The license's "Notices" section obliges everyone who passes the
+  software on to pass on the terms and the `Required Notice:` lines.
+- The files published to GitHub carry the license terms and the `Required Notice:` lines.
+- The copyright holder's name and the contact address in `LICENSE`, the `Required Notice:` line and the README are intended, and
+  are the one exception to "Published files contain no home path, user name, or name of another repository of the user".
 
 - The configuration keeps the `post` invocation of WI-0368, which rebuilds the sdlc checkout after each release.
 
