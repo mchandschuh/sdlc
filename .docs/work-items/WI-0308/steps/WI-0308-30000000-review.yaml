@@ -47,7 +47,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -99,4 +99,166 @@ task:
         ref: .docs/work-items/WI-0308/steps/WI-0308-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1 review of tip dcadde823 (merge base a062d11af). Accepted. No high finding. The wait collection of
+      `classify` skips a work-item.json whose status is `withdrawn` or `abandoned` and nothing else changes in
+      the source: the status check that gives stage `other` is as before, and the request-only waits and the two
+      re-review holds are untouched. No second implementation of the waiting sets was found, because the
+      dispatch preview delegates to the built classification. The comment above START_ORDER and SKILL.md section
+      5 state the same rule as the code. The declared amendment of WI-0233_REQ_007_AC_005 covers the one earlier
+      criterion that the rule narrows. The repository has no .docs/repository-guidelines.md, so there is no
+      escalation area and no approval to copy. Four lesser findings, none drafted as a request.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: >-
+        The status test stands directly around the `addWaits` call of the work-item.json branch. A record that
+        skips it keeps its item entry, so it is classified `other` as before and can itself still be waited on.
+        The three marked tests pass, and they can fail: against mutants of the built classification, removing the
+        condition fails all three, excluding `withdrawn` only fails TC-OTHER-STATUSES on the abandoned item, and
+        excluding every status but `planned` and `active` fails it on the deferred item. Met:
+        WI-0308_REQ_001_AC_001, WI-0308_REQ_001_AC_002, WI-0308_REQ_001_AC_003.
+      evidenceRefs:
+      - WI-0308-20000000#result/implementation
+      findingRefs:
+      - '#finding/WI-0308-30000000_FIND-001'
+      - '#finding/WI-0308-30000000_FIND-002'
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: >-
+        TC-DOCS-STATEMENTS repeated by reading both texts at the tip. The comment above START_ORDER and the
+        SKILL.md section 5 sentence that lists the sources of `unblocks` both say that a work-item.json
+        `dependsOn` makes a waiter unless the record is `withdrawn` or `abandoned`, and that a `deferred` record
+        waits as before. Neither keeps an unconditional statement. Met: WI-0308_REQ_002_AC_001.
+      evidenceRefs:
+      - WI-0308-20000000#result/implementation
+      findingRefs:
+      - '#finding/WI-0308-30000000_FIND-003'
+      - '#finding/WI-0308-30000000_FIND-004'
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: >-
+        The tests assert stage `other` and no start entry for the withdrawn and abandoned items. The diff does
+        not touch src/core/work-item-next.ts, the schemas, .docs/work-item-statuses/current-statuses.md,
+        tests/claude-entry-dispatch.test.ts or tests/work-item-dispatch.test.ts, and paths-check reports no
+        finding. In this review's own runs typecheck, build, the full suite and the work-item validation exit 0,
+        with all 243 and 24 tests of the two existing dispatch test files passing. Met: WI-0308_REQ_003_AC_001,
+        WI-0308_REQ_003_AC_002.
+      evidenceRefs:
+      - WI-0308-20000000#result/implementation
+      findingRefs: []
+    findings:
+    - id: WI-0308-30000000_FIND-001
+      severity: advisory
+      status: waived
+      message: >-
+        Lesser. `sdlc work-item proof-check` reports 3 `fails` for this work item, which the implementation
+        record cites, but the report is no proof here. The tests load the classification from dist/, and the
+        temporary worktree of proof-check gets node_modules and no build (src/core/work-item-proof-check.ts, read;
+        the report's command list holds no build), so the tests would fail there with or without the change. The
+        proof stands on the record's other reproduction, the master source built, and on the mutants of this
+        review. Not pursued: the tooling defect is already a draft that awaits approval,
+        WI-0020-implementer-proof-check-no-build.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      affectedRefs:
+      - src/core/work-item-proof-check.ts
+      evidenceRefs:
+      - WI-0308-20000000#result/implementation
+    - id: WI-0308-30000000_FIND-002
+      severity: advisory
+      status: waived
+      message: >-
+        Lesser, beyond the scope of the plan. A `planned` record whose `dependsOn` names a withdrawn or abandoned
+        work item beside an open one cannot start until its `dependsOn` is edited, yet it still counts as a waiter
+        of the open one and can raise it (found by reading `classify` and `waitingSets`; not run).
+        WI-0308_REQ_001 defines the rule by the waiter's own status, and the request names a withdrawn record.
+        Not pursued: the case needs both kinds of dependency in one record, the effect is start order only, and
+        the raise is right again once the record's `dependsOn` is corrected.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      affectedRefs:
+      - src/core/work-item-dispatch-agents.ts
+      evidenceRefs:
+      - WI-0308-20000000#result/implementation
+    - id: WI-0308-30000000_FIND-003
+      severity: advisory
+      status: waived
+      message: >-
+        Lesser. .docs/work-item-statuses/current-statuses.md still lists `dependsOn` as a source of waiting items
+        without the status condition, and recommended-statuses.md and .docs/planning-context-methodology.md name
+        `dependsOn` the same way. The scope limits of the request name SKILL.md and the comment only, and the
+        work item's non-goal forbids a write of current-statuses.md, which the plan calls a follow-up. Not
+        pursued: current-statuses.md is a dated study of the statuses on the WI-0081 branch (work-item/v3, before
+        `withdrawn` and `abandoned`), and the other two are design studies; SKILL.md holds the rule in force.
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - .docs/work-item-statuses/current-statuses.md
+      evidenceRefs:
+      - WI-0308-20000000#result/implementation
+    - id: WI-0308-30000000_FIND-004
+      severity: informational
+      status: waived
+      message: >-
+        Lesser, style. The reflowed SKILL.md paragraph has one line of 109 characters among lines of about 80.
+        Not pursued: rendering is unaffected.
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - SKILL.md
+      evidenceRefs:
+      - WI-0308-20000000#result/implementation
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0308-20000000#result/implementation
+      claim: >-
+        The diff master...dcadde823 was read: the status condition in `classify`, the comment above START_ORDER,
+        the SKILL.md section 5 sentence, the new test file and the two changed task records.
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: validation
+      ref: WI-0308-20000000#result/implementation
+      claim: >-
+        At dcadde823 through `STATE gate-run`: `yarn typecheck` and `yarn build` exit 0; `yarn test` with the
+        JSON reporter exit 0 (189 files; 2194 tests, 2193 passed, 0 failed, 1 skipped, the skipped one being a
+        WI-0056 case; the three WI-0308 tests passed); `work-item validate` exit 0. Run directly: `STATE validate`
+        exit 0, trace 0 gaps and 0 unresolved references, paths-check and evidence-check without a finding. The
+        suite report is .claude/.scratch/WI-0308/reviewer-suite-run-1.json.
+      tier: integration
+      source: host
+    - id: EVID-003
+      kind: command
+      ref: WI-0308-20000000#result/implementation
+      claim: >-
+        In a throwaway copy of the checkout under the scratch directory, the test file was run through
+        `STATE gate-run` against the built classification and three mutants of it: unchanged 3 passed; no
+        condition 3 failed; `withdrawn` only 1 failed, 2 passed; `planned` and `active` only 1 failed, 2 passed,
+        each failure on a value assertion (.claude/.scratch/WI-0308/reviewer-mutants-output.txt). The worktree's
+        sources and dist/ were not changed.
+      tier: integration
+      source: host
+    limitations:
+    - >-
+      master moved during the review (to 1b0d3555e, with the WI-0193 landing). The gates ran on dcadde823, which
+      does not hold the landings after a062d11af; none of them changes the classification or its test directory,
+      some change SKILL.md, and `git merge-tree` reports no conflict.
+    - >-
+      `sdlc work-item merge-check` is not registered in this build.
+    - >-
+      No dispatcher session was run and the live start list of this repository was not measured.
+    nonClaims:
+    - This decision does not approve a release, deployment, remote publication or production readiness.
+    - This decision does not change the dispatch policy of any repository.
+    executionReceipt:
+      executionId: WI-0308-30000000_EXEC-REVIEW-001
+      status: succeeded
