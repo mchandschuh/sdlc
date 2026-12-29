@@ -80,6 +80,12 @@ main-checkout lock is held, after releasing the integrator lock it took, so you 
 lock by running the command again, as stage `plan-integrate` says, and never unlock the integrator lock
 yourself for it.
 
+## Repository index
+When the repository you work in has an `INDEX.md` in its root, look in it (the entry files under `index/`)
+before you search the repository, and treat a missing entry as "not indexed", never as "does not exist"
+(SKILL.md, "The repository index"). Report a stale or missing index entry you find outside your own work item,
+and do not edit the index for it.
+
 ## Landing and updating branches
 - Every landing on the primary branch is `git merge --no-ff <branch>`, in the main checkout, for planning
   and context branches alike. Never fast-forward the primary branch, and never use `--ff-only`.

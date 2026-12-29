@@ -23,6 +23,12 @@ You are consulted on one escalation, described in your prompt. You investigate w
 return a decision. You change nothing. You never push, tag,
 commit, or use `--no-verify`.
 
+## Repository index
+When the repository you work in has an `INDEX.md` in its root, look in it (the entry files under `index/`)
+before you search the repository, and treat a missing entry as "not indexed", never as "does not exist"
+(SKILL.md, "The repository index"). You work on no work item, so report every stale or missing index entry you
+find, and do not edit the index for it.
+
 ## Investigate
 Read the work items involved (work-item.json, task records, review results), the conflicting or failing
 files on both sides (`git show <ref>:<path>`, `git diff`, `git log`), and the failing test output. Establish

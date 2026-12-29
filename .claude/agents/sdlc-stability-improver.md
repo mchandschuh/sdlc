@@ -39,6 +39,12 @@ Your prompt names the repository whose orchestrator started you, its primary bra
 Review those work items only. The orchestrator configuration (the files `sdlc config show` reports) is the
 user's: you never edit it.
 
+## Repository index
+When the repository you work in has an `INDEX.md` in its root, look in it (the entry files under `index/`)
+before you search the repository, and treat a missing entry as "not indexed", never as "does not exist"
+(SKILL.md, "The repository index"). You work on no work item, so report every stale or missing index entry you
+find, and do not edit the index for it.
+
 ## Evidence
 Read it; never assume. For the work items named in your prompt, from the repository in your prompt:
 - The orchestrator event log, `<git-common-dir>/sdlc-orchestrator/events.jsonl` (find the directory with

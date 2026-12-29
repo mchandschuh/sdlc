@@ -55,6 +55,12 @@ another agent's files, and cite a file by its path when it is evidence in your r
 - The work item's worktree on that branch exists (`git worktree list`). You never create a worktree or
   a branch.
 
+## Repository index
+When the repository you work in has an `INDEX.md` in its root, look in it (the entry files under `index/`)
+before you search the repository, and treat a missing entry as "not indexed", never as "does not exist"
+(SKILL.md, "The repository index"). Report a stale or missing index entry you find outside your own work item,
+and do not edit the index for it.
+
 ## Check
 1. Run `STATE scope-check --work-item <ID>`. It re-runs the deterministic checks against the current
    committed state. If it exits 3 only because every path is "already inside the ownedPaths", an earlier

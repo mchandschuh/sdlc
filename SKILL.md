@@ -3592,3 +3592,93 @@ scope, dirty-tree limitations, and the owner/next action for each.
 Never call an implementation complete when a required criterion is unproven or a
 blocking finding is unresolved. A merged commit proves only that Git integrated
 the inspected commit; it does not prove production readiness or external release.
+
+## 11. The repository index (`INDEX.md`)
+
+The index of a repository is the file `INDEX.md` in its root directory, with the
+entry files under `index/` beside it. It answers where something is documented and
+which code area is responsible for it: it points to documents and code areas and
+holds no copy of them. A repository without `INDEX.md` is valid: agents then work
+as they do without an index, and no rule of this section applies to it.
+
+The `README.md` in the root of a repository that has an `INDEX.md` points to it.
+
+### Entries
+
+An entry is keyed by what a reader looks for (a topic, a concept or a question),
+not by a file name. It gives:
+
+- its key;
+- the path of what it points to, a file or a directory, relative to the repository root;
+- the section, when the document is long: the text of one heading of that document;
+- one line on what is found there;
+- its kind.
+
+The kinds are:
+
+- code area: a directory of source, scripts, schemas, tests or configuration with one responsibility;
+- research: an investigation of a question, with its findings or a recommendation;
+- design or concept reference: how something is designed, or what a concept means;
+- guideline or process rule: a rule that work, or an agent, follows;
+- vision or roadmap: where the repository is going, and in what order;
+- user documentation: how to install, configure or use what the repository delivers.
+
+One document may have several entries, and one topic may point to several documents.
+Code is indexed by area, a directory or a module. No entry lists an individual work
+item, a CLI command, a source file or a symbol, and no entry copies or summarizes
+what it points to beyond its one line.
+
+An entry file has this form, without the `Section` line when the entry names no
+section:
+
+    - Key: <key>
+    - Path: `<path>`
+    - Section: <heading text>
+    - Kind: <kind>
+
+    <one line on what is found there>
+
+### Layout
+
+`INDEX.md` holds no entry. It says what the index is and how to search it, and links
+the directory `index/`, never a single entry file. Each entry is a file of its own
+under `index/` that holds exactly one entry: one key and one path. The file name is
+derived from the entry's key and from what it points to, so two different entries
+never have the same file name. Two branches that add or change different entries
+therefore change different files, rebase without a conflict and leave `INDEX.md`
+alone.
+
+The file name is `<key>--<target>.md`:
+
+- `<key>` is the key in lower case, with each run of characters other than letters
+  and digits written as one `-`, and no `-` at either end;
+- `<target>` is the path with each `/` written as `~` and without a trailing `/`,
+  followed, for an entry that names a section, by `@` and the heading text written
+  as the key is.
+
+For example, the entry with the key `How releases are made`, the path `docs/release.md`
+and the section `Tagging` is the file `index/how-releases-are-made--docs~release.md@tagging.md`.
+When a different entry already has the name, word the new key differently. Keep
+keys short: a file name has at most 255 bytes.
+
+### Looking something up
+
+Look in the index before you search the repository: list `index/`, whose file names
+carry the keys, or search the entry files for a word. Treat a missing entry as "not
+indexed", never as "does not exist", and then search the repository. An entry can be
+stale, so rely on what it points to, not on its one line.
+
+### Keeping the index current
+
+A work item that adds, moves, renames, removes or substantially changes the subject
+of an indexed document or code area updates the index in the same commit. A new
+document or code area that a reader would look for gets an entry.
+
+- The planner puts `INDEX.md` and `index/` in the implementation task's ownedPaths
+  whenever the plan touches an indexed document or code area or adds one, so no scope
+  request is needed for the index.
+- The reviewer checks that the index matches the change: a missing or stale entry is
+  a finding.
+- An agent that finds a stale or missing entry outside its own work item (for an
+  agent that works on no work item, any stale or missing entry) reports it, and it
+  does not edit outside its ownedPaths.

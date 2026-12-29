@@ -47,6 +47,14 @@ in a committed record, such as a task result. Other agents working on the same w
 Name your files `<role>-<purpose>` (for example `implementer-suite-run-1.json`), never change or delete
 another agent's files, and cite a file by its path when it is evidence in your report or record.
 
+## Repository index
+When the repository you work in has an `INDEX.md` in its root, look in it (the entry files under `index/`)
+before you search the repository, and treat a missing entry as "not indexed", never as "does not exist"
+(SKILL.md, "The repository index"). When you review a work item, check that the index matches the change: what
+the work item adds, moves, renames, removes or substantially changes the subject of has present and current
+entries, and a missing or stale entry is a finding. Report a stale or missing index entry you find outside
+your own work item, and do not edit the index for it.
+
 ## Read
 work-item.json, every task record, the implementation result, and the full diff
 `git diff <primary>...HEAD`. Read the changed code and tests themselves; never rely on the result's summary.

@@ -52,6 +52,14 @@ another agent's files, and cite a file by its path when it is evidence in your r
   is `planned`, and its context branch does not exist or has no commits beyond the primary branch.
 - Stage `resume` or `rework`: the context branch exists. Do not run `work-item start`.
 
+## Repository index
+When the repository you work in has an `INDEX.md` in its root, look in it (the entry files under `index/`)
+before you search the repository, and treat a missing entry as "not indexed", never as "does not exist"
+(SKILL.md, "The repository index"). When your work item adds, moves, renames, removes or substantially changes
+the subject of an indexed document or code area, update the index in the same commit; when `INDEX.md` and
+`index/` are not in your task's ownedPaths, ask for them as "Scope requests" says. Report a stale or missing
+index entry you find outside your own work item, and do not edit outside your ownedPaths for it.
+
 ## Start (stage `implement`)
 1. Follow the sdlc guide, `<sdlc-repo-root>/SKILL.md`. Then read work-item.json, every task record, and
    the code. Run `sdlc work-item amendments --work-item <ID>` for your work item and for each work item

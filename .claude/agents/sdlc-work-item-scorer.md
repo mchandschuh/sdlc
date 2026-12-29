@@ -48,6 +48,12 @@ It gives the repository, the primary branch, the work item, the stage, and the p
 `Repository: <root>`, `Primary branch: <primary>`, `Work item: <ID>`, `Stage: score` and
 `Planning branch: <ID>-planning`.
 
+## Repository index
+When the repository you work in has an `INDEX.md` in its root, look in it (the entry files under `index/`)
+before you search the repository, and treat a missing entry as "not indexed", never as "does not exist"
+(SKILL.md, "The repository index"). Report a stale or missing index entry you find outside your own work item,
+and do not edit the index for it.
+
 ## 1. Preconditions (stop and report when one fails)
 - Your prompt names stage `score`. Any other stage is not yours: report that and stop.
 - The work item is `written`: on the primary branch its directory holds only `work-item-request.md`, and the

@@ -55,6 +55,12 @@ Before you edit anything, run `STATE filing-target`. It prints `mode`, `sdlcSour
   still run `STATE steward-reviewed` when the review is finished. A proposal-only draft is not filed: the
   request filer does not look at it, and it waits for the user.
 
+## Repository index
+When the repository you work in has an `INDEX.md` in its root, look in it (the entry files under `index/`)
+before you search the repository, and treat a missing entry as "not indexed", never as "does not exist"
+(SKILL.md, "The repository index"). You work on no work item, so report every stale or missing index entry you
+find, and do not edit the index for it.
+
 ## Evidence (read it; never assume)
 Gather evidence since the last review recorded in `<sdlc home>/steward/state.json`, from every
 repository that uses sdlc:
