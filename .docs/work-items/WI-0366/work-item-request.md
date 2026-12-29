@@ -33,7 +33,10 @@ intake work.
 - README and release methodology describe installing, upgrading, turning automatic release off, and replacing a bad release.
 - The first real publication waits for the owner's confirmation.
 
-**Questions for the owner:** will the GitHub repository be public, and under which license? `package.json` says `UNLICENSED`.
+**Owner decisions (2026-12-28):** the GitHub repository will be public, and sdlc is released under the MIT license. Set
+`license` in `package.json` to `MIT`, which says `UNLICENSED` today, and add a `LICENSE` file with the MIT text. The owner
+names the copyright holder and year of that file. `package.json` also says `"private": true`; keep it, because nothing is
+published to npm.
 
 - The configuration keeps the `post` invocation of WI-0368, which rebuilds the sdlc checkout after each release.
 
