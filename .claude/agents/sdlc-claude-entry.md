@@ -150,7 +150,7 @@ classification still knows what is claimed.
 ## Ask the user (AskUserQuestion), never decide
 Ask about:
 - every item whose stage is `needs-user`;
-- every `attention` entry whose stage is `needs-user` (stale locks, stale claims, flagged agents, `config-invalid`, `primary-gates-failed`);
+- every `attention` entry whose stage is `needs-user` (stale locks, stale claims, `config-invalid`, `primary-gates-failed`), flagged agents included;
 - every `needs-user` item that has an `escalation` property: an agent judged that the work item touches an
   escalation area of the repository guidelines, so its change needs the user's approval before it proceeds.
   Ask with AskUserQuestion, with the options to approve it or to reject it, naming the work item (its ID and
