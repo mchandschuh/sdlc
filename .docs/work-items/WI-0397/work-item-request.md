@@ -5,7 +5,6 @@ authoredBy: sdlc-implementer WI-0244
 fromRepository: sdlc
 ---
 
-
 ## Observed need
 
 WI-0244 divides what a user needs from sdlc in a repository other than the sdlc repository into requirement
@@ -17,7 +16,7 @@ Reading the source at that commit (not run) shows places where the setup is like
 start does not name `yarn`; a repository with its own `scripts/init.sh` or `scripts/init.mjs` cannot be bound
 without moving it; a tracked hooks directory gets no hooks; the appended hook block does not run after an
 `exec` and is shell text in a hook of another language; and a `sdlc doctor` fix line names
-`scripts/install.mjs`, which a target repository does not have.
+`scripts/install.mjs`, which a target repository has only when `sdlc bootstrap` wrote it there.
 
 The sdlc repository has no guidelines file, so no scope clause can be named. The request should be accepted
 because it is one of the test work items that the request of WI-0244 asks for.
@@ -35,7 +34,7 @@ cases of the document, with the starting state, action and expected result it gi
 - INS-06 the repository's own `scripts/init.sh`.
 - INS-07 tracked hooks directory (husky, `core.hooksPath`).
 - INS-08 an existing hook that ends with `exec` or is not a shell script.
-- INS-09 wrong branch, detached `HEAD`, no commit, not a repository.
+- INS-09 a repository without a commit, or a directory that is not a repository.
 - INS-10 running the install twice.
 - INS-11 binding to an unpushed sdlc commit.
 - INS-12 untrusted source and no network.
@@ -50,7 +49,8 @@ Must be complete before this work item starts: WI-0244, WI-0338, WI-0353, WI-035
 
 Leave these to their work items and do not repeat their tests: installing from a packed archive into an empty
 home, binding a fresh repository with it and proving its hooks (WI-0344); naming the primary branch at bind and
-install (WI-0353); the `sdlc install` command (WI-0354); binding to an sdlc checkout (WI-0367).
+install (WI-0353); the `sdlc install` command (WI-0354); binding to an sdlc checkout (WI-0367); refusing a bind
+on a branch other than the primary branch or on a detached `HEAD` (WI-0338).
 
 ## Scope limits
 
