@@ -27,6 +27,8 @@ const B = 'github.com/example/b';
 const C = 'github.com/example/c';
 const BINDING_ID = 'c'.repeat(32);
 const OTHER_BINDING_ID = 'd'.repeat(32);
+/** What a reason asks for when no reference can be given for every repository a `local/` entry may mean. */
+const FIX = 'run `sdlc bind <id>` or add an `origin` in the repository it means, then replace the entry';
 const DISPATCH_SCHEMA = 'sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json';
 const NEXT_SCHEMA = 'sdlc-cli-work-item-next/v3/sdlc-cli-work-item-next.schema.json';
 
@@ -363,6 +365,53 @@ describe('dependencies of requests on other repositories (WI-0384)', () => {
     for (const stages of [await dispatch(own, home), await agents(own, home)]) expect(stages['WI-0004']!.stage).not.toBe('blocked');
     await git(own, ['remote', 'add', 'origin', 'https://github.com/example/own.git']);
     await unavailable(own, 'WI-0004', [globalReference('github.com/example/own', 'WI-0001')], 'the own repository has an origin now');
+
+    // The own repository has no origin and shares its directory name: the entry is not one of its own.
+    const mine = await createRepository(join(parent, 'mine'), 'llm', { workItems: { 'WI-0001': complete } });
+    const other = await createRepository(join(parent, 'other'), 'llm', { workItems: { 'WI-0001': { status: 'planned' } } });
+    await commitRecord(mine, 'WI-0002', 'planned', [globalReference('local/llm', 'WI-0001')]);
+    await register(home, [mine, other]);
+    await unavailable(mine, 'WI-0002', [FIX], 'the own repository shares its name');
+    expect((await runMain(['work-item', 'update-dependents'], mine, home)).code).toBe(0);
+    expect((JSON.parse(await readFile(join(mine, '.docs/work-item-dependents.json'), 'utf8')) as { dependents: unknown }).dependents).toEqual({});
+    await git(other, ['remote', 'add', 'origin', 'https://github.com/example/llm.git']);
+    await unavailable(mine, 'WI-0002', [globalReference('github.com/example/llm', 'WI-0001'), FIX], 'the other repository of its name has an origin');
+
+    // A registered checkout that is not there is still a repository of its directory name.
+    const first = await createRepository(join(parent, 'p'), 'kit', { workItems: { 'WI-0001': { status: 'planned' } } });
+    const there = await createRepository(join(parent, 'q'), 'kit', { workItems: { 'WI-0001': complete } });
+    const kit = globalReference('local/kit', 'WI-0001');
+    await commitRecord(a, 'WI-0005', 'planned', [kit]);
+    await register(home, [a, first, there]);
+    await rename(first, `${first}-away`);
+    await unavailable(a, 'WI-0005', [FIX], 'one of two repositories named kit is away');
+
+    // Nor is the reference of the one that is there offered as the only one, and its name is not shown as unique.
+    await git(there, ['remote', 'add', 'origin', 'https://github.com/example/kit.git']);
+    const stable = globalReference('github.com/example/kit', 'WI-0001');
+    await unavailable(a, 'WI-0005', [stable, FIX], 'the kit that is there has an origin');
+    await commitRequest(a, 'WI-0006');
+    for (const args of [
+      ['work-item', 'new', '--title', 'T', '--authored-by', 'tests', '--from-repository', 'A', '--depends-on', kit],
+      ['work-item', 'new', 'edit', '--work-item', 'WI-0006', '--add-dependency', kit],
+    ]) {
+      const refused = await runMain(args, a, home);
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain('name the repository as <name>/<WI>');
+      expect(refused.stderr).not.toContain(stable);
+    }
+    await git(there, ['rm', '--quiet', recordPathOf('WI-0001')]);
+    await commitRequest(there, 'WI-0001');
+    await commitRequest(a, 'WI-0006', [stable]);
+    for (const stages of [await dispatch(a, home), await agents(a, home)]) {
+      expect(stages['WI-0006']!.reason).toContain('github.com/example/kit/WI-0001 (not planned)');
+    }
+
+    // A checkout that is not there but has the registry id of one that is there is that repository.
+    const kept = await createRepository(join(parent, 'r'), 'box', { workItems: { 'WI-0001': complete } });
+    await commitRecord(a, 'WI-0007', 'planned', [globalReference('local/box', 'WI-0001')]);
+    await writeRegistry(home, { ['1'.repeat(32)]: [a], ['2'.repeat(32)]: [join(parent, 's', 'box'), kept] });
+    for (const stages of [await dispatch(a, home), await agents(a, home)]) expect(stages['WI-0007']!.stage).not.toBe('blocked');
   }, TIMEOUT);
 
   // SDLC-TEST-CASE: WI-0384-10000000_TC-FOREIGN-READS
@@ -454,6 +503,30 @@ describe('dependencies of requests on other repositories (WI-0384)', () => {
     await commitRequest(b, 'WI-0002', [], 'status: withdrawn\n');
     await commitRequest(a, 'WI-0003', [reference], 'status: withdrawn\n');
     expect((await dispatch(a, home))['WI-0003']?.stage ?? 'other').toBe('other');
+
+    // The printed command also runs when the name is shared: with a repository that is there, and with one that is not.
+    const bound = await createRepository(join(parent, 'p'), 'twin', { requestId: 'WI-0002' });
+    await bind(bound, BINDING_ID);
+    const remote = await createRepository(join(parent, 'q'), 'twin', { origin: 'https://github.com/example/twin.git', requestId: 'WI-0002' });
+    await commitRequest(bound, 'WI-0002', [], 'status: withdrawn\n');
+    await commitRequest(remote, 'WI-0002', [], 'status: withdrawn\n');
+    const runsAsPrinted = async (target: string, label: string): Promise<void> => {
+      await commitRequest(a, 'WI-0003', [target]);
+      for (const stages of [await dispatch(a, home), await agents(a, home)]) {
+        const item = stages['WI-0003']!;
+        expect(item.stage, label).toBe('needs-user');
+        expect(item.reason, label).not.toContain('sdlc://');
+      }
+      const printed = /`sdlc (work-item new edit [^`]+)`/u.exec((await dispatch(a, home))['WI-0003']!.reason)![1]!;
+      const removed = await runMain(printed.split(' '), a, home);
+      expect(removed.code, `${label}: ${removed.stderr}`).toBe(0);
+      expect((await dispatch(a, home))['WI-0003']!.stage, label).toBe('plan');
+    };
+    const targets = [globalReference(BINDING_ID, 'WI-0002'), globalReference('github.com/example/twin', 'WI-0002')];
+    await register(home, [a, bound, remote]);
+    for (const target of targets) await runsAsPrinted(target, 'both checkouts named twin are there');
+    await register(home, [a, bound, join(parent, 'away', 'twin')]);
+    await runsAsPrinted(targets[0]!, 'the other checkout named twin is not there');
   }, TIMEOUT);
 
   // SDLC-TEST-CASE: WI-0384-10000000_TC-CYCLE

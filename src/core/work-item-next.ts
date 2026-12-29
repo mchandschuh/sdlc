@@ -137,7 +137,7 @@ async function readSelectionFacts(repositoryRoot: string, repositories: Dependen
     }
     const record: unknown = JSON.parse(source);
     const priority = typeof record === 'object' && record !== null ? (record as { priority?: unknown }).priority : undefined;
-    const declared = declaredDependencies(record, repositories.currentId, (repositoryId) => repositories.comparisonId(repositoryId));
+    const declared = declaredDependencies(record, repositories.currentId, (repositoryId) => repositories.compared(repositoryId));
     return {
       dependencies: declared.filter((dependency): dependency is DeclaredDependency & { readonly kind: 'current' | 'foreign' } => dependency.kind !== 'invalid'),
       invalid: declared.filter((dependency): dependency is DeclaredDependency & { readonly kind: 'invalid' } => dependency.kind === 'invalid'),

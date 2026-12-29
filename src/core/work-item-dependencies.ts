@@ -1,4 +1,4 @@
-import { parseStoredDependency } from './dependency-reference.js';
+import { parseStoredDependency, type ComparedRepository } from './dependency-reference.js';
 import { ForeignWorkItemReader, type RepositoryRegistry } from './foreign-work-items.js';
 import { repositoryIdentifier } from './global-reference.js';
 import { resolveReference, type ReferenceResolutionReport } from './reference-resolution.js';
@@ -21,12 +21,13 @@ export interface WorkItemDependencyValidation {
 /**
  * One `dependsOn` entry, classified. Its identity is the pair (repository ID, work-item ID), with the repository ID
  * percent-decoded. `current` is a bare ID or a global reference to the current repository, `foreign` a global
- * reference to another repository, and `invalid` any other value. An invalid entry's `problem` is `encoding` for a
+ * reference to another repository, and `invalid` any other value. `repositoryId` is the id the work item is read and
+ * named by, and `identity` the one it is compared by (see {@link ComparedRepository}). An invalid entry's `problem` is `encoding` for a
  * global work-item reference whose repository segment does not percent-decode, a string the work-item/v4 schema
  * accepts, and `form` for every other value, which the schema rejects.
  */
 export type DeclaredDependency =
-  | { readonly index: number; readonly entry: string; readonly kind: 'current' | 'foreign'; readonly repositoryId: string; readonly workItemId: string }
+  | { readonly index: number; readonly entry: string; readonly kind: 'current' | 'foreign'; readonly repositoryId: string; readonly identity: string; readonly workItemId: string }
   | { readonly index: number; readonly entry: unknown; readonly kind: 'invalid'; readonly problem: 'form' | 'encoding' };
 
 /** Why an invalid entry cannot be used, for findings. */
@@ -37,37 +38,41 @@ export function invalidDependencyReason(dependency: DeclaredDependency & { reado
 }
 
 /**
- * The id a repository ID is compared under, so that every spelling of one repository is one (WI-0384): see
- * `DependencyRepositories.comparisonId`. Without one an ID names only the repository it spells.
+ * How the repository of a global reference is read and compared, so that every spelling of one repository is one
+ * (WI-0384): see `DependencyRepositories.compared`. Without one an ID names only the repository it spells.
  */
-export type RepositoryIdComparison = (repositoryId: string) => string;
+export type RepositoryIdComparison = (repositoryId: string) => ComparedRepository;
+
+const spelledRepository: RepositoryIdComparison = (repositoryId) => ({ repositoryId, identity: repositoryId });
 
 /**
  * Classify one `dependsOn` entry of a record held by the repository `currentRepositoryId`. A bare ID names a work
  * item of that repository; a global work-item reference names the repository its percent-decoded repository
- * segment names, passed through `comparisonId` and compared with `currentRepositoryId`. Anything else, including a
+ * segment names, passed through `comparison` and compared with `currentRepositoryId`. Anything else, including a
  * global reference whose selector names a different work item or whose encoding cannot be decoded, is invalid.
  */
-export function classifyDependency(entry: unknown, index: number, currentRepositoryId: string, comparisonId: RepositoryIdComparison = (id) => id): DeclaredDependency {
+export function classifyDependency(entry: unknown, index: number, currentRepositoryId: string, comparison: RepositoryIdComparison = spelledRepository): DeclaredDependency {
   if (typeof entry !== 'string') return { index, entry, kind: 'invalid', problem: 'form' };
   const stored = parseStoredDependency(entry);
   if (stored === null) {
     const match = GLOBAL_WORK_ITEM.exec(entry);
     return { index, entry, kind: 'invalid', problem: match !== null && match[1] === match[2] ? 'encoding' : 'form' };
   }
-  const repositoryId = stored.repositoryId === null ? currentRepositoryId : comparisonId(stored.repositoryId);
-  return { index, entry, kind: repositoryId === currentRepositoryId ? 'current' : 'foreign', repositoryId, workItemId: stored.workItemId };
+  const { repositoryId, identity } = stored.repositoryId === null
+    ? { repositoryId: currentRepositoryId, identity: currentRepositoryId }
+    : comparison(stored.repositoryId);
+  return { index, entry, kind: identity === currentRepositoryId ? 'current' : 'foreign', repositoryId, identity, workItemId: stored.workItemId };
 }
 
 /**
  * Every entry of a record's `dependsOn`, in declaration order, classified by {@link classifyDependency}; no entry is
  * dropped. A record without a `dependsOn` array declares none: a non-array value is left to schema validation.
  */
-export function declaredDependencies(record: unknown, currentRepositoryId: string, comparisonId?: RepositoryIdComparison): DeclaredDependency[] {
+export function declaredDependencies(record: unknown, currentRepositoryId: string, comparison?: RepositoryIdComparison): DeclaredDependency[] {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return [];
   const dependsOn = (record as Record<string, unknown>).dependsOn;
   if (!Array.isArray(dependsOn)) return [];
-  return dependsOn.map((entry, index) => classifyDependency(entry, index, currentRepositoryId, comparisonId));
+  return dependsOn.map((entry, index) => classifyDependency(entry, index, currentRepositoryId, comparison));
 }
 
 /** A rendering of an entry for findings: strings as JSON strings, any other value as JSON. */
@@ -88,14 +93,15 @@ function unresolvedReason(resolved: ReferenceResolutionReport, workItemId: strin
   return `Dependency ${workItemId} does not resolve to a work-item definition: ${detail}`;
 }
 
-/** The (repository ID, work-item ID) identity of a dependency, as a map key. */
-function identityKey(repositoryId: string, workItemId: string): string {
-  return JSON.stringify([repositoryId, workItemId]);
+/** The (repository identity, work-item ID) identity of a dependency, as a map key. */
+function identityKey(identity: string, workItemId: string): string {
+  return JSON.stringify([identity, workItemId]);
 }
 
 /** One node of the dependency traversal: a work item of the validated repository or of another repository. */
 interface DependencyNode {
   readonly key: string;
+  readonly identity: string;
   readonly repositoryId: string;
   readonly workItemId: string;
 }
@@ -153,12 +159,13 @@ export async function validateWorkItemDependencies(
   const currentRepositoryId = await repositoryIdentifier(repositoryRoot);
   const schemaAcceptsGlobalEntries = (workItemObject as Record<string, unknown>).schema === GLOBAL_DEPENDENCY_SCHEMA;
   const reader = new ForeignWorkItemReader(registry, repositoryRoot);
-  const comparisonId: RepositoryIdComparison = (repositoryId) => reader.repositories.comparisonId(repositoryId);
-  const rootDeclared = declaredDependencies(workItemObject, currentRepositoryId, comparisonId);
+  const comparison: RepositoryIdComparison = (repositoryId) => reader.repositories.compared(repositoryId);
+  const rootDeclared = declaredDependencies(workItemObject, currentRepositoryId, comparison);
   const recordPath = (id: string): string => `.docs/work-items/${id}/work-item.json`;
-  const nodeOf = (repositoryId: string, id: string): DependencyNode => ({ key: identityKey(repositoryId, id), repositoryId, workItemId: id });
+  const nodeOf = ({ identity, repositoryId, workItemId: id }: Omit<DependencyNode, 'key'>): DependencyNode =>
+    ({ key: identityKey(identity, id), identity, repositoryId, workItemId: id });
   const qualified = (node: DependencyNode): string => `${node.repositoryId}/${node.workItemId}`;
-  const shown = (node: DependencyNode): string => node.repositoryId === currentRepositoryId ? node.workItemId : qualified(node);
+  const shown = (node: DependencyNode): string => node.identity === currentRepositoryId ? node.workItemId : qualified(node);
 
   const resolutions = new Map<string, ReferenceResolutionReport>();
   const resolve = async (id: string): Promise<ReferenceResolutionReport> => {
@@ -182,7 +189,7 @@ export async function validateWorkItemDependencies(
   };
   const readRecord = async (node: DependencyNode): Promise<NodeRecord> => {
     const { repositoryId, workItemId: id } = node;
-    if (repositoryId === currentRepositoryId) {
+    if (node.identity === currentRepositoryId) {
       const resolved = await resolve(id);
       return isWorkItemDefinition(resolved, id)
         ? { status: 'record', data: resolved.resolution!.data }
@@ -214,7 +221,7 @@ export async function validateWorkItemDependencies(
     }
     const { index, entry, repositoryId, workItemId: dependencyId } = dependency;
     const path = `$.dependsOn[${index}]`;
-    const identity = identityKey(repositoryId, dependencyId);
+    const identity = identityKey(dependency.identity, dependencyId);
     const first = firstIndexByIdentity.get(identity);
     if (!first) firstIndexByIdentity.set(identity, dependency);
     else if (first.entry !== entry) {
@@ -223,7 +230,7 @@ export async function validateWorkItemDependencies(
       remediation.push(`Remove the duplicate entry ${path} (${entry}) from the dependsOn array of ${recordPath(workItemId)}.`);
     }
     if (dependency.kind === 'foreign') {
-      const record = await recordOf(nodeOf(repositoryId, dependencyId));
+      const record = await recordOf(nodeOf(dependency));
       references.push(record.status === 'unavailable'
         ? {
           path,
@@ -272,7 +279,7 @@ export async function validateWorkItemDependencies(
     const nodes: DependencyNode[] = [];
     for (const dependency of declared) {
       if (dependency.kind === 'invalid') continue;
-      const node = nodeOf(dependency.repositoryId, dependency.workItemId);
+      const node = nodeOf(dependency);
       if (seen.has(node.key)) continue;
       seen.add(node.key);
       nodes.push(node);
@@ -281,7 +288,7 @@ export async function validateWorkItemDependencies(
   };
 
   // Depth-first traversal over declared dependencies, by identity. White = unvisited, gray = on the stack, black = done.
-  const root = nodeOf(currentRepositoryId, workItemId);
+  const root = nodeOf({ identity: currentRepositoryId, repositoryId: currentRepositoryId, workItemId });
   const state = new Map<string, 'gray' | 'black'>();
   const stack: DependencyNode[] = [];
   const reportedCycles = new Set<string>();
@@ -299,19 +306,19 @@ export async function validateWorkItemDependencies(
       if (!directDependencies.has(node.key) && !reportedUnreadable.has(node.key)) {
         reportedUnreadable.add(node.key);
         findings.push(`Dependency policy: ${shown(node)}, required by ${shown(dependent)}, cannot be read: ${record.reason}`);
-        remediation.push(node.repositoryId === currentRepositoryId
+        remediation.push(node.identity === currentRepositoryId
           ? `Qualify or repair ${recordPath(node.workItemId)}, or remove ${node.workItemId} from the dependsOn array of ${shown(dependent)}.`
           : `${record.remediation} Otherwise remove it from the dependsOn array of ${shown(dependent)}.`);
       }
       return undefined;
     }
     // Entries are classified with the repository that holds the record as the current one: a bare ID names it.
-    const declared = declaredDependencies(record.data, node.repositoryId, comparisonId);
+    const declared = declaredDependencies(record.data, node.repositoryId, comparison);
     // Each record is visited once, so each invalid entry of a dependency record is reported once.
     for (const dependency of declared) {
       if (dependency.kind !== 'invalid') continue;
       findings.push(`Dependency policy: ${shown(node)}, required by ${shown(dependent)}, declares an invalid dependsOn entry at $.dependsOn[${dependency.index}]: ${shownEntry(dependency.entry)} is ${invalidDependencyReason(dependency)}.`);
-      remediation.push(node.repositoryId === currentRepositoryId
+      remediation.push(node.identity === currentRepositoryId
         ? `Replace or remove $.dependsOn[${dependency.index}] in ${recordPath(node.workItemId)}.`
         : `Replace or remove $.dependsOn[${dependency.index}] in ${recordPath(node.workItemId)} of repository ${node.repositoryId}.`);
     }
@@ -328,7 +335,7 @@ export async function validateWorkItemDependencies(
       const dependencyState = state.get(dependency.key);
       if (dependencyState === 'gray') {
         const cycle = [...stack.slice(stack.findIndex((candidate) => candidate.key === dependency.key)), dependency];
-        const local = cycle.every((candidate) => candidate.repositoryId === currentRepositoryId);
+        const local = cycle.every((candidate) => candidate.identity === currentRepositoryId);
         const nodes = cycle.map((candidate) => local ? candidate.workItemId : qualified(candidate));
         const key = cycleKey(cycle.map((candidate) => candidate.key));
         if (!reportedCycles.has(key)) {

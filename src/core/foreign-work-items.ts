@@ -3,7 +3,6 @@ import { promisify } from 'node:util';
 import {
   DependencyRepositories,
   committedWorkItems,
-  parseNamedDependency,
   parseStoredDependency,
   type CommittedWorkItems,
   type LocatedRepository,
@@ -305,6 +304,8 @@ export interface ForeignWait {
   readonly released?: 'withdrawn' | 'abandoned';
   /** For a `local/` entry that no longer resolves: what to replace it with. */
   readonly replacement?: string;
+  /** For an ended wait: the value by which `new edit --remove-dependency` names the work item, when there is one. */
+  readonly removal?: string;
 }
 
 /** The request-only work items of the own repository: the entries each one waits on, undefined for any other work item. */
@@ -407,7 +408,9 @@ export class RequestWaits {
     }
     if (!snapshot.committed.requests.has(stored.workItemId)) return { entry, label, cause: 'missing' };
     const ended = endedRequest(snapshot.requests.get(stored.workItemId));
-    return { entry, label, cause: 'not planned', ...(ended === undefined ? {} : { ended }) };
+    if (ended === undefined) return { entry, label, cause: 'not planned' };
+    const removal = this.#repositories.commandValue(location.checkout, stored.workItemId);
+    return { entry, label, cause: 'not planned', ended, ...(removal === undefined ? {} : { removal }) };
   }
 
   /** The requests one request-only node waits on, in declaration order; a work item with a work-item.json waits on none. */
@@ -496,10 +499,10 @@ export function foreignWaitText(wait: ForeignWait): string {
 
 /** The `needs-user` reason of a request that declares work items of other repositories that will never be planned. */
 export function endedWaitReason(workItemId: string, waits: readonly ForeignWait[]): string {
-  // `<name>/<WI>` removes the entry; an entry whose repository has no unique name is given literally.
+  // `<name>/<WI>` or `<registry id>/<WI>` removes the entry; without either, the entry is given literally.
   const value = (wait: ForeignWait): string => {
-    if (parseNamedDependency(wait.label) === null) return wait.entry;
-    return /^[A-Za-z0-9._/-]+$/u.test(wait.label) ? wait.label : `'${wait.label.replaceAll("'", "'\\''")}'`;
+    if (wait.removal === undefined) return wait.entry;
+    return /^[A-Za-z0-9._/-]+$/u.test(wait.removal) ? wait.removal : `'${wait.removal.replaceAll("'", "'\\''")}'`;
   };
   const declared = waits.map((wait) => `${wait.label}, which is ${wait.ended}`).join(', and ');
   return `request waits for ${declared} without a work-item.json, so the wait cannot end; remove it with `

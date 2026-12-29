@@ -160,8 +160,13 @@ function assertForeignWorkItem(root: string, workItemId: string, refuse: (reason
 function refuseLocalReference(repositories: DependencyRepositories, repositoryId: string, workItemId: string, refuse: (reason: string) => never): never {
   const candidates = repositories.localCandidates(repositoryId.slice('local/'.length));
   const reason = `a ${repositoryId} reference does not survive a new origin or a new directory name`;
-  if (candidates.length !== 1) return refuse(`${reason}; name the repository as <name>/<WI> or by the reference with its origin or binding id`);
   const [candidate] = candidates;
+  // Where the repository cannot be told, or the one that may be meant is not there, no reference is offered for it.
+  if (candidates.length !== 1 || !candidate!.present) {
+    const stable = candidates.some((each) => each.present && repositories.stableId(each.root) !== null);
+    const fix = stable || candidates.length === 0 ? '' : ', after running `sdlc bind <id>` or adding an `origin` in it';
+    return refuse(`${reason}; name the repository as <name>/<WI> or by the reference with its origin or binding id${fix}`);
+  }
   if (candidate!.own) return refuse(`${reason}; use ${workItemId} instead`);
   const stable = repositories.stableId(candidate!.root);
   return refuse(stable === null ? `${reason}; ${stableIdFixes(candidate!.root)}` : `${reason}; use ${globalDependency(stable, workItemId)} instead`);

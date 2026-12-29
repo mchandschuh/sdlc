@@ -820,8 +820,9 @@ is only in a working tree or on another branch or does not exist, a checkout
 that does not exist, one work item given twice in different forms, and a
 repository that has neither an origin nor a committed binding (the line names
 both fixes, `sdlc bind <id>` in that repository and adding an `origin`). A
-`local/<directory name>` reference is not declared any more: it is refused with
-the reference to use instead. `work-item new --file` commits the document byte
+`local/<directory name>` reference is not declared any more: it is refused, with
+the reference to use instead where exactly one repository has the directory name
+and its checkout is there. `work-item new --file` commits the document byte
 for byte and applies the same checks to its entries, which may be global
 references also to the own repository. `--add-dependency` and
 `--remove-dependency` compare work items by repository and identifier, not by
@@ -830,11 +831,17 @@ when its repository is no longer registered.
 
 A `local/<directory name>` reference that is stored already resolves while
 exactly one registered repository has that directory name and it has no origin.
-Otherwise it is `repository unavailable`, never the work item of a repository
-found by its name, and the text of `work-item validate` (a `pending` entry),
+The own repository counts, registered or not, and so does a registered checkout
+that does not exist, unless its registry id is that of a checkout that is there:
+then it is that repository. Otherwise the reference is `repository unavailable`,
+never the work item of a repository found by its name and never one of the own
+repository's, and the text of `work-item validate` (a `pending` entry),
 `work-item next` and both dispatch classifications gives the reference that
-replaces it, or one for each candidate; replace the entry with
-`work-item new edit`.
+replaces it, or one for each candidate that is there with an origin or a binding;
+replace the entry with `work-item new edit`. Where a repository it may mean has
+no reference to give (it has neither, or its checkout is missing), the text also
+says to run `sdlc bind <id>` or add an `origin` there and then replace the entry.
+A single candidate whose checkout is missing is reported as that.
 
 A request-only work item waits for a work item of another repository until it has
 a `work-item.json` on that repository's primary branch. `work-item dispatch` and
@@ -847,7 +854,9 @@ or `repository unavailable` (no registered checkout can be read).
 
 A wait that cannot end by itself is `needs-user`: a declared work item of
 another repository whose request is withdrawn or rejected (the reason gives the
-`work-item new edit --remove-dependency` command that removes it; a recorded
+`work-item new edit --remove-dependency` command that removes it, naming the work
+item as `<name>/<WI>` when the name is unique and otherwise as
+`<registry id>/<WI>`; a recorded
 planning wait on such a work item ends instead, so a planner starts again), and
 a cycle of request-only work items across repositories, whose path the reason
 and one finding of `work-item next` give. A dependency whose `work-item.json`
@@ -859,8 +868,8 @@ identifier; a reference to the own repository is recorded as the bare
 identifier, and one to a repository that is not registered holds the item as
 `repository unavailable`. The human output of `work-item next` and the dispatch
 reasons name a dependency on another repository as `<repository>/<WI>`, the
-registered name when exactly one registered repository has it and otherwise the
-repository id, while `--json` gives the stored reference. `work-item list`
+registered name when exactly one registered repository has it (checkouts that do
+not exist count) and otherwise the repository id, while `--json` gives the stored reference. `work-item list`
 prints a `Depends on:` line below a work item that declares a work item of
 another repository, and `work-item summary` one in its header; their `--json`
 output then has `dependsOn`.
@@ -1894,7 +1903,9 @@ The repository keeps a reverse dependency map in
 `dependents` object lists, under each work item, the work items whose
 `dependsOn` names it, as a bare ID or as a global reference to this repository;
 a `dependsOn` entry that names another repository's work item, or that is not a
-valid entry, is not recorded, and nothing is recorded in another repository.
+valid entry, is not recorded, and nothing is recorded in another repository. A
+`local/<directory name>` entry names this repository only as section 3.1
+resolves it, so for such an entry the command reads the registered checkouts.
 Keys and lists are in work-item ID order, each list holds each dependent once,
 and a work item without dependents has no key, so with no declared dependency
 `dependents` is `{}`. With the `dependsOn` of each record and this map, the
@@ -2043,8 +2054,8 @@ nothing is written when the wait ends. In the reason of either classifier a wait
 request whose request records the decision `rejected` is written `<ID> (rejected)`
 and every other one `<ID>`, so `request waits on dependencies without a
 work-item.json: WI-0001 (rejected), WI-0002` names the rejected request; a rejected
-request never satisfies `dependsOn`. They never build a file path from an entry they have not parsed, read
-the registry and compute repository IDs only when some entry is not a bare ID, and
+request never satisfies `dependsOn`. They never build a file path from an entry they have not parsed,
+compute repository IDs only when some entry is not a bare ID, and
 read each other repository's records with a fixed number of Git processes,
 whatever the number of records. Nothing is fetched: `work-item next` and dispatch
 read only the local checkouts the registry names, with local Git commands.

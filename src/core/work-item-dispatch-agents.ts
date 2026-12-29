@@ -377,8 +377,10 @@ function readJson(objects: Json, ref: Json, path: Json) {
 function classifyDependency(entry: Json, context: Json) {
   const stored = parseStoredDependency(entry);
   if (stored === null) return { kind: 'invalid' };
-  const repositoryId = stored.repositoryId === null ? context.currentRepositoryId : context.repositories.comparisonId(stored.repositoryId);
-  return { kind: repositoryId === context.currentRepositoryId ? 'current' : 'foreign', repositoryId, workItemId: stored.workItemId };
+  const { repositoryId, identity } = stored.repositoryId === null
+    ? { repositoryId: context.currentRepositoryId, identity: context.currentRepositoryId }
+    : context.repositories.compared(stored.repositoryId);
+  return { kind: identity === context.currentRepositoryId ? 'current' : 'foreign', repositoryId, workItemId: stored.workItemId };
 }
 
 /**

@@ -327,7 +327,7 @@ async function dependencyContext(records: readonly unknown[], reader: ForeignWor
   const currentRepositoryId = repositories.currentId;
   const wanted = new Map<string, Set<string>>();
   entries.forEach((entry, index) => {
-    const dependency = classifyDependency(entry, index, currentRepositoryId, (repositoryId) => repositories.comparisonId(repositoryId));
+    const dependency = classifyDependency(entry, index, currentRepositoryId, (repositoryId) => repositories.compared(repositoryId));
     if (dependency.kind !== 'foreign') return;
     const ids = wanted.get(dependency.repositoryId) ?? new Set<string>();
     ids.add(dependency.workItemId);
@@ -373,7 +373,7 @@ async function incompleteDependencies(root: string, primary: string, record: unk
     }
     const declared = typeof entry === 'string' ? entry : JSON.stringify(entry) ?? String(entry);
     // The context exists whenever an entry is not a bare ID; without it the entry cannot be evaluated.
-    const dependency = context === undefined ? undefined : classifyDependency(entry, index, context.currentRepositoryId, (repositoryId) => context.repositories.comparisonId(repositoryId));
+    const dependency = context === undefined ? undefined : classifyDependency(entry, index, context.currentRepositoryId, (repositoryId) => context.repositories.compared(repositoryId));
     let cause: DependencyCause | undefined;
     if (dependency === undefined || dependency.kind === 'invalid') {
       cause = 'invalid';

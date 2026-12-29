@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { realpathSync, statSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename } from 'node:path';
 import { BINDING_PATH } from './repository-binding.js';
-import { committedRepositoryId, normalizeRemoteUrl } from './repository-identity.js';
+import { committedRepositoryId, normalizeRemoteUrl, repositoryIdentitySync } from './repository-identity.js';
+import { parseRegistry, registeredRoots, registryPath } from './repository-registry.js';
 
 /**
  * WI-0384: the one place that reads, stores, compares and displays an entry of a `dependsOn` list. A stored entry is a
@@ -11,8 +12,9 @@ import { committedRepositoryId, normalizeRemoteUrl } from './repository-identity
  *
  * A global reference names a repository by its `repositoryIdentifier` (the normalized origin) or, for a repository
  * without an origin, by the `repositoryId` of its committed `.sdlc/binding.json`; a stored `local/<directory name>`
- * resolves only while exactly one repository has that directory name and it has no origin. Everything here reads local
- * Git data only, writes nothing, and is synchronous, because the dispatch classification of the agents is.
+ * resolves only while exactly one repository has that directory name and it has no origin; a registered checkout that
+ * does not exist still counts as one. Everything here reads local Git data and the registry file only, writes nothing,
+ * and is synchronous, because the dispatch classification of the agents is.
  */
 
 export const BARE_WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
@@ -213,6 +215,23 @@ interface Checkout {
   readonly root: string;
 }
 
+/** A repository that a `local/<directory name>` reference may name. */
+export interface LocalCandidate {
+  readonly root: string;
+  readonly name: string;
+  readonly own: boolean;
+  /** Whether a checkout of it is there; `root` is the missing registered one otherwise. */
+  readonly present: boolean;
+}
+
+/** How an entry's repository takes part in a comparison. */
+export interface ComparedRepository {
+  /** The id its work items are read and named by; `locate` resolves it as it resolves the entry's. */
+  readonly repositoryId: string;
+  /** The key two entries of one repository share; an unavailable repository's is never that of the own or a found one. */
+  readonly identity: string;
+}
+
 /** A registered checkout that a reference names, and the id its work items are compared under. */
 export interface LocatedRepository {
   readonly name: string;
@@ -229,6 +248,8 @@ export type RepositoryLocation =
     readonly detail: string;
     /** For a `local/` reference that no longer resolves: the repository ids a reference to use instead may have. */
     readonly replacements: readonly string[];
+    /** Whether a repository the `local/` reference may mean has no id to replace it with. */
+    readonly unstable: boolean;
   };
 
 /**
@@ -241,6 +262,7 @@ export class DependencyRepositories {
   readonly #origins = new Map<string, string | null>();
   readonly #bindings = new Map<string, string | null>();
   readonly #locations = new Map<string, RepositoryLocation>();
+  #registryIds: ReadonlyMap<string, string> | undefined;
 
   constructor(ownRoot: string | undefined, registry: RegisteredCheckouts = {}) {
     this.#ownRoot = ownRoot;
@@ -298,17 +320,61 @@ export class DependencyRepositories {
     return this.stableId(root) ?? realPath(root);
   }
 
-  /** The repositories whose directory name is `directory`: the own one and the registered ones, each once. */
-  localCandidates(directory: string): { readonly root: string; readonly name: string; readonly own: boolean }[] {
-    const checkouts: Checkout[] = this.#registry.filter((entry) => basename(entry.root) === directory && isDirectory(entry.root));
-    const candidates = new Map<string, { root: string; name: string; own: boolean }>();
-    if (this.#ownRoot !== undefined && basename(this.#ownRoot) === directory) {
-      candidates.set(this.#identity(this.#ownRoot), { root: this.#ownRoot, name: directory, own: true });
+  /**
+   * The id the registry file holds the registered checkout `root` under, which it keeps while the checkout is not
+   * there; undefined without a registry file (the `repositories` map of the configuration names no ids).
+   */
+  #registryId(root: string): string | undefined {
+    if (this.#registryIds === undefined) {
+      const ids = new Map<string, string>();
+      try {
+        const path = registryPath();
+        for (const entry of registeredRoots(parseRegistry(readFileSync(path, 'utf8'), path))) ids.set(entry.root, entry.id);
+      } catch {
+        // No registry file, or one the commands refuse before they get here.
+      }
+      this.#registryIds = ids;
     }
-    for (const checkout of checkouts) {
+    return this.#registryIds.get(root);
+  }
+
+  /** A checkout that is there of the repository whose registered checkout `missing` is not, told by its registry id. */
+  #sameRepository(missing: string): Checkout | undefined {
+    const id = this.#registryId(missing);
+    if (id === undefined) return undefined;
+    const there = this.#registry.find((entry) => this.#registryId(entry.root) === id && isDirectory(entry.root));
+    const own = this.#ownRoot;
+    if (there !== undefined || own === undefined) return there;
+    try {
+      return repositoryIdentitySync(own).id === id ? { name: basename(own), root: own } : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * The repositories whose directory name is `directory`: the own one and the registered ones, each once. A registered
+   * checkout that is not there counts as one too, unless its registry id is that of a checkout that is there: then it
+   * is that checkout's repository.
+   */
+  localCandidates(directory: string): LocalCandidate[] {
+    const candidates = new Map<string, LocalCandidate>();
+    const add = (key: string, candidate: LocalCandidate): void => {
+      if (!candidates.has(key)) candidates.set(key, candidate);
+    };
+    const ownRoot = this.#ownRoot;
+    if (ownRoot !== undefined && basename(ownRoot) === directory) {
+      add(this.#identity(ownRoot), { root: ownRoot, name: directory, own: true, present: true });
+    }
+    for (const entry of this.#registry) {
+      if (basename(entry.root) !== directory) continue;
+      const checkout = isDirectory(entry.root) ? entry : this.#sameRepository(entry.root);
+      if (checkout === undefined) {
+        add(this.#registryId(entry.root) ?? entry.root, { root: entry.root, name: entry.name, own: false, present: false });
+        continue;
+      }
       const own = this.isOwn(checkout.root);
-      const key = own && this.#ownRoot !== undefined ? this.#identity(this.#ownRoot) : this.#identity(checkout.root);
-      if (!candidates.has(key)) candidates.set(key, { root: checkout.root, name: checkout.name, own });
+      add(this.#identity(own && ownRoot !== undefined ? ownRoot : checkout.root), { root: checkout.root, name: checkout.name, own, present: true });
     }
     return [...candidates.values()];
   }
@@ -336,16 +402,19 @@ export class DependencyRepositories {
       if (BINDING_ID.test(repositoryId) && this.binding(own) === repositoryId) return { kind: 'current' };
     }
     if (repositoryId.startsWith(LOCAL_PREFIX)) {
-      const candidates = this.localCandidates(repositoryId.slice(LOCAL_PREFIX.length));
-      if (candidates.length === 1 && this.origin(candidates[0]!.root) === null) {
-        return candidates[0]!.own ? { kind: 'current' } : this.#found(candidates[0]!);
-      }
-      if (candidates.length > 0) {
-        const replacements = candidates.flatMap((candidate) => this.stableId(candidate.root) ?? []);
-        const why = candidates.length === 1
-          ? `the repository with the directory name ${repositoryId.slice(LOCAL_PREFIX.length)} has an origin now`
-          : `several repositories have the directory name ${repositoryId.slice(LOCAL_PREFIX.length)}`;
-        return { kind: 'unavailable', reason: 'replaced', replacements, detail: `${why}, so ${repositoryId} names none of them` };
+      const directory = repositoryId.slice(LOCAL_PREFIX.length);
+      const candidates = this.localCandidates(directory);
+      const only = candidates.length === 1 ? candidates[0]! : undefined;
+      if (only?.present && this.origin(only.root) === null) return only.own ? { kind: 'current' } : this.#found(only);
+      // A single repository whose checkout is not there is reported below, as one that is missing.
+      if (candidates.length > 1 || only?.present) {
+        const replacements = candidates.flatMap((candidate) => candidate.present ? this.stableId(candidate.root) ?? [] : []);
+        const why = only === undefined
+          ? `several repositories have the directory name ${directory}`
+          : `the repository with the directory name ${directory} has an origin now`;
+        const away = candidates.filter((candidate) => !candidate.present).map((candidate) => candidate.root);
+        const detail = `${why}, so ${repositoryId} names none of them${away.length === 0 ? '' : `; registered checkouts that do not exist: ${away.join(', ')}`}`;
+        return { kind: 'unavailable', reason: 'replaced', replacements, unstable: replacements.length < candidates.length, detail };
       }
     }
     const missing: string[] = [];
@@ -362,26 +431,44 @@ export class DependencyRepositories {
     }
     if (missing.length > 0) {
       return {
-        kind: 'unavailable', reason: 'checkout-missing', replacements: [],
+        kind: 'unavailable', reason: 'checkout-missing', replacements: [], unstable: false,
         detail: `no existing registered checkout has this repository ID; registered checkouts that do not exist: ${missing.join(', ')}`,
       };
     }
-    return { kind: 'unavailable', reason: 'not-registered', replacements: [], detail: 'no checkout with this repository ID is registered in the repositories map of the sdlc configuration' };
+    return { kind: 'unavailable', reason: 'not-registered', replacements: [], unstable: false, detail: 'no checkout with this repository ID is registered in the repositories map of the sdlc configuration' };
   }
 
-  /** The id a dependency on a work item of `repositoryId` is compared under, so that every spelling of one repository is one. */
-  comparisonId(repositoryId: string): string {
+  /**
+   * How a dependency on a work item of `repositoryId` is compared, so that every spelling of one repository is one.
+   * Whether it is the own repository comes from where the reference is found: an unavailable one is never equal to it,
+   * although its `local/<directory name>` may spell the own id.
+   */
+  compared(repositoryId: string): ComparedRepository {
     const location = this.locate(repositoryId);
-    if (location.kind === 'current') return this.currentId;
-    return location.kind === 'found' ? location.checkout.repositoryId : repositoryId;
+    if (location.kind === 'unavailable') return { repositoryId, identity: `unavailable:${repositoryId}` };
+    const found = location.kind === 'current' ? this.currentId : location.checkout.repositoryId;
+    return { repositoryId: found, identity: found };
   }
 
-  /** The registered name of a located repository when exactly one registered repository has that name; else undefined. */
+  /**
+   * The registered name of a located repository when exactly one registered repository has that name, else undefined.
+   * Repositories are counted as `<name>/<WI>` matches them: by registry id, checkouts that do not exist included.
+   */
   uniqueName(checkout: Checkout): string | undefined {
-    const identities = new Set(this.#registry
-      .filter((entry) => entry.name === checkout.name && isDirectory(entry.root))
-      .map((entry) => this.#identity(entry.root)));
-    return identities.size === 1 ? checkout.name : undefined;
+    const repositories = new Set(this.#registry
+      .filter((entry) => entry.name === checkout.name)
+      .map((entry) => this.#registryId(entry.root) ?? entry.root));
+    return repositories.size === 1 ? checkout.name : undefined;
+  }
+
+  /**
+   * The value that names a work item of a located repository to `new edit --remove-dependency`: `<name>/<WI>` when
+   * the name is unique, else `<registry id>/<WI>`; undefined when neither can be told.
+   */
+  commandValue(checkout: Checkout, workItemId: string): string | undefined {
+    const name = this.uniqueName(checkout) ?? this.#registryId(checkout.root);
+    const value = name === undefined ? undefined : `${name}/${workItemId}`;
+    return value !== undefined && parseNamedDependency(value) !== null ? value : undefined;
   }
 
   /** How the repository of a reference is shown: null for the own one, else its unique registered name or the id. */
@@ -415,7 +502,7 @@ export class DependencyRepositories {
 
   /** The identity of an entry as the pair (repository, work item), one key for every spelling of it. */
   key(stored: StoredDependency): string {
-    return JSON.stringify([stored.repositoryId === null ? this.currentId : this.comparisonId(stored.repositoryId), stored.workItemId]);
+    return JSON.stringify([stored.repositoryId === null ? this.currentId : this.compared(stored.repositoryId).identity, stored.workItemId]);
   }
 
   /**
@@ -428,10 +515,16 @@ export class DependencyRepositories {
     return `${this.display(entry)} (${cause}${replacement === '' ? '' : `; ${replacement}`})`;
   }
 
-  /** `replace it with <reference>` for a `local/` entry that no longer resolves; an empty string otherwise. */
+  /**
+   * What to do with a `local/` entry that no longer resolves: `replace it with <reference>`, and where a repository it
+   * may mean has no id to give, how that one gets one; an empty string for every other entry.
+   */
   replacement(repositoryId: string, workItemId: string): string {
     const location = this.locate(repositoryId);
-    if (location.kind !== 'unavailable' || location.replacements.length === 0) return '';
-    return `replace it with ${location.replacements.map((id) => globalDependency(id, workItemId)).join(' or ')}`;
+    if (location.kind !== 'unavailable' || location.reason !== 'replaced') return '';
+    const references = location.replacements.map((id) => globalDependency(id, workItemId)).join(' or ');
+    if (!location.unstable) return `replace it with ${references}`;
+    const fix = 'run `sdlc bind <id>` or add an `origin` in the repository it means, then replace the entry';
+    return references === '' ? fix : `replace it with ${references} if it names that repository; otherwise ${fix}`;
   }
 }
