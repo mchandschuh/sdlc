@@ -6,10 +6,10 @@ parentTaskUid: null
 taskType: implementation
 processingStatus: unprocessed
 title: Revise the agent metrics design and publish the run record schema with its fixtures and tests
-objective: 'Update the agent metrics design .docs/metrics/agent-metrics-design.md (WI-0239) and publish the run record it needs: records of finished and started agent runs go to a local journal outside
-  every repository, reports are computed from it, and an optional export sends the same records to Vector. The closed schema `sdlc-run-record/v1`, with synthetic examples and fixtures, is the only contract
-  between the journal, the reports and any export, and names the definition that ran and the scores of the work item. The document names each change, records what real transcripts show, and orders the implementation
-  as WI-0374 to WI-0378. No code reads or writes a record yet.'
+objective: 'Update the agent metrics design .docs/metrics/agent-metrics-design.md (WI-0239) and publish the run record it needs: records of finished and started agent runs go to a local journal
+  outside every repository, reports are computed from it, and an optional export sends the same records to Vector. The closed schema `sdlc-run-record/v1`, with synthetic examples and fixtures, is the
+  only contract between the journal, the reports and any export, and names the definition that ran and the scores of the work item. The document names each change, records what real transcripts show,
+  and orders the implementation as WI-0374 to WI-0378. No code reads or writes a record yet.'
 references:
   required:
   - .docs/work-items/WI-0373/work-item.json
@@ -89,7 +89,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -218,36 +218,575 @@ task:
     - Do not change SKILL.md, README.md, .docs/usage-statistics.md, an existing schema or the records of another work item.
     - Define nothing of the Vector module.
     steps:
-    - 'Before the first change, run `sdlc work-item plan-currency --work-item WI-0373` and `sdlc work-item amendments --work-item WI-0239`, and read the requests of WI-0369, WI-0370 and WI-0374 to WI-0380.
-      They say what the later work takes from this design; implement none of it. For the store evaluation, read about Vector, the owner''s own system, in the registered repository `vector` (its documents)
-      and in the requests of the registered repository `vector-module-sdlc-metrics`; `sdlc repository list` shows both. Read only, and give the source of each statement about Vector, by repository name
-      and never by a path of this machine, or mark it as coming from the request. When WI-0369 or WI-0370 has a plan or has landed, make the definition digests agree with it. When WI-0347 (`INDEX.md`) has
-      landed first, its index points to the sections "Persistence store evaluation" and "Recorded facts and data model" of the design: keep both headings, and when its rules ask for a changed or added entry,
-      request the path with `STATE scope-request`. When a criterion or a test case names something a landed work item has changed, request the wording with `STATE amend-request`. Neither request needs the
-      user.'
-    - 'Transcripts (WI-0373_REQ_006). Write a script in the scratch directory that reads the subagent transcripts of this machine and prints only structure: member names, entry and block types, tool and
-      model names, and counts. Never print or copy text. The planner''s check of 2026-12-28 found the following; confirm or correct each. `finished: true` in the `meta.json` is also set on runs whose last
-      entry is an API error (model `<synthetic>`), so it does not tell a normal end from a failed one; a run that ended normally nearly always has a `tool_use` block named `SubagentHandback`. The advisor
-      appears as a `server_tool_use` block, not as `tool_use`. The tokens of the advisor, which runs on another model, are not in the top-level counts of `message.usage` but only in its `iterations` entries
-      of type `advisor_message`, each with its own model. In a launch from a checkout the `agentType` carries a `-dev-<hex>` suffix, so a reader that compares plain names misses these runs. Copy the script
-      and its output, without IDs, into the implementation result as evidence.'
-    - Schema (WI-0373_REQ_002 to WI-0373_REQ_004). Add schemas/sdlc-run-record/v1/sdlc-run-record.schema.json (new), following schemas/work-item-score/v1/work-item-score.schema.json and schemas/README.md,
-      and the fixture records under tests/fixtures/sdlc-run-record/ (new). Start from the columns the design gives a run (`run_starts`, `run_ends`, `run_usage`, `run_tool_calls`) and bring them into one
-      record; the machine ID, the configuration hash, the sdlc version and the kind of the transition stay unless a point of the request removes them. A transition refers to a commit or an event time, never
-      to a path. The bundle ID has the form of schemas/sdlc-bundle, the repository ID that of schemas/sdlc-registry. The agent is recorded under its plain name, and the agents and stages are those the dispatcher
-      starts today, read from src/core/work-item-dispatch-agents.ts (`PAUSABLE_STAGES`) and .claude/agents/sdlc-claude-entry.md and not from the design, which lacks `score`, `accept` and `rebase`. WI-0376
-      also adds start records that it takes from a transcript, so a start record can carry that mark too.
-    - 'Design document (all requirements). Revise the document in place, so that it reads as one design and not as the old text with additions. Decide and state the open points the criteria name: the place
-      and permissions of the journal and of the switch, how concurrent appends stay whole, the members that identify a record, when scores are read. The time of writing serves `--as-of`, as `recorded_at`
-      does in the design. Say in the outcome table how the outcome of the stages `score`, `accept` and `rebase` is derived, and name this in the list of changes, caused by "Contract": the record holds the
-      runs of every dispatched agent. For the digests, note that the bundle build replaces the `{{SDLC_HOME}}` placeholder and the sdlc root in a definition, and that `bundle.json` keeps the digest of the
-      file before (`sha256`) and after (`installedSha256`); a launch from a checkout rewrites the agent name too. The export sends the records of finished runs; a start record stays local. Remove or rewrite
-      what only a database needed: roles, credentials, migrations, the spool, `sdlc usage query` and the store part of the installer step. WI-0239_REQ_001_AC_001 stays in force, also where it asks that
-      a failed write is logged and retried so that each run ends with exactly one record: say what does this without the spool, for example the reconciliation. Gate runs, dispatch events and the command
-      invocations of WI-0181 keep their place in the design as later records with a schema of their own beside this one; the run record does not hold them. Check the facts under "The tooling today" against
-      the source, in particular those on the agents link, the configuration layers, the repository ID, the registry, the installer and the list of dispatched agents. Rewrite the phases and the open questions
-      that are now answered.'
-    - 'Tests. Add the six executable cases of the strategy to tests/metrics/WI-0373.test.ts (new), each test with exactly one `// SDLC-TEST-CASE: <id>` marker, following tests/work-item-score.test.ts. Record
-      a run in which each fails before the schema exists. The inspection cases and the operational case get no marker.'
+    - 'Before the first change, run `sdlc work-item plan-currency --work-item WI-0373` and `sdlc work-item amendments --work-item WI-0239`, and read the requests of WI-0369, WI-0370 and WI-0374 to
+      WI-0380. They say what the later work takes from this design; implement none of it. For the store evaluation, read about Vector, the owner''s own system, in the registered repository `vector`
+      (its documents) and in the requests of the registered repository `vector-module-sdlc-metrics`; `sdlc repository list` shows both. Read only, and give the source of each statement about Vector,
+      by repository name and never by a path of this machine, or mark it as coming from the request. When WI-0369 or WI-0370 has a plan or has landed, make the definition digests agree with it. When
+      WI-0347 (`INDEX.md`) has landed first, its index points to the sections "Persistence store evaluation" and "Recorded facts and data model" of the design: keep both headings, and when its rules
+      ask for a changed or added entry, request the path with `STATE scope-request`. When a criterion or a test case names something a landed work item has changed, request the wording with `STATE
+      amend-request`. Neither request needs the user.'
+    - 'Transcripts (WI-0373_REQ_006). Write a script in the scratch directory that reads the subagent transcripts of this machine and prints only structure: member names, entry and block types, tool
+      and model names, and counts. Never print or copy text. The planner''s check of 2026-12-28 found the following; confirm or correct each. `finished: true` in the `meta.json` is also set on runs
+      whose last entry is an API error (model `<synthetic>`), so it does not tell a normal end from a failed one; a run that ended normally nearly always has a `tool_use` block named
+      `SubagentHandback`. The advisor appears as a `server_tool_use` block, not as `tool_use`. The tokens of the advisor, which runs on another model, are not in the top-level counts of
+      `message.usage` but only in its `iterations` entries of type `advisor_message`, each with its own model. In a launch from a checkout the `agentType` carries a `-dev-<hex>` suffix, so a reader
+      that compares plain names misses these runs. Copy the script and its output, without IDs, into the implementation result as evidence.'
+    - Schema (WI-0373_REQ_002 to WI-0373_REQ_004). Add schemas/sdlc-run-record/v1/sdlc-run-record.schema.json (new), following schemas/work-item-score/v1/work-item-score.schema.json and
+      schemas/README.md, and the fixture records under tests/fixtures/sdlc-run-record/ (new). Start from the columns the design gives a run (`run_starts`, `run_ends`, `run_usage`, `run_tool_calls`)
+      and bring them into one record; the machine ID, the configuration hash, the sdlc version and the kind of the transition stay unless a point of the request removes them. A transition refers to a
+      commit or an event time, never to a path. The bundle ID has the form of schemas/sdlc-bundle, the repository ID that of schemas/sdlc-registry. The agent is recorded under its plain name, and the
+      agents and stages are those the dispatcher starts today, read from src/core/work-item-dispatch-agents.ts (`PAUSABLE_STAGES`) and .claude/agents/sdlc-claude-entry.md and not from the design,
+      which lacks `score`, `accept` and `rebase`. WI-0376 also adds start records that it takes from a transcript, so a start record can carry that mark too.
+    - 'Design document (all requirements). Revise the document in place, so that it reads as one design and not as the old text with additions. Decide and state the open points the criteria name: the
+      place and permissions of the journal and of the switch, how concurrent appends stay whole, the members that identify a record, when scores are read. The time of writing serves `--as-of`, as
+      `recorded_at` does in the design. Say in the outcome table how the outcome of the stages `score`, `accept` and `rebase` is derived, and name this in the list of changes, caused by "Contract":
+      the record holds the runs of every dispatched agent. For the digests, note that the bundle build replaces the `{{SDLC_HOME}}` placeholder and the sdlc root in a definition, and that
+      `bundle.json` keeps the digest of the file before (`sha256`) and after (`installedSha256`); a launch from a checkout rewrites the agent name too. The export sends the records of finished runs; a
+      start record stays local. Remove or rewrite what only a database needed: roles, credentials, migrations, the spool, `sdlc usage query` and the store part of the installer step.
+      WI-0239_REQ_001_AC_001 stays in force, also where it asks that a failed write is logged and retried so that each run ends with exactly one record: say what does this without the spool, for
+      example the reconciliation. Gate runs, dispatch events and the command invocations of WI-0181 keep their place in the design as later records with a schema of their own beside this one; the run
+      record does not hold them. Check the facts under "The tooling today" against the source, in particular those on the agents link, the configuration layers, the repository ID, the registry, the
+      installer and the list of dispatched agents. Rewrite the phases and the open questions that are now answered.'
+    - 'Tests. Add the six executable cases of the strategy to tests/metrics/WI-0373.test.ts (new), each test with exactly one `// SDLC-TEST-CASE: <id>` marker, following tests/work-item-score.test.ts.
+      Record a run in which each fails before the schema exists. The inspection cases and the operational case get no marker.'
     - Gates. Run the gates and the commands of WI-0373-10000000_TC-GATES-AND-SCOPE on the final tip and record each run. Record for each inspection case where the document states each point.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The agent metrics design is revised around a local run journal with an optional export to Vector, the closed schema sdlc-run-record/v1 is published with synthetic examples and fixtures, and
+        six marked tests validate records against it. No code reads or writes a record. Plan currency (baseline 932940094005ba8e913cd489310be4f76dbeb7bd): the first run found nothing. The branch was
+        then rebased once onto master (f10925b45), because the full suite failed on a test that reads the committed .sdlc/config.json of the primary branch, where WI-0327 had added the key
+        testRunners; the second run reports that the WI-0327 merge touched SKILL.md, which adds that configuration key and the guard rule against direct test runs and changes nothing the design
+        states. A third run, after the gates, also reports the WI-0355 merge (6dfcd8b1f, landed after the rebase) touching SKILL.md and scripts/build-bundle.mjs: builtAt is now the commit time and
+        bundle pack and install have a portable form that keeps the sha256 and the ID of a bundle, so T-10, T-15, T-17 and the digest rule of the design still hold and the branch was not rebased
+        again. Amendments: all requirements of WI-0373 in force; it amends and supersedes criteria of WI-0239 as its requirements declare."
+      changes:
+      - id: WI-0373-20000000_CHANGE-001
+        type: documentation
+        summary: '.docs/metrics/agent-metrics-design.md revised as one design: the local run journal as the store (place, permissions, appends, partly written records, switch off by default, reports from the
+          journal alone); the optional export to Vector; the store evaluation with the local journal and Vector beside the five earlier candidates, recommending the journal; the run record, its
+          identity, corrections and versions; the definition that ran and its digests; the repository ID, work item and scores; outcomes including score, accept and rebase; what real transcripts show;
+          runs without a recorded end without a spool; the list of changes since WI-0239; one phase for each of WI-0374 to WI-0378 with the other proposed work apart; the facts under "The tooling
+          today" rewritten against the source. Removed: the database tables, roles, credentials, migrations, the spool, `sdlc usage query` and the store part of the installer step.'
+        objectiveRefs:
+        - WI-0373-20000000_OBJ-001
+        - WI-0373-20000000_OBJ-002
+        - WI-0373-20000000_OBJ-003
+        - WI-0373-20000000_OBJ-004
+        - WI-0373-20000000_OBJ-005
+        - WI-0373-20000000_OBJ-006
+        - WI-0373-20000000_OBJ-007
+        paths:
+        - .docs/metrics/agent-metrics-design.md
+      - id: WI-0373-20000000_CHANGE-002
+        type: schema
+        summary: "schemas/sdlc-run-record/v1/sdlc-run-record.schema.json (new): the closed schema sdlc-run-record/v1, a oneOf of the start record, the finished record (revision 1) and the correction (revision
+          2 or higher with a reason of a closed list), with synthetic examples of the three."
+        objectiveRefs:
+        - WI-0373-20000000_OBJ-002
+        - WI-0373-20000000_OBJ-003
+        - WI-0373-20000000_OBJ-004
+        paths:
+        - schemas/sdlc-run-record/v1/sdlc-run-record.schema.json
+      - id: WI-0373-20000000_CHANGE-003
+        type: test-code
+        summary: "tests/fixtures/sdlc-run-record/ (new): 17 synthetic records, one per file, among them a start record taken from a transcript (strategy review advisory SR-7). tests/metrics/WI-0373.test.ts
+          (new): the six executable cases of the strategy, one marked test each."
+        objectiveRefs:
+        - WI-0373-20000000_OBJ-002
+        - WI-0373-20000000_OBJ-003
+        - WI-0373-20000000_OBJ-004
+        - WI-0373-20000000_OBJ-008
+        paths:
+        - tests/fixtures/sdlc-run-record/
+        - tests/metrics/WI-0373.test.ts
+      - id: WI-0373-20000000_CHANGE-004
+        type: documentation
+        summary: The test strategy task is set to awaiting-review. No test case is added, changed or removed.
+        objectiveRefs:
+        - WI-0373-20000000_OBJ-008
+        paths:
+        - .docs/work-items/WI-0373/steps/WI-0373-10000000-test-strategy.yaml
+      testImplementations:
+      - testCaseRef: WI-0373-10000000#test-case/WI-0373-10000000_TC-RECORDS-ACCEPTED
+        path: tests/metrics/WI-0373.test.ts
+        selector: WI-0373-10000000_TC-RECORDS-ACCEPTED validates the examples and the fixture records, which cover each kind of run
+        traceMarker: "SDLC-TEST-CASE: WI-0373-10000000_TC-RECORDS-ACCEPTED"
+      - testCaseRef: WI-0373-10000000#test-case/WI-0373-10000000_TC-CLOSED-NO-FREE-TEXT
+        path: tests/metrics/WI-0373.test.ts
+        selector: WI-0373-10000000_TC-CLOSED-NO-FREE-TEXT rejects an unknown member, free text and an absolute path everywhere in a record
+        traceMarker: "SDLC-TEST-CASE: WI-0373-10000000_TC-CLOSED-NO-FREE-TEXT"
+      - testCaseRef: WI-0373-10000000#test-case/WI-0373-10000000_TC-RUN-CONTENT
+        path: tests/metrics/WI-0373.test.ts
+        selector: WI-0373-10000000_TC-RUN-CONTENT requires every fact of a finished run, and unknown is neither zero nor missing
+        traceMarker: "SDLC-TEST-CASE: WI-0373-10000000_TC-RUN-CONTENT"
+      - testCaseRef: WI-0373-10000000#test-case/WI-0373-10000000_TC-START-CORRECTION-VERSION
+        path: tests/metrics/WI-0373.test.ts
+        selector: WI-0373-10000000_TC-START-CORRECTION-VERSION holds a start record, a correction and the schema version to their own rules
+        traceMarker: "SDLC-TEST-CASE: WI-0373-10000000_TC-START-CORRECTION-VERSION"
+      - testCaseRef: WI-0373-10000000#test-case/WI-0373-10000000_TC-DEFINITION
+        path: tests/metrics/WI-0373.test.ts
+        selector: WI-0373-10000000_TC-DEFINITION names the definition that ran, its source, its bundle and its experiment
+        traceMarker: "SDLC-TEST-CASE: WI-0373-10000000_TC-DEFINITION"
+      - testCaseRef: WI-0373-10000000#test-case/WI-0373-10000000_TC-WORK-ITEM-AND-SCORES
+        path: tests/metrics/WI-0373.test.ts
+        selector: WI-0373-10000000_TC-WORK-ITEM-AND-SCORES holds the opaque repository ID, and the work item with all scores or as unscored
+        traceMarker: "SDLC-TEST-CASE: WI-0373-10000000_TC-WORK-ITEM-AND-SCORES"
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0373-20000000_OBJ-001
+      - WI-0373-20000000_OBJ-002
+      - WI-0373-20000000_OBJ-003
+      - WI-0373-20000000_OBJ-004
+      - WI-0373-20000000_OBJ-005
+      - WI-0373-20000000_OBJ-006
+      - WI-0373-20000000_OBJ-007
+      - WI-0373-20000000_OBJ-008
+      tests:
+      - id: WI-0373-20000000_EXEC-001
+        type: inspection
+        testCaseRefs:
+        - WI-0373-10000000#test-case/WI-0373-10000000_TC-DOC-STORAGE
+        target: .docs/metrics/agent-metrics-design.md
+        command: Read the design for each point of REQ_001_AC_001 to AC_003 and searched it for connection, credential, migration, role, SQL query, spool.
+        status: passed
+        result: 'AC_001: "The run journal" (Place and permissions; Appending; A record that was only partly written; The switch; Reports). AC_002: "Export to Vector" (optional and off by default, records
+          unchanged, what leaves, nothing waits, nothing read back). AC_003: "Persistence store evaluation" (seven candidates, the eight factors each, side-by-side table, Recommendation with the
+          reasons against a separate PostgreSQL database). The remaining mentions of server, credential, migration, role and spool are in the assessments of the stores not chosen, in the
+          recommendation that rejects them, or say that the design needs none; "role" in the views means the agent role. Statements about Vector name a file of `vector` or
+          `vector-module-sdlc-metrics`, a work-item request, or are marked as inference. Limit: the optional export targets a Vector instance, which runs a database of its own; the design says that
+          sdlc holds no credential of it and needs no server itself.'
+      - id: WI-0373-20000000_EXEC-002
+        type: inspection
+        testCaseRefs:
+        - WI-0373-10000000#test-case/WI-0373-10000000_TC-DOC-CONTRACT
+        target: .docs/metrics/agent-metrics-design.md
+        command: Compared the member table, the outcome table and the examples of the design with the schema (the JSON examples are inserted from the fixtures, which the tests validate); read
+          scripts/build-bundle.mjs, scripts/launch.mjs and src/core/repository-identity.ts.
+        status: passed
+        result: 'Members and allowed values: "The contract" table. Identity, repeated record, conflict, time of writing and correction: "Identity, duplicates and corrections" (the members that identify a
+          record include `kind`, so a start and a finished record do not conflict). Later versions: "Versions". Digests per source: "The definition that ran" (committed bytes before the placeholder
+          and root replacement of the bundle build, the sha256 of bundle.json; for a development copy the file it was made from). Repository ID and scores: "The work item and its scores"
+          (repositoryIdentity of repository-identity.ts; primary tip, otherwise planning tip, when the record is written; unscored when neither holds a valid record). The eight outcomes of the schema
+          are those of the table. No proposed part relies on a ~/.claude/agents link.'
+      - id: WI-0373-20000000_EXEC-003
+        type: inspection
+        testCaseRefs:
+        - WI-0373-10000000#test-case/WI-0373-10000000_TC-DOC-CHANGES
+        target: .docs/metrics/agent-metrics-design.md
+        command: Extracted the sections on run identity, outcomes, tokens and tool calls, prices, views, determinism and reporting from the design on master and on the branch, diffed them, and looked up each
+          change in the list "Changes since WI-0239"; checked the statements of "The tooling today" against the files they name.
+        status: passed
+        result: "The list names each change with its cause, has entries for all five areas and names the views the run records alone cannot fill. The facts T-1 to T-20 were checked against the named files on
+          the context branch (T-16 against the WI-0181 record and .docs/usage-statistics.md, T-20 against the work-item directories on the primary branch). The design corrects one statement of the
+          WI-0239 text: the pipe-buffer atomicity it gave for appends to a file is a POSIX promise for pipes and FIFOs only."
+      - id: WI-0373-20000000_EXEC-004
+        type: inspection
+        testCaseRefs:
+        - WI-0373-10000000#test-case/WI-0373-10000000_TC-DOC-TRANSCRIPTS
+        target: .docs/metrics/agent-metrics-design.md
+        command: Ran the script below (kept at .claude/.scratch/WI-0373/implementer-transcripts.mjs) on the subagent transcripts of this machine, and compared the outcome table, tool-call counts and tokens
+          per model of the design with its output.
+        status: passed
+        result: |
+          "What the transcripts hold" states for each assumption what was checked, on how many transcripts of which agents, what was found and what follows. The planner's findings of 2026-12-28 are confirmed: finished is true also on runs ending in an API error; a normal end nearly always has SubagentHandback; the advisor is a server_tool_use block; its tokens are only in the advisor_message iterations; development launches add a -dev-<hex> suffix. The design holds no transcript text, ID or token figure. Transcripts are still being written while the script runs, so a repeat gives slightly higher counts. Not checked: completeness of a transcript at claim release.
+
+          Script:
+          // Structural check of the subagent transcripts of this machine (WI-0373_REQ_006).
+          // Prints only member names, entry and block types, tool and model names, and counts of transcripts or
+          // entries. It prints no text, no ID, no path and no token or cost figure.
+          import { readdirSync, readFileSync } from 'node:fs';
+          import { homedir } from 'node:os';
+          import { join } from 'node:path';
+
+          const projects = join(homedir(), '.claude', 'projects');
+          const AGENT = /^sdlc-(work-item-scorer|planner|strategy-reviewer|implementer|reviewer|scope-request-reviewer|integrator|steward|stability-improver|request-acceptor|rebaser)(-dev-[0-9a-f]+|-[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{12})?$/u;
+          const NAME = /^[A-Za-z][A-Za-z0-9_.<>-]{0,99}$/u;
+          const safe = (value) => (value === '<synthetic>' || (typeof value === 'string' && NAME.test(value)) ? value : `(other ${typeof value})`);
+
+          const dirs = (path) => { try { return readdirSync(path, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; } };
+          const files = (path) => { try { return readdirSync(path, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name); } catch { return []; } };
+
+          const tallies = new Map();
+          const tally = (group, key, by = 1) => {
+            if (!tallies.has(group)) tallies.set(group, new Map());
+            const map = tallies.get(group);
+            map.set(key, (map.get(key) ?? 0) + by);
+          };
+
+          for (const project of dirs(projects)) {
+            for (const session of dirs(join(projects, project))) {
+              const directory = join(projects, project, session, 'subagents');
+              for (const file of files(directory)) {
+                if (!/^agent-.*\.jsonl$/u.test(file)) continue;
+                let meta;
+                try { meta = JSON.parse(readFileSync(join(directory, file.replace(/\.jsonl$/u, '.meta.json')), 'utf8')); } catch { continue; }
+                const match = typeof meta.agentType === 'string' ? AGENT.exec(meta.agentType) : null;
+                if (!match) continue;
+                const agent = `sdlc-${match[1]}`;
+                tally('transcripts per agent', agent);
+                tally('agentType suffix', match[2] === undefined ? 'none' : match[2].startsWith('-dev-') ? '-dev-<hex>' : '-<version>-<hex>');
+                for (const key of Object.keys(meta)) tally('meta.json member names', safe(key));
+                const entries = [];
+                for (const line of readFileSync(join(directory, file), 'utf8').split('\n')) {
+                  if (!line.trim()) continue;
+                  try { entries.push(JSON.parse(line)); } catch { tally('unparsable lines', 'count'); }
+                }
+                let handback = false;
+                let apiError = false;
+                let advisorUsed = false;
+                let lastAssistant;
+                const messages = new Map(); // message.id -> list of usage objects in file order
+                const messageModel = new Map();
+                const blocks = new Map(); // block id -> block type:name
+                const models = new Set();
+                const iterationModels = new Set();
+                for (const entry of entries) {
+                  tally('entry types', safe(entry.type));
+                  if (entry.isApiErrorMessage === true) tally('entries marked isApiErrorMessage, by model', safe(entry.message?.model));
+                  if (entry.type !== 'assistant' || !entry.message) continue;
+                  const message = entry.message;
+                  lastAssistant = entry;
+                  if (message.model !== '<synthetic>') models.add(safe(message.model));
+                  if (!messages.has(message.id)) messages.set(message.id, []);
+                  messageModel.set(message.id, message.model);
+                  if (message.usage) messages.get(message.id).push(message.usage);
+                  for (const block of Array.isArray(message.content) ? message.content : []) {
+                    tally('assistant content block types (one per entry block)', safe(block.type));
+                    if (typeof block.name === 'string') {
+                      const key = `${safe(block.type)}:${safe(block.name)}`;
+                      tally('named blocks, by type and name', key.startsWith('tool_use:mcp__') ? 'tool_use:mcp__<server>__<tool>' : key);
+                      if (block.name === 'SubagentHandback' && block.type === 'tool_use') handback = true;
+                      if (block.name === 'advisor') advisorUsed = true;
+                      if (block.id) blocks.set(block.id, (blocks.get(block.id) ?? 0) + 1);
+                    }
+                  }
+                }
+                for (const count of blocks.values()) tally('a block id occurs in this many entries', String(count));
+                for (const [id, usages] of messages) {
+                  if (messageModel.get(id) === '<synthetic>' || usages.length === 0) continue;
+                  tally('messages (non-synthetic)', 'count');
+                  const distinct = (name) => new Set(usages.map((u) => u[name])).size > 1;
+                  for (const name of ['input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens']) {
+                    if (distinct(name)) tally('messages whose entries differ in', name);
+                    const values = usages.map((u) => u[name] ?? 0);
+                    if (values.at(-1) > values[0]) tally('messages whose last entry has more than the first', name);
+                    if (values.at(-1) < Math.max(...values)) tally('messages whose last entry is below the largest', name);
+                  }
+                  const usage = usages.at(-1);
+                  for (const key of Object.keys(usage)) tally('message.usage member names (messages)', safe(key));
+                  const iterations = Array.isArray(usage.iterations) ? usage.iterations : [];
+                  for (const iteration of iterations) {
+                    tally('usage.iterations entry types', safe(iteration.type));
+                    for (const key of Object.keys(iteration)) tally(`member names of iterations of type ${safe(iteration.type)}`, safe(key));
+                    if (iteration.model) { iterationModels.add(safe(iteration.model)); tally('models named in iterations, by type', `${safe(iteration.type)}:${safe(iteration.model)}`); }
+                  }
+                  if (iterations.some((i) => i.type === 'advisor_message')) {
+                    const own = iterations.filter((i) => i.type !== 'advisor_message');
+                    const all = (name) => iterations.reduce((s, i) => s + (i[name] ?? 0), 0);
+                    for (const name of ['input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens']) {
+                      const ownSum = own.reduce((s, i) => s + (i[name] ?? 0), 0);
+                      const advisorSum = all(name) - ownSum;
+                      const top = usage[name] ?? 0;
+                      const verdict = advisorSum === 0 ? 'advisor count is zero' : top === ownSum ? 'top level equals the non-advisor iterations' : top === all(name) ? 'top level includes the advisor' : 'neither';
+                      tally(`advisor messages, ${name}`, verdict);
+                    }
+                  }
+                }
+                // Second pass: what differs between the entries of one message, and why an advisor call has no usage.
+                const perMessage = new Map();
+                let advisorIterations = 0;
+                const results = new Set();
+                for (const entry of entries) {
+                  if (entry.type !== 'assistant' || !entry.message || entry.message.model === '<synthetic>') continue;
+                  const its = JSON.stringify(entry.message.usage?.iterations ?? null);
+                  if (!perMessage.has(entry.message.id)) perMessage.set(entry.message.id, new Set());
+                  perMessage.get(entry.message.id).add(its);
+                  for (const block of entry.message.content ?? []) {
+                    if (block.type === 'advisor_tool_result') results.add(safe(block.content?.type ?? 'none') + (block.content?.error_code ? ':' + safe(block.content.error_code) : ''));
+                  }
+                  const usage = entry.message.usage ?? {};
+                  for (const key of Object.keys(usage.cache_creation ?? {})) tally('usage.cache_creation member names', safe(key));
+                }
+                for (const [id, set] of perMessage) {
+                  if (set.size > 1) tally('messages whose entries differ in usage.iterations', 'count');
+                  const usage = messages.get(id)?.at(-1);
+                  const iterations = usage?.iterations ?? [];
+                  advisorIterations += iterations.filter((i) => i.type === 'advisor_message').length;
+                  if (iterations.length > 0 && !iterations.some((i) => i.type === 'advisor_message')) {
+                    for (const name of ['input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens']) {
+                      tally(`messages without advisor, ${name}: top level equals the sum of the iterations`, String((usage[name] ?? 0) === iterations.reduce((s, i) => s + (i[name] ?? 0), 0)));
+                    }
+                  }
+                }
+                if (advisorUsed && advisorIterations === 0) for (const value of results.size ? results : ['no result block']) tally('transcripts that call the advisor and have no advisor_message: result content types', value);
+                if (advisorUsed && advisorIterations > 0) for (const value of results) tally('transcripts with advisor_message: result content types', value);
+                const synthetic = lastAssistant?.message?.model === '<synthetic>';
+                apiError = lastAssistant?.isApiErrorMessage === true;
+                const last = entries.at(-1);
+                const lastBlock = Array.isArray(lastAssistant?.message?.content) ? lastAssistant.message.content.at(-1)?.type : 'none';
+                tally('meta.finished / handback / last assistant entry',
+                  `finished=${String(meta.finished)} handback=${handback} lastAssistant=${apiError ? 'api-error' : synthetic ? 'synthetic' : 'model'} stop_reason=${safe(lastAssistant?.message?.stop_reason ?? 'null')} lastBlock=${safe(lastBlock)}`);
+                tally('last entry of the file', `${safe(last?.type)}`);
+                if (!handback && !apiError && !synthetic) tally('no handback, no error: agent', `${agent} finished=${String(meta.finished)}`);
+                tally('distinct models in message.model per transcript', String(models.size));
+                for (const model of models) tally('transcripts per message.model', model);
+                const onlyAdvisor = [...iterationModels].filter((m) => !models.has(m));
+                tally('transcripts with a model named only in iterations', String(onlyAdvisor.length > 0));
+                if (advisorUsed) tally('transcripts that call the advisor', `iterations name a model: ${iterationModels.size > 0}`);
+              }
+            }
+          }
+
+          for (const group of [...tallies.keys()].sort()) {
+            console.log(`## ${group}`);
+            for (const [key, count] of [...tallies.get(group)].sort(([a], [b]) => a.localeCompare(b))) console.log(`${key}: ${count}`);
+          }
+
+          Output:
+          ## a block id occurs in this many entries
+          1: 149032
+          ## advisor messages, cache_creation_input_tokens
+          advisor count is zero: 3341
+          ## advisor messages, cache_read_input_tokens
+          advisor count is zero: 3341
+          ## advisor messages, input_tokens
+          top level equals the non-advisor iterations: 3341
+          ## advisor messages, output_tokens
+          top level equals the non-advisor iterations: 3341
+          ## agentType suffix
+          -dev-<hex>: 460
+          none: 3926
+          ## assistant content block types (one per entry block)
+          advisor_tool_result: 3966
+          server_tool_use: 4566
+          text: 7700
+          thinking: 91598
+          tool_use: 144466
+          ## distinct models in message.model per transcript
+          0: 2
+          1: 4384
+          ## entries marked isApiErrorMessage, by model
+          <synthetic>: 89
+          ## entry types
+          api-request: 127642
+          api-request-blob: 148575
+          api-request-shape: 4619
+          assistant: 252268
+          attachment: 95024
+          data-flow-records: 4667
+          system: 232
+          user: 158225
+          ## last entry of the file
+          api-request: 45
+          assistant: 157
+          attachment: 5
+          user: 4179
+          ## member names of iterations of type advisor_message
+          cache_creation: 3358
+          cache_creation_input_tokens: 3358
+          cache_read_input_tokens: 3358
+          input_tokens: 3358
+          model: 3358
+          output_tokens: 3358
+          type: 3358
+          ## member names of iterations of type message
+          cache_creation: 129676
+          cache_creation_input_tokens: 129676
+          cache_read_input_tokens: 129676
+          input_tokens: 129676
+          output_tokens: 129676
+          type: 129676
+          ## message.usage member names (messages)
+          cache_creation: 125837
+          cache_creation_input_tokens: 125837
+          cache_read_input_tokens: 125837
+          fallback_credit: 125824
+          inference_geo: 125837
+          input_tokens: 125837
+          iterations: 125824
+          output_tokens: 125837
+          output_tokens_details: 125824
+          server_tool_use: 125824
+          service_tier: 125837
+          speed: 125837
+          ## messages (non-synthetic)
+          count: 125837
+          ## messages without advisor, cache_creation_input_tokens: top level equals the sum of the iterations
+          true: 122373
+          ## messages without advisor, cache_read_input_tokens: top level equals the sum of the iterations
+          true: 122373
+          ## messages without advisor, input_tokens: top level equals the sum of the iterations
+          true: 122373
+          ## messages without advisor, output_tokens: top level equals the sum of the iterations
+          true: 122373
+          ## meta.finished / handback / last assistant entry
+          finished=true handback=false lastAssistant=api-error stop_reason=stop_sequence lastBlock=text: 69
+          finished=true handback=false lastAssistant=model stop_reason=end_turn lastBlock=text: 10
+          finished=true handback=false lastAssistant=model stop_reason=tool_use lastBlock=tool_use: 11
+          finished=true handback=true lastAssistant=model stop_reason=end_turn lastBlock=text: 37
+          finished=true handback=true lastAssistant=model stop_reason=tool_use lastBlock=tool_use: 4155
+          finished=undefined handback=false lastAssistant=model stop_reason=end_turn lastBlock=server_tool_use: 3
+          finished=undefined handback=false lastAssistant=model stop_reason=null lastBlock=advisor_tool_result: 1
+          finished=undefined handback=false lastAssistant=model stop_reason=null lastBlock=none: 1
+          finished=undefined handback=false lastAssistant=model stop_reason=null lastBlock=server_tool_use: 4
+          finished=undefined handback=false lastAssistant=model stop_reason=null lastBlock=thinking: 7
+          finished=undefined handback=false lastAssistant=model stop_reason=tool_use lastBlock=server_tool_use: 1
+          finished=undefined handback=false lastAssistant=model stop_reason=tool_use lastBlock=tool_use: 84
+          finished=undefined handback=true lastAssistant=model stop_reason=tool_use lastBlock=tool_use: 3
+          ## meta.json member names
+          agentType: 4386
+          description: 4386
+          finished: 4282
+          isBuiltIn: 4386
+          launchedOnNamedModel: 276
+          launchedWithDefaults: 3964
+          model: 4386
+          modelNotNamed: 3965
+          name: 2133
+          parentAgentId: 4
+          pickedEffortModel: 4386
+          requestNonInteractive: 4386
+          requestShape: 4386
+          revivedAt: 6
+          spawnDepth: 4386
+          toolUseId: 4386
+          ## models named in iterations, by type
+          advisor_message:claude-fable-5-2: 2326
+          advisor_message:claude-opus-5-5: 138
+          advisor_message:claude-opus-5-6: 813
+          advisor_message:claude-sonnet-5-5: 81
+          ## named blocks, by type and name
+          server_tool_use:advisor: 4566
+          tool_use:Agent: 4
+          tool_use:bash: 85
+          tool_use:Bash: 126539
+          tool_use:bash_placeholder: 7
+          tool_use:bash-placeholder: 2
+          tool_use:Edit: 3348
+          tool_use:mcp__<server>__<tool>: 1
+          tool_use:Monitor: 70
+          tool_use:Read: 6128
+          tool_use:SubagentHandback: 4222
+          tool_use:TaskStop: 3
+          tool_use:Write: 4057
+          ## no handback, no error: agent
+          sdlc-implementer finished=true: 9
+          sdlc-implementer finished=undefined: 32
+          sdlc-integrator finished=true: 2
+          sdlc-integrator finished=undefined: 4
+          sdlc-planner finished=true: 9
+          sdlc-planner finished=undefined: 26
+          sdlc-reviewer finished=true: 1
+          sdlc-reviewer finished=undefined: 22
+          sdlc-scope-request-reviewer finished=undefined: 1
+          sdlc-stability-improver finished=undefined: 5
+          sdlc-steward finished=undefined: 2
+          sdlc-strategy-reviewer finished=undefined: 9
+          ## transcripts per agent
+          sdlc-implementer: 763
+          sdlc-integrator: 861
+          sdlc-planner: 994
+          sdlc-rebaser: 14
+          sdlc-request-acceptor: 2
+          sdlc-reviewer: 802
+          sdlc-scope-request-reviewer: 83
+          sdlc-stability-improver: 41
+          sdlc-steward: 37
+          sdlc-strategy-reviewer: 648
+          sdlc-work-item-scorer: 141
+          ## transcripts per message.model
+          claude-fable-5-2: 163
+          claude-haiku-5-5: 38
+          claude-opus-5-5: 244
+          claude-opus-5-6: 80
+          claude-sonnet-5-5: 2678
+          claude-sonnet-5-6: 1181
+          ## transcripts that call the advisor
+          iterations name a model: false: 402
+          iterations name a model: true: 2038
+          ## transcripts that call the advisor and have no advisor_message: result content types
+          advisor_redacted_result: 2
+          advisor_tool_result_error:execution_time_exceeded: 2
+          advisor_tool_result_error:too_many_requests: 383
+          no result block: 17
+          ## transcripts with a model named only in iterations
+          false: 2598
+          true: 1788
+          ## transcripts with advisor_message: result content types
+          advisor_redacted_result: 2038
+          advisor_tool_result_error:execution_time_exceeded: 3
+          advisor_tool_result_error:too_many_requests: 199
+          advisor_tool_result_error:unavailable: 2
+          ## unparsable lines
+          count: 9
+          ## usage.cache_creation member names
+          ephemeral_1h_input_tokens: 252179
+          ephemeral_5m_input_tokens: 252179
+          ## usage.iterations entry types
+          advisor_message: 3358
+          message: 129676
+      - id: WI-0373-20000000_EXEC-005
+        type: inspection
+        testCaseRefs:
+        - WI-0373-10000000#test-case/WI-0373-10000000_TC-DOC-PHASES
+        target: .docs/metrics/agent-metrics-design.md
+        command: Compared each phase with the request of its work item (WI-0374 to WI-0378) and searched the design for WI-0181.
+        status: passed
+        result: Five phases in dependency order, one per work item, each with what its request takes from the design; the other proposed work is listed apart with WI-0369, WI-0370, WI-0379, WI-0380 and the
+          module work items, or "none". WI-0181 is mentioned only for command-invocation statistics. WI-0375 asks for one record at the end of a run and does not mention the start record; the design
+          assigns the start record to its phase, because the contract defines it and WI-0376 reconciles from it.
+      - id: WI-0373-20000000_EXEC-006
+        type: operational
+        testCaseRefs:
+        - WI-0373-10000000#test-case/WI-0373-10000000_TC-GATES-AND-SCOPE
+        target: the context branch after the last change of the document, the schema, the fixtures and the tests
+        command: yarn typecheck; yarn build; yarn test (each through STATE gate-run); the schema gate of SKILL.md section 8; node ./bin/cli.js work-item validate --work-item WI-0373 --json; STATE validate
+          --work-item WI-0373; sdlc hook precommit testCase; git diff --name-only master...HEAD
+        status: passed
+        result: >-
+          yarn typecheck: exit 0 (on commit 2161f1ed4, base f10925b45)
+
+          yarn build: exit 0
+
+          yarn test: exit 0; 166 test files passed; 2039 tests passed, 1 skipped (2040). An earlier run before the rebase had 1 failure, WI-0149-10000000_TC-WITHOUT-REPOSITORY-FILE (2025 passed, 1
+          skipped, 164 files), which reads the committed configuration of the primary branch; it passes after the rebase
+
+          schema gate: exit 0; 125 PASS lines, no FAIL
+
+          work-item validate: exit 0; valid true, 0 invalid objects
+
+          STATE validate: exit 0; valid true, 4 of 4 objects
+
+          sdlc hook precommit testCase: exit 0; "No staged test-case marker changes."
+
+          git diff --name-only master...HEAD: only .docs/metrics/agent-metrics-design.md, the strategy and implementation records of WI-0373, schemas/sdlc-run-record/v1/sdlc-run-record.schema.json, 17
+          files under tests/fixtures/sdlc-run-record/ and tests/metrics/WI-0373.test.ts
+
+          Examples and fixtures hold only made-up identifiers, digests, times and figures.
+      - id: WI-0373-20000000_EXEC-007
+        type: component
+        testCaseRefs:
+        - WI-0373-10000000#test-case/WI-0373-10000000_TC-RECORDS-ACCEPTED
+        - WI-0373-10000000#test-case/WI-0373-10000000_TC-CLOSED-NO-FREE-TEXT
+        - WI-0373-10000000#test-case/WI-0373-10000000_TC-RUN-CONTENT
+        - WI-0373-10000000#test-case/WI-0373-10000000_TC-START-CORRECTION-VERSION
+        - WI-0373-10000000#test-case/WI-0373-10000000_TC-DEFINITION
+        - WI-0373-10000000#test-case/WI-0373-10000000_TC-WORK-ITEM-AND-SCORES
+        target: tests/metrics/WI-0373.test.ts
+        command: yarn test (through STATE gate-run; the full suite runs tests/metrics/WI-0373.test.ts); sdlc work-item proof-check --work-item WI-0373
+        status: passed
+        result: >-
+          Own tests: 6 of 6 passed (in the full suite run; tests/metrics/WI-0373.test.ts, 10353 ms)
+
+          Fail-without-change proof: proof-check: 6 fails, 0 passes-without-change, 0 not-run, no removed tests. With the schema file alone moved aside and the fixtures present, all 6 also fail: two
+          on ENOENT for the schema and four on an assertion that reports "Cannot read schema"
+    limitations:
+    - No code records, reports or exports a run; everything proposed in the design is unbuilt (WI-0374 to WI-0378).
+    - Appending without a lock is an assumption about local Linux file systems that WI-0374 must prove with concurrent processes.
+    - "Not checked: whether a transcript is complete when its claim is released, and whether Claude Code rereads a definition of a source checkout during a session."
+    - Advisor calls without an advisor_message iteration add no tokens; two such transcripts hold a result without usage, so their advisor tokens are missing rather than unknown.
+    - WI-0369 plans no override digest for a stock definition; the record writes the base digest in both members, which the recording work has to apply.
+    - Test strategy advisories SR-7 (a start record taken from a transcript) and SR-8 (the earliest time of writing counts) are met in the fixtures and the design; the strategy cases are unchanged.
+    - "The roles, agents and stages are closed lists: a new agent or stage needs version 2 of the schema."

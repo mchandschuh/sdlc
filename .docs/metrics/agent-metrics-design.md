@@ -9,50 +9,56 @@ transcripts when it is asked, and keeps no history. The orchestrator event log,
 the steward cannot show that a change to an agent definition, a model choice or a cap reduced cost, time
 or errors, and a change to dispatch cannot be measured.
 
-This document designs lasting records of agent runs, in one store per machine that every repository on it
-shares. It follows four principles (section "Principles"), recommends a persistence store, and describes
-what an installer step, a report command and the steward would do with the records.
+This document designs lasting records of agent runs. sdlc appends them to a journal of files on the
+machine, outside every repository, that every repository on the machine shares, and computes its reports
+from that journal. An optional export sends the same records to Vector, which keeps the long-term history.
+sdlc works completely without Vector and without a network. Each record names the agent definition that
+ran and the scores of the work item. One published JSON Schema, `sdlc-run-record/v1`, is the contract.
 
-**This document is a design.** Everything under "Proposed" does not exist: no metrics are recorded, and no
-store, switch, schema, installer option, command, view or agent change has been made. Statements under
-"Today" describe the source on the WI-0239 context branch, and each names its file.
+**This document is a design.** Apart from the schema `sdlc-run-record/v1` and its synthetic examples,
+nothing under "Proposed" exists: no run is recorded, and no journal, switch, installer option, command,
+view, export or agent change has been made. Statements under "Today" describe the source on the WI-0373
+context branch.
 
 ## How to read this document
 
 - **Today** marks a statement about the sdlc tooling as it is on the context branch. It names the source
   file, and a function or a section where that helps. Section "The tooling today" lists these facts as
-  T-1 to T-19, and the rest of the document cites them by that number.
-- **Proposed** marks every record, table, script change, option, command and rule that this design
+  T-1 to T-20, and the rest of the document cites them by that number.
+- **Proposed** marks every record, file, script change, option, command and rule that this design
   introduces. None of it is implemented. A proposed element that needs a change to an existing script,
   agent definition or schema says so, so that the size of the later work is visible.
-- Every identifier, hash, price, connection setting and timestamp in an example is synthetic. No real
-  price, hash, run ID or secret appears in this document, because nothing about metrics is committed
-  (principle 2), and that applies to this document too.
-- Two statements come from the request and not from the repository. One is that PostgreSQL is already in
-  use on the machine, by the tasks CLI; the repository holds no tasks CLI, so nothing here describes it
-  beyond that statement. The other is that WI-0181 will be planned again, depending on this work item, after
-  this work item is complete.
+- Every identifier, digest, price, time and figure in an example is synthetic. No real price, hash, run
+  ID or secret appears in this document. The counts in section "What the transcripts hold" are counts of
+  transcripts and of their entries, and are the only measured figures about runs.
+- A statement about Vector names the repository and file it comes from, `vector` or
+  `vector-module-sdlc-metrics`, or says that it comes from a work-item request.
+- One statement comes from WI-0239's request and not from any source read here: PostgreSQL is already in
+  use on the machine, by a tasks CLI. This repository holds no tasks CLI, so nothing here describes it
+  beyond that statement.
 
 ## The folder .docs/metrics/ and its layout
 
-`.docs/metrics/` is the folder for metrics documentation. It is shared by this design and by the
-documentation that WI-0181 (usage statistics for sdlc CLI invocations) writes when it is planned again
-(section "Relation to WI-0181"), so that WI-0181 adds to it and does not create another location.
+`.docs/metrics/` is the folder for metrics documentation. It is shared by this design and by WI-0181's later
+documentation of the statistics of sdlc CLI invocations (section "Relation to WI-0181"), so that such
+documentation adds to it and does not create another location.
 
 ```text
 .docs/metrics/
-  agent-metrics-design.md     this document: the design of the store, run identity, data model,
-                              repositories, installer step, reports and steward access
-  <WI-0181 documentation>     added later by WI-0181 in this folder: what it records for each command
-                              invocation, how that is read and switched on, and its own plan
+  agent-metrics-design.md     this document: the journal, the run record, run identity, outcomes,
+                              repositories, export, reports, steward access and phases
+  <WI-0181 documentation>     added later in this folder: what is recorded for each command
+                              invocation, how that is read and switched on, and its plan
 ```
 
-- The folder has no index file yet. WI-0181 may add a `README.md` that lists both documents when it adds
-  its own; this design does not write one.
+- The folder has no index file yet. Later work may add a `README.md` that lists both documents when it
+  adds its own; this design does not write one.
 - Each document is one topic, in a file named in lower-case words joined by hyphens.
 - Metrics documentation never holds data: no rows, no price values, no real identifiers or credentials.
-- Today `.docs/usage-statistics.md` exists outside this folder (T-16). Moving or replacing it is a decision
-  for WI-0181; this design neither edits nor moves it.
+- The schema of the run record is not in this folder: it is
+  `schemas/sdlc-run-record/v1/sdlc-run-record.schema.json`, beside the other published schemas.
+- Today `.docs/usage-statistics.md` exists outside this folder (T-16). This design neither edits nor moves
+  it.
 
 ## Relation to WI-0181
 
@@ -64,34 +70,31 @@ this repository and in others, with a recommendation and a plan.
 **Today** (T-16), WI-0181 is `complete` on the primary branch and its document
 `.docs/usage-statistics.md` records a plan: a per-invocation JSON record appended to
 `sdlc-usage/commands.jsonl` in the repository's Git common directory, a clone-local Git setting
-`sdlc.usageStatistics` as the toggle, and a read command `sdlc usage report`. That document names WI-0239
-and asks that, once this design is complete, someone decides whether its records move into this store and
-whether the machine-level settings should offer a default for all repositories.
+`sdlc.usageStatistics` as the toggle, and a read command `sdlc usage report`.
 
-This work item does not depend on WI-0181, and does not change its records or its document. The request
-expects the opposite direction: after this work item completes, an operator makes WI-0181 depend on it, and
-WI-0181 is planned again. WI-0181 then reads this document, its own request and record, and writes its
-documentation in this folder.
+This design no longer leaves its implementation to WI-0181: the work items of section "Implementation
+phases" build it. It does not depend on WI-0181, and changes neither its records nor its document.
 
 ### WI-0181 questions this design answers, and those it leaves
 
 The questions are the ones in WI-0181's request (`work-item-request.md`) and its acceptance criteria
 `WI-0181_REQ_001_AC_001`, `WI-0181_REQ_002_AC_001` and `WI-0181_REQ_003_AC_001`, plus the open questions
-of its document.
+of its document. "Left" means left to WI-0181, and, since it is complete, to the work that follows its
+plan.
 
 | Question | Source in WI-0181 | Placed here | What this design says, or leaves |
 | --- | --- | --- | --- |
-| Where are invocation records kept, and how do they sit beside other metrics? | request, "write the document"; `REQ_001_AC_001` ("what is recorded"); document, "Where the records are kept" | Answered | They go in the same store and data model: a reserved table `command_invocations`, keyed like every row by repository ID and machine ID, with a nullable `run_id` that links an invocation to the agent run it happened in (section "Room for command-invocation records"). Importing the existing `commands.jsonl` lines, keyed by repository ID and their `id`, is possible without changing the record. |
-| Which stage and agent ran a command? ("ideally by what stage/agent") | request, "ideally by what stage/agent"; `REQ_001_AC_001` | Answered in part | The claim carries the run ID (section "Run identity"), so an invocation attributed to a claim carries that run ID, and stage, agent, round, model and work item are then joins on `runs`, never copied. How the CLI finds the claim, and the caller kinds for hooks, the state script and people, are left to WI-0181 (its document has a proposal). |
-| What exactly is recorded for each invocation: command, parameters, counting fields? | request; `REQ_001_AC_001` | Left | Only the shared keys and the table slot are fixed here. The record's fields, the rule for which option values may be recorded, and what is never recorded stay WI-0181's. |
-| How are the statistics read? | request; `REQ_001_AC_001` ("how the recorded statistics are read") | Answered in part | There is one report command, `sdlc usage report`, for all metrics (section "Reporting"), with the invocation statistics as a reserved view named `commands`. Its groupings (by command, option, exit code, caller) are left to WI-0181. The report outline there and WI-0181's outline share the same command name and must be merged by WI-0181 (open question 6). |
-| Which toggle options, per repository, in this repository and in others, and which is recommended? | request; `REQ_002_AC_001` | Answered for agent metrics, left for invocations | Section "Machine settings and the per-repository switch" compares where the switch lives and recommends a machine-level entry keyed by repository ID. Whether invocation recording shares that switch or keeps WI-0181's clone-local Git setting is left to WI-0181 (open question 5). |
-| What is the plan to implement the toggle and the statistics? | request; `REQ_002_AC_001` ("the plan to implement it") | Left | This document gives phases for agent metrics (section "Implementation phases"). WI-0181 merges them with its own into one plan and turns the result into work items. |
-| Retention of the records. | document, open question "Retention" | Answered for agent metrics, left for invocations | Agent-run rows are kept without a retention rule in revision 1 (section "Expected volume" gives the sizing). Invocation records are far more numerous than runs, so their retention is WI-0181's. |
-| Should the steward and the dispatcher set a caller marker? | document, open question "The steward and the dispatcher" | Left | Both are runs in this design (the steward has a run ID; the dispatcher does not), so they can be attributed through the run ID. Marker mechanics stay with WI-0181. |
+| Where are invocation records kept, and how do they sit beside other metrics? | request, "write the document"; `REQ_001_AC_001` ("what is recorded"); document, "Where the records are kept" | Answered | Beside the run journal, under the same metrics directory, as a record kind with a schema of its own that carries the repository ID, the machine ID and, when it happened during an agent run, the run ID (section "Room for command-invocation records"). |
+| Which stage and agent ran a command? ("ideally by what stage/agent") | request, "ideally by what stage/agent"; `REQ_001_AC_001` | Answered in part | The claim carries the run ID (section "Run identity"), so an invocation attributed to a claim carries that run ID, and stage, agent, round, model and work item are then joins on the run records, never copied. How the CLI finds the claim, and the caller kinds for hooks, the state script and people, are left. |
+| What exactly is recorded for each invocation: command, parameters, counting fields? | request; `REQ_001_AC_001` | Left | Only the shared keys are fixed here. The record's fields, the rule for which option values may be recorded, and what is never recorded are left. |
+| How are the statistics read? | request; `REQ_001_AC_001` ("how the recorded statistics are read") | Answered in part | There is one report command, `sdlc usage report`, for all metrics (section "Reporting"), with the invocation statistics as a reserved view named `commands`. Its groupings are left. |
+| Which toggle options, per repository, in this repository and in others, and which is recommended? | request; `REQ_002_AC_001` | Answered for agent metrics, left for invocations | Section "Machine settings and the per-repository switch" compares where the switch lives and recommends a machine-level entry keyed by repository ID. Whether invocation recording shares that switch or keeps WI-0181's clone-local Git setting is left (section "Open questions"). |
+| What is the plan to implement the toggle and the statistics? | request; `REQ_002_AC_001` ("the plan to implement it") | Left | This document gives phases for agent metrics only. No work item for recording invocations is named by this design. |
+| Retention of the records. | document, open question "Retention" | Left | Run records are kept without a retention rule in version 1 (section "Expected volume"). Invocation records are far more numerous than runs, so their retention is for the work that records them. |
+| Should the steward and the dispatcher set a caller marker? | document, open question "The steward and the dispatcher" | Left | The steward is a run in this design and has a run ID; the dispatcher is not. Marker mechanics are left. |
 | Should the guard cross-check the claim rule with `agent_type`? | document, open question "The guard's `agent_type`" | Left | This design does not use the guard as a source of any fact. |
-| Do the invocation records move into the store, and does the machine-level setting offer a default? | document, open question "WI-0239" | Answered | Yes, they can move into the store: the table slot, the shared keys and an import keyed by `id` are specified here. A machine-wide default switch is not recommended (section "Machine settings and the per-repository switch"). |
-| Which paths WI-0181 may change, and which gates it passes. | `REQ_003_AC_001` | Not a question for this design | It binds WI-0181's own run; this design only names the folder it writes in. |
+| Do the invocation records move into the store, and does the machine-level setting offer a default? | document, open question "WI-0239" | Answered | They can sit beside the journal with the shared keys, and an import of `commands.jsonl` keyed by repository ID and the line's `id` is possible. A machine-wide default switch is not recommended (section "Machine settings and the per-repository switch"). |
+| Which paths WI-0181 may change, and which gates it passes. | `REQ_003_AC_001` | Not a question for this design | It binds WI-0181's own run. |
 
 ## Principles
 
@@ -99,20 +102,19 @@ The design follows four principles. Each states what the rest of the (proposed) 
 
 ### 1. Deterministic wherever possible
 
-- **Facts are recorded by scripts, never reported by agents.** The writers are the dispatcher's scripts:
-  `sdlc-orchestrator-state.mjs` (the commands the dispatcher runs: `claim`, `release`, `release-ended` and
-  `event`, and `gate-run`, which the agents run), the dispatch classification, `scripts/launch.mjs`, and the installer. The dispatcher session
-  is itself an agent (T-3), so its report of an outcome is not a source. The free text it logs with
-  `event --type agent-finished --detail` is never read as an outcome. What it relays to a script, such as a
-  run ID, is compared by the script, which logs a mismatch and goes ahead (section "Run identity").
+- **Facts are recorded by scripts, never reported by agents.** The writers are sdlc's own code: the
+  commands the dispatcher runs (`claim`, `release`, `release-ended`), the launch and the reconciliation.
+  The dispatcher session is itself an agent (T-3), so its report of an outcome is not a source. The free
+  text it logs with `event --type agent-finished --detail` is never read. What it relays to a script, such
+  as a run ID, is compared by the script, which logs a mismatch and goes ahead (section "Run identity").
 - **Run outcomes are derived, never judged.** An outcome comes from the orchestrator state transitions and
   the Git commits that follow a run (for example the verdict a strategy reviewer committed, the decision of
   the review record committed last, the merge commit an integrator made, a needs-user flag). The rules are
   a table (section "Outcomes"). No agent's opinion of its own run is read.
-- **Records are append-only and immutable.** A row is inserted once and never updated or deleted. A fact
-  that is learned later is a new row (for example a run's end is a separate row from its start). Corrections
-  are new rows with a higher revision that the views resolve.
-- **Reports are pure functions.** A report is a function of the stored rows, the price rows and the
+- **Records are append-only and immutable.** A record is appended once and never updated or deleted. A fact
+  that is learned later is a new record (a run's end is a separate record from its start). Corrections are
+  new records with a higher revision that the reader resolves.
+- **Reports are pure functions.** A report is a function of the journal's records, the price rows and the
   configuration, with an explicit `--as-of` instead of the clock and a total order on its output, so the
   same inputs give byte-identical output. The clock, the machine and the locale are never inputs
   (section "Reporting").
@@ -122,28 +124,27 @@ The design follows four principles. Each states what the rest of the (proposed) 
 
 ### 2. No metrics data in any repository
 
-Nothing about metrics is committed in any repository: no rows, no price table, no credentials, and no
-switch. The store, its settings, the price rows, the retry spool and the per-repository switch live on the
-machine, outside every repository (section "Machine settings and the per-repository switch"). The
-installer's metrics step commits nothing and writes no file inside a repository (section "Installer
-integration"). The thresholds of the rules have defaults that ship as part of the sdlc code and may be
-overridden in the same machine settings file (section "Rule findings it consumes"), so no repository file
-holds any of them either.
+Nothing about metrics is committed in any repository: no records, no price table, no credentials, and no
+switch. The journal, the settings, the price rows, the export's state and the per-repository switch live on
+the machine, outside every repository (section "The run journal"). Nothing of the proposed design writes a
+metrics file inside a repository. The thresholds of the rules have defaults that ship as part of the sdlc
+code and may be overridden in the same machine settings file, so no repository file holds any of them
+either. The schema and its synthetic examples are not data.
 
 ### 3. Opt-in, and a write never blocks dispatch
 
-- The proposed `metricsEnabled` switch decides everything. When it is off, nothing is written and nothing
-  is checked: no store connection, no schema check, no hashing, no transcript read, no spool file. The only
-  thing done is to read the one machine settings file (or find it missing, which means off).
+- The proposed `metricsEnabled` switch decides everything. It is off by default. When it is off, nothing is
+  written and nothing is checked: no hashing, no transcript read, no journal file. The only thing done is
+  to read the one machine settings file (or find it missing, which means off).
 - A failed metrics write never blocks, delays beyond a short bound, or fails a dispatcher command. It is
-  logged as an event and retried, so each run still ends with exactly one record (sections "Delivery,
-  retry and exactly one record" and "Runs that end without a recorded end").
+  logged as an event and retried by reconciliation, so each run still ends with exactly one record of its
+  end (sections "Failed writes and exactly one record" and "Runs that end without a recorded end").
 
 ### 4. Multiple repositories from the start
 
-One store per machine is shared by every repository on it. Every row is keyed by the repository ID, work-item
-IDs are never assumed to be unique across repositories, and repositories pinned to different sdlc versions
-may write to the same store (section "Multiple repositories").
+One journal per machine is shared by every repository on it. Every record is keyed by the repository ID,
+work-item IDs are never assumed to be unique across repositories, and repositories that run different sdlc
+versions may write to the same journal (section "Multiple repositories").
 
 ### What this design never does
 
@@ -152,121 +153,115 @@ levers only report. No rule gates dispatch, caps a run, ends an agent, or refuse
 a cost, a time, an outcome, an identifier or any other figure. Nothing in the design makes `claim` or any
 other dispatcher command refuse an entry or exit non-zero: a run ID that does not match is logged and the
 claim goes ahead (section "Run identity"). A finding is read by the steward, who files a request for the
-user to approve, as today.
+user to approve, as today. Nothing in the design stores prompt or transcript text.
 
 ## The tooling today
 
 These are the facts about the tooling as it is on the context branch. They are the only statements in this
-document that describe the present.
+document that describe the present, together with those of section "What the transcripts hold".
 
-- **T-1. Run records from transcripts.** `.claude/scripts/sdlc-run-usage.mjs` (WI-0096) reads the Claude Code
-  subagent transcripts `<transcripts>/<session>/subagents/agent-<id>.jsonl` whose
-  `agent-<id>.meta.json` names an agent type in `DISPATCHED_AGENTS`: the planner, strategy reviewer,
-  implementer, reviewer, scope-request reviewer, integrator and steward. The stability improver is not in
-  that list. From a transcript it reads only the leading header lines `Repository`, `Work item`, `Stage`,
-  `Round` and `Task` of the first user entry, each entry's timestamp, and per assistant message (counted
-  once per `message.id`) the model and the four counts `input_tokens`, `output_tokens`,
-  `cache_creation_input_tokens` and `cache_read_input_tokens`. A run record holds work item, task, stage,
-  round, agent, one `model` (the first model seen), start and end (the first and last timestamp),
-  `durationMs`, `finished` (`meta.finished === true`), `turns` and the tokens. `usageReport` sums them per
-  agent, stage and work item, with the tier of the work item's last `planning` event. It is read-only and
-  keeps no history. It reads no `tool_use` block. `defaultTranscriptsDirectory` places the transcripts
-  under `~/.claude/projects/<main working tree path with every non-alphanumeric character replaced by "-">`.
-- **T-2. The prompt header.** `buildPrompt` in `.claude/scripts/sdlc-dispatch-preview.mjs` builds each
-  prompt in the classification: `Repository:`, `Primary branch:`, `Work item:`, `Stage:`, then `Round:`
-  only when the item has a round, and further lines for some stages. The steward's and the stability
-  improver's prompts have `Repository:`, `Primary branch:`, `Stage:` and `Completed since the last
-  review:`, and no `Work item:` line. The prompt is built before the claim exists.
+- **T-1. Run usage from transcripts.** `.claude/scripts/sdlc-run-usage.mjs` reads the Claude Code subagent
+  transcripts `<transcripts>/<session>/subagents/agent-<id>.jsonl` whose `agent-<id>.meta.json` names an
+  agent type in `DISPATCHED_AGENTS`: the work-item scorer, planner, strategy reviewer, implementer,
+  reviewer, scope-request reviewer, request acceptor, integrator, rebaser, steward and stability improver.
+  It matches the name exactly, so an agent with a launch suffix (T-17) is not read. From a transcript it
+  reads the header lines `Repository`, `Work item`, `Stage`, `Round` and `Task` of the first user entry,
+  the time stamps, and per assistant message (counted once per `message.id`) the model and the four counts
+  `input_tokens`, `output_tokens`, `cache_creation_input_tokens` and `cache_read_input_tokens`, leaving
+  out messages of the model `<synthetic>`. A run record holds one `model` and `finished`
+  (`meta.finished === true`). It reads no `tool_use` block, is read-only and keeps no history.
+  `defaultTranscriptsDirectory` places the transcripts under `~/.claude/projects/<main working tree path
+  with every non-alphanumeric character replaced by "-">`.
+- **T-2. The prompt header.** `buildPrompt` in `src/core/work-item-dispatch-agents.ts` builds each prompt in
+  the classification: `Repository:`, `Primary branch:`, `Work item:`, `Stage:`, then `Round:` only when the
+  item has a round, and further lines for some stages. The steward's and the stability improver's prompts
+  have `Repository:`, `Primary branch:`, `Stage:` and `Completed since the last review:`, and no `Work
+  item:` line. The prompt is built before the claim exists.
 - **T-3. The dispatch cycle.** `.claude/agents/sdlc-claude-entry.md` (model `sonnet`) is an agent
   definition. For each `start` entry of the classification it runs `sdlc-orchestrator-state.mjs claim
   --work-item <ID> --stage <stage> --agent <agent> [--round <n>]`, starts the agent through the Agent tool
   with the entry's `prompt` exactly and, only when the entry has one, its `model`, and when the agent
-  finishes it runs `release --work-item <ID>` and `event --type agent-finished --work-item <ID> --agent
-  <agent> --detail "<one-line outcome>"`. If a claim is refused (exit 2) it skips the entry. At the start of
-  a session it runs `release-ended`.
+  finishes it runs `release --work-item <ID>` and `event --type agent-finished ... --detail "<one-line
+  outcome>"`. A refused claim (exit 2) skips the entry. At the start of a session it runs `release-ended`.
 - **T-4. Claims.** `claim` (`sdlc-orchestrator-state.mjs`) writes `sdlc-orchestrator/claims/<ID>.json`
-  with `workItemId`, `stage`, `agent`, `round` when given, `entryPid`, `at` and the configuration in
-  force, refuses a second claim for the same work item with exit 2, and logs a `claim` event without the
-  configuration. `--round` must be an integer of at least 1. The steward and the stability improver are
-  claimed under the names `steward` and `stability-improver` (`PSEUDO_WORK_ITEMS`). `release` removes the
+  with `workItemId`, `stage`, `agent`, `round` when given, `entryPid`, `at` and the configuration in force.
+  It refuses with exit 2 when the work item already has a claim or its branch lock is held, and logs a
+  `claim` event without the configuration. `--round` must be an integer of at least 1. The steward and the
+  stability improver are claimed under the names `steward` and `stability-improver`. `release` removes the
   claim and logs a `release` event with `workItemId`, `agent` and `stage`, and no round. `release-ended`
-  removes the claims of a session that has ended (`isStale` in `sdlc-orchestrator-lib.mjs`) and logs one
-  `release-ended` event for each (`workItemId`, `stage`, `agent`, `endedSession`).
-- **T-5. The event log.** `logEvent` (`sdlc-orchestrator-lib.mjs`) appends `{ at, ...event }` as a JSON line to
-  `sdlc-orchestrator/events.jsonl`, swallows every error, and never retries. `gate-run` logs `gate-start`
-  and `gate-end` events with a `runId` (a random UUID), `workItemId`, `agent`, `command`, and for the end
-  `waitMs`, `runMs` and `exitCode`; it has no claim or run identity of the agent run.
+  removes the claims of a session that has ended and logs one `release-ended` event for each
+  (`workItemId`, `stage`, `agent`, `endedSession`).
+- **T-5. The event log.** `logEvent` (`sdlc-orchestrator-lib.mjs`) appends `{ at, ...event }` as a JSON
+  line to `sdlc-orchestrator/events.jsonl` and ignores every error. `gate-run` logs `gate-start` and
+  `gate-end` events with a `runId` (a random UUID), `workItemId`, `agent` and `command`, and at the end
+  `waitMs`, `runMs` and `exitCode`; it has no identity of the agent run.
 - **T-6. Runtime state location.** Runtime state lives in the repository's Git common directory under
-  `sdlc-orchestrator/` (claims, items, events, primary-gates, gate-turns, and for a consumer
-  repository `steward.json`), never in a working tree (header of `sdlc-orchestrator-lib.mjs`).
-- **T-7. The classification.** `classifyRepository` reads committed Git objects and the orchestrator state,
-  and returns `start` entries with `workItemId`, `stage`, `agent`, `round` when there is one, `model` when
-  there is one, `capacity` (`regular` or `reserve`), `prompt`, and the fields `priority`,
-  `effectivePriority`, `priorityFrom`, `unblocks`, `unblocksCount` and `unblocksWeight`. Those values are
-  computed for each classification and never written into a record. A `blocked` item lists the blocking
-  `dependsOn` entries as declared and a reason that names the cause of each foreign entry: `incomplete`,
-  `missing`, `repository unavailable` or `invalid`. A dependency on another repository's work item is
-  read from the primary branch of the checkout the `repositories` registry names (`foreignCauses`), with
-  local Git commands; nothing is fetched. The integrator stages also use the author date of the branch tip
-  as a waiting time (`tipAuthorTime`). The stages are the `ACTIONABLE_STAGES` and `START_ORDER` lists:
-  `plan`, `plan-revise`, `strategy-review`, `plan-integrate`, `implement`, `rework`, `resume`, `review`,
-  `scope-request-review`, `amendment-review`, `integrate`, `steward` and `stability-improver`.
+  `sdlc-orchestrator/` (claims, items, events, primary-gates, gate-turns, and for a consumer repository
+  `steward.json`), never in a working tree (header of `sdlc-orchestrator-lib.mjs`).
+- **T-7. The classification.** `classifyRepository` (`src/core/work-item-dispatch-agents.ts`;
+  `sdlc-dispatch-preview.mjs` is its adapter) reads committed Git objects and the orchestrator state and
+  returns `start` entries with `workItemId`, `stage`, `agent`, `round` and `model` when there is one,
+  `capacity`, `prompt` and ranking fields (`priority`, `effectivePriority`, `unblocks` and related). These
+  are computed for each classification and stored nowhere. Its stages are those of `START_ORDER` (from
+  `plan-integrate` to `score`, among them `rebase` and `accept`), plus `steward` and `stability-improver`.
+  A blocked item names a cause per foreign dependency (`incomplete`, `missing`, `repository unavailable`,
+  `invalid`), read from the primary branch of the checkout the registry names; nothing is fetched.
 - **T-8. The watch.** `.claude/scripts/sdlc-dispatch-watch.mjs` runs the classification on an interval
-  (60 seconds by default, never below 10) and prints a line when what the dispatcher acts on changes.
-- **T-9. State that outcomes could be read from.** The classification reads the strategy review round files
-  `strategy-review/round-<n>.json` committed on the planning branch, with a `verdict` (`accept` or
-  `revise`); the review record committed last on a context branch, whose
-  `task.result.decision` it normalizes (`changes_requested` sends the work item to `rework`); implementation
-  tasks whose status is `implemented`; and, from the orchestrator state, the `planning`, `needsUser`,
-  `scopeRequest`, `amendment`, `handoff` and `reReview` records (`classifyBranch`, `classifyPlanning`,
-  `reviewState` in `sdlc-dispatch-preview.mjs`). `scope-resolve` and `amend-resolve` log a decision of
-  `approved` or `rejected`.
-- **T-10. The installer.** `scripts/install.mjs` runs these steps in order: `installConfig` (the
-  `repositories` entry, `basename(root)` to `root`, in `~/.sdlc/config.json`), hooks (only with `--hooks`),
-  the skill link (only with `--skill`), `installAgents`, `installBinding` and `installGitignore`, and then
-  prints one JSON report with the keys `repositoryRoot`, `config`, `hooks`, `skill`, `agents`, `binding` and
-  `gitignore`. `installConfig` throws on an unreadable or malformed file, which fails the whole run before
-  the later steps. `installBinding` and `installGitignore` are each wrapped so that an exception becomes
-  `{ status: 'refused', reason }` and the other steps still run; the exit status stays 0. The binding commits
-  `.sdlc/version.json` and six entry scripts on `main` or `master` only. Options are parsed before anything
-  changes, and an unknown option fails with nothing changed (`parseArguments`).
-- **T-11. Closed configuration.** The sdlc CLI configuration is closed: `assertConfig`
-  (`src/core/configuration.ts`) accepts only `schema`, `repositoryRoot`, `schemaRegistryRoot` and
-  `repositories` in `~/.sdlc/config.json` (and the other two layers), and throws `Unsupported sdlc config
-  property` for any other; `schemas/sdlc-config/v1/sdlc-config.schema.json` has `additionalProperties:
-  false`. The orchestrator configuration is closed the same way: `validateConfig`
-  (`sdlc-orchestrator-lib.mjs`) rejects any key that is not in `DEFAULT_CONFIG`. Its layers are the sdlc
-  file, the target repository's committed `.claude/sdlc-orchestrator.json`, and `launch.mjs` options.
-- **T-12. Repository ID.** `repositoryIdentifier` (`src/core/global-reference.ts`; the classification has
-  the same rule) is the normalized `remote.origin.url` (scheme, `git@`, a trailing `.git` and slashes
-  removed), otherwise `local/<basename of the root>`.
-- **T-13. The registry.** The installer's `repositories` entry is keyed by the directory name, so two
-  repositories with the same directory name share one entry and the last one installed wins
-  (`installConfig` overwrites the entry of the same name; SKILL.md section 7 says the same).
-- **T-14. The steward.** `.claude/agents/sdlc-steward.md` takes one lock, `steward`, that is held across
-  every repository (`lockDirectory` in `sdlc-orchestrator-lib.mjs`), reads the event log of "every
-  repository that uses sdlc", improves the agent definitions in the sdlc repository, files requests only
-  for the sdlc repository, and commits nothing in a consumer repository. The steward state of the sdlc
-  repository is `~/.sdlc/steward/state.json`; a consumer's is `steward.json` in its Git common directory
-  (`stewardStateFile`). Its tools are `Read, Grep, Glob, Bash, Edit, Write` under a guard hook.
-- **T-15. Versions.** `package.json` has `version` 1.0.0, and SKILL.md section 7 says the pin
-  `.sdlc/version.json` binds a repository to a `package.json` version that does not change with every merge.
-  The entry scripts of a bound repository run only when the pin, the checkout's `package.json` version and
-  `bin/cli.js --version` are the same, so on one machine a bound repository runs the sdlc checkout that
-  `~/.claude/agents` links into, at that version.
+  (60 seconds by default, never below 10).
+- **T-9. State that outcomes could be read from.** Strategy review rounds
+  (`strategy-review/round-<n>.json` on the planning branch, with a `verdict` of `accept` or `revise`); the
+  review record committed last on a context branch, with a `decision` such as `changes_requested`; the
+  status of implementation tasks; the score record `work-item-score.json` that the scorer commits on the
+  planning branch; the acceptance that the request acceptor records with `sdlc work-item accept` or
+  `reject`; the rebase that the rebaser makes on a context branch; and, in the orchestrator's item state,
+  `planning`, `needsUser` (set by `flag` and by the rejection of a scope, amendment or escalation
+  request), `scopeRequest`, `amendment`, `handoff`, `reReview` and open escalations. `steward-reviewed`
+  and `stability-reviewed` log events of those names.
+- **T-10. The installer.** A default run of `scripts/install.mjs` builds and installs a bundle of `HEAD`,
+  installs the shim, registers the repository in `~/.sdlc/registry.json`, installs the Git hooks and adds
+  `.claude/.scratch/` to the repository's `info/exclude`; it commits nothing without `--bind`.
+  `--link-source` is the rollback that links `~/.claude/agents` to the checkout instead. It prints a JSON
+  report with the schema `sdlc-install-report/v1`, and an unknown option changes nothing and fails.
+- **T-11. Closed configuration.** One function resolves the configuration from six layers: the shipped
+  `config/defaults.json`, `<sdlc home>/config.json`, the per-user repository file
+  `<sdlc home>/repositories/<slug>-<id8>/config.json`, the committed `.sdlc/config.json` (team policy keys
+  only), the directory `SDLC_CONFIG` names, and the options of `launch.mjs` (schema `sdlc-config/v2`,
+  SKILL.md section 7). The schema is closed: an unknown key in any layer makes `launch.mjs` exit 1.
+- **T-12. Two repository identities.** The registry and the binding use an opaque ID of 32 lowercase
+  hexadecimal characters (`src/core/repository-identity.ts`): the `repositoryId` of the committed
+  `.sdlc/binding.json` on the primary branch, otherwise the first 32 characters of the SHA-256 of the
+  normalized origin URL, otherwise of the path of the repository's root. `repositoryIdentifier`
+  (`src/core/global-reference.ts`, with a copy in the classification) is the older identity, the normalized
+  origin URL or `local/<directory name>`, and is still what a cross-repository `dependsOn` entry names.
+- **T-13. The registry.** `~/.sdlc/registry.json` (schema `sdlc-registry/v1`) maps each opaque repository
+  ID to the roots of its checkouts.
+- **T-14. The steward.** `.claude/agents/sdlc-steward.md` takes one lock across every repository
+  (`<sdlc home>/steward/sdlc-steward.lock/`), reads the event log of each repository of the registry,
+  edits agent definitions only in the sdlc source repository named by `sdlcSourceRepository` (without one
+  it only drafts proposals), and keeps the state of the sdlc repository in `<sdlc home>/steward/state.json`
+  and of a consumer in `steward.json` in its Git common directory.
+- **T-15. Versions and bundles.** `package.json` has `version` 0.20.0, which does not change with every
+  merge. A bundle has an ID `<version>-<12 hexadecimal characters>` computed from its content, and a
+  repository can be bound to one.
 - **T-16. WI-0181 and its document.** WI-0181 is `complete`, and `.docs/usage-statistics.md` records its
   plan (section "Relation to WI-0181").
-- **T-17. Live agent definitions.** The agent definitions are read through the symlink
-  `~/.claude/agents` to `<sdlc>/.claude/agents/`, so every repository uses the definitions of that
-  checkout, and the steward edits them in place when no agent of that type runs (`sdlc-steward.md`,
-  `installAgents` in `install.mjs`).
+- **T-17. The definitions a session loads.** A launch of a bundle makes Claude Code read the definitions of
+  `<sdlc home>/<bundle id>/.claude/agents` (`scripts/launch.mjs`). The bundle build
+  (`scripts/build-bundle.mjs`) takes the bytes committed at `HEAD`, replaces the `{{SDLC_HOME}}`
+  placeholder and the derivation of the sdlc root in them, and lists in `bundle.json` the `sha256` of the
+  committed bytes and the `installedSha256` of the shipped ones. A launch from a source checkout reads
+  the checkout's definitions through `~/.claude/agents`, or, for the sdlc repository when that is not a
+  link, through copies whose names carry the suffix `-dev-<8 hexadecimal characters>`. There is no
+  per-repository override of a definition yet.
 - **T-18. No metrics code exists.** The CLI has no `usage` command (`src/cli/commands/` holds none); the
-  only reader of run usage is `sdlc-orchestrator-state.mjs usage`. No script reads a `metricsEnabled`
-  setting, writes a store, or computes a hash of an agent definition.
+  reader of run usage is `sdlc-orchestrator-state.mjs usage`. No script reads a `metricsEnabled` setting,
+  writes a run record, or records the digest of the definition a run used.
 - **T-19. The agent guard.** `.claude/hooks/sdlc-agent-guard.mjs` is the PreToolUse hook that each agent
   definition names. Its header calls it "a best-effort backstop, not a sandbox": shell redirection,
-  indirect writes and scripts that call Git are not analysed. Among the rules that hold for every agent,
-  `checkSharedConfig` blocks a command that writes the shared repository's Git configuration.
+  indirect writes and scripts are not fully analysed.
+- **T-20. The follow-up work items.** On the primary branch WI-0369 (load per-repository definition
+  overrides) is `planned`, and WI-0370 (show and record the definitions in force) and WI-0374 to WI-0380
+  are requests that have no work-item record yet.
 
 ## Run identity
 
@@ -298,11 +293,11 @@ refinement of the format must keep both:
    lost, so a restarted or cancelled run never overwrites another run's record.
 
 The run ID is unique within one repository. Because work-item IDs are not unique across repositories
-(principle 4), a run is identified in the store by the pair repository ID and run ID.
+(principle 4), a run is identified by the pair repository ID and run ID.
 
 ### Who creates it, and where it appears
 
-The run ID has to reach the prompt, the claim, the events and the rows. T-2 and T-3 constrain how: the
+The run ID has to reach the prompt, the claim, the events and the records. T-2 and T-3 constrain how: the
 prompt is built in the classification before any claim, and the dispatcher session that relays it is an
 agent. **Proposed**, in this order:
 
@@ -310,241 +305,592 @@ agent. **Proposed**, in this order:
    more than the last attempt number recorded for `<subject>-<stage>-r<round>`, and `<unix-ms>` from the
    clock at classification. The entry gets the fields `runId` and `attemptKey`, and the prompt gets a header
    line `Run: <run ID>` after `Stage:` and `Round:`. Since the dispatcher passes the prompt exactly, the ID is
-   in the transcript's first user entry, where `sdlc-run-usage.mjs` reads header lines. A `Run` header would
-   be read with a shape check like the others (T-1).
+   in the transcript's first user entry, where `sdlc-run-usage.mjs` reads header lines (T-1).
 2. **`claim` compares the relayed ID and never refuses.** When metrics are on and the start entry carries a
    run ID, `claim` gets `--run-id <id>` and compares it with its own arguments. Nothing in this comparison
    changes the exit status, writes less than `claim` writes today, or stops the agent from starting.
    - **A match is used.** The ID matches the grammar, its subject, stage and round equal `--work-item`,
      `--stage` and `--round`, and `<n>` is the next attempt number. The claim records the relayed ID as the
      run's ID.
-   - **A mismatch is logged and the claim goes ahead.** The ID does not match the grammar, its subject,
-     stage or round differ from the claim's arguments, or `<n>` is not the next attempt number, which is what
-     a stale or duplicated `start` entry looks like. `claim` logs a `metrics-run-id-mismatch` event that names
-     the relayed ID and the reason, and continues exactly as it does without metrics. It records its own run
-     ID, built from its arguments: `<subject>`, `<stage>` and `<round>` from the claim, `<n>` as the next
-     attempt number and `<unix-ms>` from its clock. The run therefore still has exactly one start row, and
-     the relayed ID is kept in the start row as `prompt_run_id` so that the reconciliation pass (section
-     "Runs that end without a recorded end") finds the start row of a transcript whose `Run` header is that
+   - **A mismatch is logged and the claim goes ahead.** `claim` logs a `metrics-run-id-mismatch` event that
+     names the relayed ID and the reason, records its own run ID built from its arguments (`<n>` as the next
+     attempt number, `<unix-ms>` from its clock), and puts the relayed ID in the start record as
+     `promptRunId`, so that reconciliation finds the start record of a transcript whose `Run` header is that
      ID and does not add a second one.
    - **Any other problem also goes ahead.** An unreadable or unwritable counter file, or any other error in
      the comparison, lets the claim go ahead with no run ID recorded and logs a `metrics-claim-unchecked`
-     event. A missing run ID is a gap in the metrics, never a reason to stop dispatch; the reconciliation pass
-     records a start row from the transcript's `Run` header when there is one.
+     event. A missing run ID is a gap in the metrics, never a reason to stop dispatch; reconciliation records
+     a start record from the transcript's `Run` header when there is one.
    - **It exists only when metrics are on.** With metrics off the classification mints no ID, the dispatcher
      passes no `--run-id`, and `claim` behaves as it does today (T-4).
-   - **No metrics code refuses a claim.** A claim is refused today only when something already holds the work
-     item (T-4), and that is the only refusal. The comparison is a record of what happened, not a rule about
-     identity, cost, time, outcome or quality.
+   - **No metrics code refuses a claim.** The refusals of T-4 stay the only ones.
    The attempt counter is a small file per subject, `sdlc-orchestrator/attempts/<subject>.json`, written
-   only by `claim` with the existing atomic write (`writeJsonFile`), so claims for different work items never
-   contend. A claim is already exclusive per work item (T-4).
-3. **The claim holds the ID.** `claims/<ID>.json` gets `runId`, `promptRunId` (when it differs), `attemptKey`
-   and the hashes of section "Recorded facts". `release` and every script that looks up the claim read the ID from the claim, so
-   they need no relayed value.
+   only by `claim` with the existing atomic write, so claims for different work items never contend.
+3. **The claim holds the ID.** `claims/<ID>.json` gets `runId`, `promptRunId` (when it differs),
+   `attemptKey` and the facts of the start record. `release` reads the ID from the claim, so it needs no relayed value.
 4. **The events carry it.** The `claim`, `release` and `release-ended` events get `runId` (and `release` the
-   round it lacks today), and `gate-start` and `gate-end` get the `runId` of the claim of their work item
-   when one exists, under the name `agentRunId`, because they already have a `runId` of their own (the
-   UUID of the gate run, T-5).
-5. **Every row carries it.** Every metrics row of a run has `run_id`; rows that are not about a run
-   (installer registrations, prices) have none.
+   round it lacks today), and `gate-start` and `gate-end` get the run ID of the claim of their work item
+   when one exists, under the name `agentRunId`, because they already have a `runId` of their own (T-5).
+5. **Every record carries it.** Every run record has `runId`.
 
-**What this cannot see.** If the dispatcher session never calls `claim`, nothing is recorded for that agent
-start, because a script never ran. The reconciliation pass (section "Runs that end without a recorded
-end") also looks for transcripts whose `Run` header has no start row, and records them with
-`source = 'transcript'`, so the loss is bounded to a run whose transcript is also absent.
+**What this cannot see.** If the dispatcher session never calls `claim`, no start record is written, because
+a script never ran. Reconciliation also looks for transcripts whose `Run` header has no start record, and
+records them with `source` `transcript`, so the loss is bounded to a run whose transcript is also absent.
 
 ## Recorded facts and data model
 
-All of this is **proposed**. Column names are in `snake_case`; times are integer Unix milliseconds in UTC;
-money is an integer number of micro-units of one currency per million tokens (no floating point anywhere
-in the stored rows or in the arithmetic of a report); every table has `repository_id`, `machine_id`,
-`recorded_at` (the writer's clock when the row was inserted, used only for `--as-of`) and `writer_version`
-(section "Mixed sdlc versions"). Nothing in a row is free text from an agent.
+All of this is **proposed**, except the schema itself.
 
-### Identity tables
+### The contract: sdlc-run-record/v1
 
-- `repositories(repository_id, name, registered_at)` records a repository that an install registered.
-  `repository_id` is what `repositoryIdentifier` gives (T-12), `name` is the directory name for readability.
-  No path and no host name is stored.
-- `machines(machine_id, registered_at)`. `machine_id` is a random UUID that the installer creates once, in
-  the machine settings file. It is never a host name or user name.
+The JSON Schema `sdlc-run-record/v1` is in `schemas/sdlc-run-record/v1/sdlc-run-record.schema.json`, with
+the `$id` `https://schemas.handschuh.dev/sdlc/run-record/v1`. sdlc owns it. It is **the only contract
+between the journal, the reports and any export**: the journal holds records of it, the reports read
+records of it, and the export sends records of it unchanged. It holds synthetic examples, and synthetic
+records that validate are under `tests/fixtures/sdlc-run-record/`.
 
-### runs
+A record is one JSON object. It is closed: a member the schema does not name is rejected, at the root and in
+every object, and every string and every name used as a key has a constrained form, so that prompt text,
+transcript text and absolute paths cannot be stored in it. Times are integer milliseconds since the Unix
+epoch, UTC.
 
-A run has two rows, so that every row can be immutable.
+There are three forms of a record:
 
-- `run_starts`, written by `claim`: `run_id`, `prompt_run_id` (the ID the prompt carried when it differs from
-  `run_id`, otherwise null), `attempt_key`, `subject`, `work_item_id` (null for the two work-item-less runs), `stage`, `round`, `attempt`, `agent`, `model_requested` (the entry's `model` when it
-  had one, otherwise the `model` of the agent definition's front matter), `definition_hash`,
-  `definition_bytes`, `config_hash`, `sdlc_version`, `sdlc_commit`, `started_at`, `stage_start_state` (the
-  facts of the outcome table that the stage reads, as they were at the claim), `source` (`claim` or
-  `transcript`).
-  - `definition_hash` is the SHA-256 of the bytes of `<sdlc checkout>/.claude/agents/<agent>.md`, which is
-    what the symlink gives every repository (T-17). It is taken at claim time, which is the definition the
-    run starts with.
-  - `config_hash` is the SHA-256 of the canonical JSON (keys sorted) of the configuration the claim pins
-    (T-4), so a change of a cap, model, round limit or gate list is visible as a new hash.
-  - `sdlc_version` is the `package.json` version, and `sdlc_commit` the commit of the sdlc checkout whose
-    script ran. The version alone is too coarse: it stays the same across merges (T-15).
-- `run_ends`, written once per run by `release`, `release-ended` or reconciliation: `run_id`, `ended_at`
-  (the script's clock at release), `last_activity_at` (the last transcript timestamp, when one is found),
-  `transcript_found`, `transcript_finished` (the `finished` flag T-1 reads), `outcome`, `outcome_source`
-  (which table row below it was derived from), `transition_kind`, `transition_ref` (a commit ID, a round
-  file or an event time), `closed_by` (`release`, `release-ended`, `reconciliation`).
-  A uniqueness rule on (`repository_id`, `run_id`) makes the insert idempotent and gives a run at most one
+- the **start record** (`kind` `started`), written when a run is claimed;
+- the **finished record** (`kind` `finished`, `revision` 1), written when it ends, complete in itself: it
+  repeats every fact of the start that a report needs;
+- a **correction** (`kind` `finished`, `revision` 2 or higher, with `correction`), a complete record of the
+  same run that replaces the records of lower revisions.
+
+A start record and a finished record of one run are two records and not two versions of one.
+
+| Member | In | Value |
+| --- | --- | --- |
+| `schema` | all | the `$id` above |
+| `kind` | all | `started`, `finished` |
+| `repositoryId` | all | 32 lowercase hexadecimal characters (section "The work item and its scores") |
+| `machineId` | all | a random UUID of the machine that recorded the run; never a host or user name |
+| `runId` | all | the run ID |
+| `promptRunId` | optional | the ID the prompt carried, only when it differs from `runId` |
+| `attempt` | all | the attempt number `<n>`, at least 1 |
+| `agent` | all | the plain name of one of the eleven dispatched agents, without a launch suffix: `sdlc-work-item-scorer`, `sdlc-planner`, `sdlc-strategy-reviewer`, `sdlc-implementer`, `sdlc-reviewer`, `sdlc-scope-request-reviewer`, `sdlc-request-acceptor`, `sdlc-integrator`, `sdlc-rebaser`, `sdlc-steward`, `sdlc-stability-improver` |
+| `stage` | all | `plan-integrate`, `integrate`, `rebase`, `review`, `strategy-review`, `scope-request-review`, `amendment-review`, `rework`, `resume`, `implement`, `plan-revise`, `accept`, `plan`, `score`, `steward`, `stability-improver` |
+| `round` | all | the round, `0` when the stage has none |
+| `startedAt`, `recordedAt` | all | when the run started, and when this record was written |
+| `source` | all | `claim`, or `transcript` for a record taken from a transcript alone |
+| `writerVersion` | all | the sdlc version of the code that wrote the record |
+| `sdlcVersion`, `sdlcCommit` | all | the version and commit the run was claimed with, or `unknown` |
+| `configHash` | all | the SHA-256 of the canonical JSON (keys sorted) of the configuration the claim pinned (T-4), or `unknown` |
+| `requestedModel` | all | the `model` of the start entry, otherwise of the definition, or `unknown` |
+| `definition` | all | `unknown`, or `digest`, `baseDigest`, `source` (`stock`, `override`, `draft`) and `bytes` |
+| `bundle` | all | a bundle ID, `none` (a launch from a source checkout) or `unknown` |
+| `experiment` | optional | `experimentId` and `variant`, both or neither |
+| `workItem` | all | `none` for a run without a work item, or its `id` and `scores`: `complexity`, `risk` and `levelOfEffort`, each `routine`, `moderate` or `high`, or `unscored` |
+| `stateAtStart` | start | `unknown`, or `workItemStatus` (`planned`, `accepted`, `active`, `blocked`, `implemented`, `implemented-unproven`, `complete`, `deferred`, `withdrawn`, `abandoned`, `none` or `unknown`) and `primaryCommit`, `planningCommit`, `contextCommit` (each a commit, `none` or `unknown`) |
+| `revision` | finished, correction | `1` for the finished record, at least `2` for a correction |
+| `correction` | correction | `reason`: `transcript-grew`, `evidence-found` or `recording-defect` |
+| `endedAt` | finished, correction | when the run ended |
+| `lastActivityAt` | finished, correction | the last time stamp of the transcript, or `unknown` |
+| `transcript` | finished, correction | `normal-end`, `api-error`, `no-normal-end` or `missing` |
+| `outcome` | finished, correction | `accepted`, `revise`, `advanced`, `flagged`, `blocked`, `cancelled`, `crashed`, `abandoned` |
+| `transition` | finished, correction | `none`, or `kind` with a `commit` (`strategy-round`, `review-record`, `acceptance-decision`, `score-record`, `planning-commits`, `implementation-commits`, `rebased-branch`, `merge-commit`, `work-item-status`), or `kind` with a time `at` (`scope-decision`, `amendment-decision`, `flag`, `steward-reviewed`, `stability-reviewed`) |
+| `closedBy` | finished, correction | `release`, `release-ended` or `reconciliation` |
+| `tokens` | finished, correction | `unknown`, or per model name `turns`, `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens` |
+| `toolCalls` | finished, correction | `unknown`, or the number of calls per tool name |
+
+`unknown` differs from zero: `tokens` of `{}` or counts of `0` say that nothing was used; `unknown` says
+that it was not determined. A record that leaves a required member out is rejected.
+
+Synthetic examples of the three forms (each is also a fixture):
+
+```json
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/run-record/v1",
+  "kind": "started",
+  "repositoryId": "0123456789abcdef0123456789abcdef",
+  "machineId": "00000000-0000-4000-8000-000000000001",
+  "runId": "WI-0000-implement-r0-1-1700000000000",
+  "attempt": 1,
+  "agent": "sdlc-implementer",
+  "stage": "implement",
+  "round": 0,
+  "startedAt": 1700000000000,
+  "recordedAt": 1700000000100,
+  "source": "claim",
+  "writerVersion": "0.0.0",
+  "sdlcVersion": "0.0.0",
+  "sdlcCommit": "5555555555555555555555555555555555555555",
+  "configHash": "4444444444444444444444444444444444444444444444444444444444444444",
+  "requestedModel": "example-model",
+  "definition": {
+    "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+    "baseDigest": "1111111111111111111111111111111111111111111111111111111111111111",
+    "source": "stock",
+    "bytes": 1000
+  },
+  "bundle": "0.0.0-000000000000",
+  "workItem": {
+    "id": "WI-0000",
+    "scores": {
+      "complexity": "moderate",
+      "risk": "routine",
+      "levelOfEffort": "high"
+    }
+  },
+  "stateAtStart": {
+    "workItemStatus": "active",
+    "primaryCommit": "5555555555555555555555555555555555555555",
+    "planningCommit": "none",
+    "contextCommit": "5555555555555555555555555555555555555555"
+  }
+}
+```
+
+```json
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/run-record/v1",
+  "kind": "finished",
+  "repositoryId": "0123456789abcdef0123456789abcdef",
+  "machineId": "00000000-0000-4000-8000-000000000001",
+  "runId": "WI-0000-implement-r0-1-1700000000000",
+  "attempt": 1,
+  "agent": "sdlc-implementer",
+  "stage": "implement",
+  "round": 0,
+  "startedAt": 1700000000000,
+  "recordedAt": 1700000060100,
+  "source": "claim",
+  "writerVersion": "0.0.0",
+  "sdlcVersion": "0.0.0",
+  "sdlcCommit": "5555555555555555555555555555555555555555",
+  "configHash": "4444444444444444444444444444444444444444444444444444444444444444",
+  "requestedModel": "example-model",
+  "definition": {
+    "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+    "baseDigest": "1111111111111111111111111111111111111111111111111111111111111111",
+    "source": "stock",
+    "bytes": 1000
+  },
+  "bundle": "0.0.0-000000000000",
+  "workItem": {
+    "id": "WI-0000",
+    "scores": {
+      "complexity": "moderate",
+      "risk": "routine",
+      "levelOfEffort": "high"
+    }
+  },
+  "revision": 1,
+  "endedAt": 1700000060000,
+  "lastActivityAt": 1700000059000,
+  "transcript": "normal-end",
+  "outcome": "advanced",
+  "transition": {
+    "kind": "implementation-commits",
+    "commit": "5555555555555555555555555555555555555555"
+  },
+  "closedBy": "release",
+  "tokens": {
+    "example-model": {
+      "turns": 12,
+      "inputTokens": 100,
+      "outputTokens": 200,
+      "cacheReadTokens": 300,
+      "cacheWriteTokens": 400
+    },
+    "example-advisor-model": {
+      "turns": 1,
+      "inputTokens": 10,
+      "outputTokens": 20,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0
+    }
+  },
+  "toolCalls": {
+    "Bash": 7,
+    "advisor": 1
+  }
+}
+```
+
+A correction of that record repeats every member, with `revision`, `recordedAt`, the corrected values and
+the reason:
+
+```json
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/run-record/v1",
+  "kind": "finished",
+  "repositoryId": "0123456789abcdef0123456789abcdef",
+  "machineId": "00000000-0000-4000-8000-000000000001",
+  "runId": "WI-0000-implement-r0-1-1700000000000",
+  "attempt": 1,
+  "agent": "sdlc-implementer",
+  "stage": "implement",
+  "round": 0,
+  "startedAt": 1700000000000,
+  "recordedAt": 1700000061100,
+  "source": "claim",
+  "writerVersion": "0.0.0",
+  "sdlcVersion": "0.0.0",
+  "sdlcCommit": "5555555555555555555555555555555555555555",
+  "configHash": "4444444444444444444444444444444444444444444444444444444444444444",
+  "requestedModel": "example-model",
+  "definition": {
+    "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+    "baseDigest": "1111111111111111111111111111111111111111111111111111111111111111",
+    "source": "stock",
+    "bytes": 1000
+  },
+  "bundle": "0.0.0-000000000000",
+  "workItem": {
+    "id": "WI-0000",
+    "scores": {
+      "complexity": "moderate",
+      "risk": "routine",
+      "levelOfEffort": "high"
+    }
+  },
+  "revision": 2,
+  "endedAt": 1700000060000,
+  "lastActivityAt": 1700000059000,
+  "transcript": "normal-end",
+  "outcome": "advanced",
+  "transition": {
+    "kind": "implementation-commits",
+    "commit": "5555555555555555555555555555555555555555"
+  },
+  "closedBy": "release",
+  "tokens": {
+    "example-model": {
+      "turns": 13,
+      "inputTokens": 110,
+      "outputTokens": 220,
+      "cacheReadTokens": 330,
+      "cacheWriteTokens": 440
+    },
+    "example-advisor-model": {
+      "turns": 1,
+      "inputTokens": 10,
+      "outputTokens": 20,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0
+    }
+  },
+  "toolCalls": {
+    "Bash": 7,
+    "advisor": 1
+  },
+  "correction": {
+    "reason": "transcript-grew"
+  }
+}
+```
+
+### Identity, duplicates and corrections
+
+- The members that **identify** a record are `repositoryId`, `runId`, `attempt`, `kind` and `revision` (a
+  start record has no revision).
+- **The same record twice counts once.** Two records with the same identity and the same content are one.
+  `recordedAt` takes no part in this comparison; of copies that differ only in it, the earliest one counts
+  for `--as-of`.
+- **The same identity with other content is reported** as a conflict. The one recorded earliest counts
+  (ties are broken by the byte order of the canonical JSON), so the result does not depend on the order in
+  which files are read.
+- **The highest revision counts.** For the end of a run, the finished record and its corrections are
+  grouped by `repositoryId`, `runId` and `attempt`, and the one with the highest `revision` is the run's
   end.
-- The view `runs_v1` joins them; a run with no end row has outcome `open`, and that is a view value, not a
-  stored one.
+- **No record is ever rewritten**, removed or edited.
+
+### Versions
+
+A record names its schema version in `schema`, and the schema rejects a record that names another version or
+none. A published version does not change: a change of the contract, including a new agent, stage, outcome
+or reason in a closed list, is a new version with a new `$id`. One journal can hold records of several
+versions, because repositories run different sdlc versions (section "Multiple repositories"). A reader
+reports and counts the records of a version it does not know, instead of dropping them.
+
+### The definition that ran
+
+A record names what the session really loaded, not what a file of an sdlc checkout holds when the run is
+recorded.
+
+- **`digest`** is the SHA-256 of the bytes of the definition's source text, and `bytes` is their number:
+  - `stock`: the bytes of `.claude/agents/<agent>.md` as committed, before any replacement. For a bundle
+    this is the `sha256` that `bundle.json` lists for the file, not `installedSha256` (T-17), so one text
+    has one digest on every machine and in every bundle that holds it. For a launch from a source checkout
+    it is the SHA-256 of the file the session loaded, and for a suffixed development copy that of the file
+    the copy was made from, not of the rewritten copy.
+  - `override`: the committed bytes of `.sdlc/agent-overrides/<agent>.md` of the primary branch, before the
+    placeholder that WI-0369 proposes is resolved.
+  - `draft`: the committed bytes of `.sdlc/agent-override-drafts/<agent>/<variant>.md` (WI-0380's request).
+- **`baseDigest`** is the digest of the stock definition the text was made from: for `stock` it is the
+  definition's own digest; for `override` and `draft` it is the digest the file records (WI-0369's request
+  says that an override records it). WI-0369 plans no override digest for a stock definition; the record
+  writes the base digest in both members then.
+- **Where the values come from.** WI-0370's request has the event log record, at session start, every
+  agent's digest, base digest and source. The claim takes the entry of its agent for its session from
+  there, or from the same resolver of WI-0369 that launched the session. Until that can tell it, and for a
+  session that sdlc did not launch, `definition` is `unknown`. Nothing in this design reads a
+  `~/.claude/agents` link to find a definition.
+- **`bundle`** is the ID of the bundle the session ran from, `none` for a launch from a source checkout,
+  and `unknown` when it was not determined.
+- **`experiment`** is set only for a run of an experiment of WI-0380, with its identifier and variant.
+
+### The work item and its scores
+
+- **`repositoryId`** is the identity that sdlc's registry uses (T-12, T-13): an opaque 32-character ID. It
+  is no longer the normalized origin URL, so a record holds neither a repository's name nor its URL.
+- **`workItem.id`** is the work-item ID; it is not unique across repositories. A run without a work item,
+  as of the steward, says `none`.
+- **`workItem.scores`** are `complexity`, `risk` and `levelOfEffort` of
+  `.docs/work-items/<ID>/work-item-score.json`. They are read **when a record is written** (the start record
+  at the claim, the finished record at the end), **from a commit**: the tip of the primary branch when it
+  holds the file, otherwise the tip of the planning branch. A working tree is never read.
+- A work item counts as **unscored** when neither commit holds a score record that validates against
+  `work-item-score/v1`: then `scores` is `unscored`, and never a part of the three. The start record of a
+  `score` run is normally `unscored` and its finished record scored.
+- Figures can be split by each of the three scores, and unscored work items are a group of their own,
+  never mixed into a level.
 
 ### Outcomes
 
-The request names the outcomes accepted, revise, flagged, blocked, cancelled, crashed and abandoned, or a
-refinement. The refinement here adds `advanced`, for a run whose job is to produce something that a later run
-judges, so that "accepted" keeps its meaning of a verdict. The outcome is a function of two things that
-scripts can read: the run's stage and the state transitions and commits between the claim and the end.
+The request of WI-0239 names the outcomes accepted, revise, flagged, blocked, cancelled, crashed and
+abandoned, or a refinement. The refinement adds `advanced`, for a run whose job is to produce something
+that a later run judges, so that "accepted" keeps its meaning of a verdict. The outcome is a function of
+two things that scripts can read: the run's stage and the state transitions and commits between the claim
+(`stateAtStart`) and the end, together with how the transcript ends.
 
 | Outcome | Meaning | Derived from |
 | --- | --- | --- |
-| `accepted` | A judging run's verdict was to go on. | `strategy-review`: a `round-<n>.json` committed with `verdict` `accept`. `review`: the review record committed last has a decision other than `changes_requested`. `scope-request-review` and `amendment-review`: `scope-resolve` or `amend-resolve` logged `approved`. |
-| `revise` | A judging run's verdict was to send the work back. | `strategy-review`: `verdict` `revise`. `review`: decision `changes_requested`. Scope and amendment review: `rejected`. |
-| `advanced` | A producing run left the committed state its stage exists to leave. | `plan`, `plan-revise`: commits on the planning branch after the claim. `implement`, `rework`, `resume`: commits on the context branch after the claim, and the implementation tasks `implemented`. `plan-integrate`, `integrate`: a merge commit on the primary branch after the claim. `steward`, `stability-improver`: the `steward-reviewed` or `stability-reviewed` event after the claim. |
-| `flagged` | The work item was flagged for the user during the run. | The `needsUser` record in the item state has a time after the claim. It is set by `flag`, and also by the rejection of a scope or amendment request (`scope-resolve`, `amend-resolve`). |
-| `blocked` | The run stopped on a precondition without changing anything. | No transition of any row above, no flag, and a transcript whose `finished` is true. |
+| `accepted` | A judging run's verdict was to go on. | `strategy-review`: a `round-<n>.json` committed with `verdict` `accept`. `review`: the review record committed last has a decision other than `changes_requested`. `scope-request-review` and `amendment-review`: the request was resolved `approved`. `accept`: the request's acceptance was recorded as accepted. |
+| `revise` | A judging run's verdict was to send the work back, or to turn it down. | `strategy-review`: `verdict` `revise`. `review`: decision `changes_requested`. Scope and amendment review: `rejected`. `accept`: the request was rejected. |
+| `advanced` | A producing run left the committed state its stage exists to leave. | `score`: the score record committed on the planning branch after the claim. `plan`, `plan-revise`: commits on the planning branch after the claim. `implement`, `rework`, `resume`: commits on the context branch after the claim, and the implementation tasks `implemented`. `rebase`: the context branch rebased onto the tip of the primary branch. `plan-integrate`, `integrate`: a merge commit on the primary branch after the claim. `steward`, `stability-improver`: the `steward-reviewed` or `stability-reviewed` event after the claim. |
+| `flagged` | The work item was flagged for the user during the run. | The `needsUser` record in the item state has a time after the claim (T-9), or the run opened an escalation. |
+| `blocked` | The run stopped on a precondition without changing anything. | No transition of any row above, no flag, and a transcript that ends normally. |
 | `cancelled` | The run did not end on its own account. | The claim was closed by `release-ended` (the dispatcher session ended, T-4) and no transition of the rows above was found. |
-| `crashed` | The run's transcript shows no normal end. | No transition, and the transcript's `finished` is not true, or there is no transcript. |
+| `crashed` | The run shows no normal end. | No transition, and the transcript is `api-error`, `no-normal-end` or `missing`. |
 | `abandoned` | The work item left the lifecycle during the run. | `work-item.json` on the primary branch has status `abandoned` or `withdrawn` at the end and did not at the claim. |
 
 The precedence is `abandoned`, then the verdict of a judging stage (`accepted` or `revise`, so a rejected
 scope request is `revise` although it also flags the work item), then `flagged`, then `advanced`, then
 `cancelled`, `crashed` and `blocked`. A transition that was found always wins over `cancelled` and
-`crashed`, because the work is on record. Each outcome row records which kind of transition
-decided it. The success outcome of a stage, used by reports as "an accepted outcome", is `accepted` for
-judging stages and `advanced` for producing stages.
+`crashed`, because the work is on record. `transition` names what decided the outcome. The success outcome
+of a stage, used by reports as "an accepted outcome", is `accepted` for judging stages (`strategy-review`,
+`review`, `scope-request-review`, `amendment-review`, `accept`) and `advanced` for the others.
 
-Whether `finished` separates a normal end from a crash is an assumption that the work of phase 3 must check
-against real transcripts (open question 3). The table is the proposal until then.
+**How a transcript ends** (section "What the transcripts hold"):
 
-### Usage, tools and gates
+- `api-error`: the last assistant entry is marked `isApiErrorMessage`.
+- `normal-end`: otherwise, the transcript holds a `tool_use` block named `SubagentHandback`, or its last
+  assistant entry has `stop_reason` `end_turn` and ends in a text block.
+- `no-normal-end`: otherwise.
+- `missing`: no transcript was found.
 
-- `run_usage(run_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, turns,
-  revision)`: one row per run and model. The four counts are the four that `sdlc-run-usage.mjs` reads
-  (`input_tokens` as uncached input, `cache_read_input_tokens`, `cache_creation_input_tokens`,
-  `output_tokens`), counted once per `message.id` (T-1). Today a run record keeps only the first model,
-  so splitting by `message.model` is new work. The rows are written by the script that records the end,
-  which finds the transcript by the `Run` header. A transcript may still be written when the claim is
-  released, so a later pass writes a row with a higher `revision` for the same run and model when the
-  counts have grown; the views read the highest revision.
-- `run_tool_calls(run_id, tool_name, calls)`: the count of `tool_use` blocks per tool name in the run's
-  assistant entries. `sdlc-run-usage.mjs` reads no `tool_use` block today (T-1), so this is new, and the
-  shape of the block in the transcript has to be confirmed by the work of phase 3 (open question 3). The
-  name `advisor` is counted like any other tool name.
-- `gate_runs(gate_run_id, run_id, work_item_id, agent, command, started_at, wait_ms, run_ms, exit_code)`:
-  from the data that `gate-run` already logs as `gate-start` and `gate-end` (T-5). `gate_run_id` is the
-  UUID it creates. `run_id` is the run ID of the claim of the work item when there is one (the proposed
-  `agentRunId`). `gate-run` writes the row itself when the gate ends.
+`meta.finished` is not used: it is true for runs that ended on an API error.
 
-### Dispatch events
+### Tokens and tool calls
 
-`dispatch_events(event_id, work_item_id, stage, round, kind, at, caused_at, priority, effective_priority,
-unblocks_count, unblocks_weight, capacity, blocking, cause, blocking_repository_id)`.
+- **Tokens per model.** For each assistant message, counted once per `message.id` and leaving out
+  `<synthetic>`, the four counts of `message.usage` (`input_tokens`, `output_tokens`,
+  `cache_read_input_tokens`, `cache_creation_input_tokens`) go to `message.model`; then each entry of
+  `message.usage.iterations` of type `advisor_message` adds its own four counts to **its own** model. The
+  top-level counts do not contain them. `turns` of a model is the number of those messages or iterations.
+  `cacheWriteTokens` is the one total of cache writes; the record keeps four kinds, as before.
+- **Tool calls.** The `tool_use` and `server_tool_use` blocks of the assistant entries, each block ID once,
+  counted by name. The advisor is a `server_tool_use` named `advisor`. A name that does not have the form
+  the schema allows is counted under `other`.
+- **Unknown.** Without a readable transcript, `tokens` and `toolCalls` are `unknown`.
+- **A transcript that grew.** The transcript may still be written when the claim is released (not checked,
+  see "What the transcripts hold"). A later reconciliation that counts more writes a correction with the
+  reason `transcript-grew`.
 
-- `kind` is `queued` (the item became a start candidate), `started` (a run was claimed), `blocked` and
-  `unblocked`, and `held` (an urgent item that the role's caps did not let start, from `capacity.held`, T-7).
-- `priority`, `effective_priority`, `unblocks_count`, `unblocks_weight` and `capacity` are the values the
-  classification computed for the start entry (T-7). They are computed for each classification and never
-  stored today, so storing them is new work.
-- `blocking`, `cause` and `blocking_repository_id` are the blocking `dependsOn` entry as declared, its cause
-  (`incomplete`, `missing`, `repository unavailable`, `invalid`, T-7) and, for an entry in another
-  repository, that repository's ID, which the classification already computes.
-- **When a queue entry is recorded.** Two timestamps exist and both are kept. `at` is the first time the
-  recording saw the state; the classification runs every cycle and on the watch interval (T-8), so `at` is
-  accurate to that interval. `caused_at` is, where a commit causes the state, the commit time of that
-  commit (the request commit, the planning commit, the last implementation commit, the review commit, the
-  commit that completes the last blocker), read from Git, which does not depend on how often anyone looked.
-  Reports use `caused_at` when it is present and `at` otherwise, and say which.
-- **Who writes it.** The `claim` command writes `started` and the priority fields itself, from a
-  classification it runs in-process, so no value is relayed by the dispatcher session. `queued`, `blocked`,
-  `unblocked` and `held` are recorded by the classification when metrics are on, as a diff against the
-  last recorded state kept in `sdlc-orchestrator/` (outside the store), so a repeated classification writes
-  nothing new. Each row's natural key is its repository, work item, stage, round, kind and cause, so a
-  replay is idempotent.
-- **Cross-repository blocking time.** A work item blocked on a work item of another repository (T-7) gets a
-  `blocked` row with the foreign repository's ID, and an `unblocked` row when the classification no longer
-  lists the entry. The blocking time is `unblocked` minus `blocked`, preferably from `caused_at`: the commit
-  time of the foreign work item's completion on its primary branch, read through the registry the same local
-  way the classification reads it. While the cause is `repository unavailable` the time cannot be computed
-  and the view says so (`unresolved`) instead of guessing, because nothing is fetched (T-7).
+### What a run record does not hold
+
+Gate runs (command, wait, duration and result) and dispatch events (when a work item was queued, held,
+blocked or unblocked, with its effective priority, the role's caps and the blocking repository) are **not
+part of the run record**. They would be later records with a schema of their own. The data for gate runs
+exists in the event log (T-5); the classification computes the dispatch values and stores none (T-7). Their
+design is kept short here:
+
+- A gate-run record would name the repository, the gate run's UUID, the agent run's ID, the command, the
+  wait, the duration and the exit status.
+- A dispatch-event record would name the repository, work item, stage, round, the kind (`queued`,
+  `started`, `held`, `blocked`, `unblocked`), the time it was seen and, where a commit causes the state, the
+  commit's time; priority and effective priority; and for a blocked item the blocking repository's ID and
+  cause. Its natural key makes a repeated classification add nothing.
+
+Without them, the columns they would fill are absent (section "Views").
 
 ### Prices
 
-`model_prices(model, effective_from, input_micro, output_micro, cache_read_micro, cache_write_micro,
-currency, revision)`: the micro-units of one currency per million tokens of each kind, effective from the
-given time, one row per change. Nothing is committed: the rows are loaded into the store by an operator
-command from a file outside every repository, and no price table is part of any repository or of this
-document. A run's cost is the sum over its models of tokens times the price whose `effective_from` is the
-latest not after `started_at`, computed in integer arithmetic with one fixed rounding rule (round half up,
-once per run and model). A run whose model has no price row has a null cost, and a finding says so.
+Prices are data, not code, and never in a repository. **Proposed:** an append-only file
+`<sdlc home>/metrics/prices.jsonl`, one row per change: the model, `effectiveFrom`, the price of each of the
+four token kinds as an integer number of micro-units of one currency per million tokens, the currency,
+the `source` of the price (where it was taken from), `recordedAt` and a `revision`. No price value appears
+in this document.
+
+A run's cost is the sum over its models of tokens times the price whose `effectiveFrom` is the latest not
+after `startedAt`, at the highest revision, computed in integer arithmetic with one fixed rounding rule
+(round half up, once per run and model). A run with a model that has no price row, or with `unknown`
+tokens, has an **unknown** cost, not zero, and a finding says so.
 
 ### Room for command-invocation records
 
-WI-0181's invocation records fit the same store and data model without changing any table above.
+WI-0181's invocation records have room in the same store and data model, without a change to the run
+records. The store is `<sdlc home>/metrics/`: they would be append-only records in files of their own there,
+laid out by repository ID and month like the run journal, with a schema of their own that names its version
+and follows the same identity rules. They are not lines of the run journal, so that the run record schema
+stays the only contract of the run journal. The data model is shared: they carry `repositoryId`, `machineId`
+and, when the CLI ran during an agent run, `runId`, so stage, agent, round, model and work item are found by
+a join on the run records and are never copied. A unique ID of their own (WI-0181's `id`) makes an import of
+existing lines idempotent. The report command reserves the view name `commands`.
 
-- **Reserved table.** `command_invocations(invocation_id, run_id, at, ...)` is reserved. It carries the same
-  `repository_id`, `machine_id`, `recorded_at` and `writer_version` as every table, `invocation_id` is the
-  record's own unique ID (WI-0181's `id`), so an import of existing lines is idempotent, and `run_id` is the
-  nullable link to the agent run during which the CLI ran. The columns beyond these are WI-0181's.
-- **Attribution by join.** Stage, agent, round, model and work item are never copied into an invocation: they
-  are the columns of `runs_v1`, found through `run_id`. An invocation that no claim covers (a person at a
-  terminal, a hook outside a claim) has a null `run_id`.
-- **Reserved view and name.** The report command reserves the view name `commands` (section "Reporting").
-  The version of the view and of the record are WI-0181's.
+### Views
 
-### Versioned views
-
-Reports, the steward and any later dashboard read views and never the base tables. A view is named with its
-version (`cost_v1`) and is never changed in an incompatible way: a new version is a new view and the old one
-stays until nothing reads it. Adding a column to a view is compatible. Each view's rows are totally ordered.
+A view is named with its version (`cost_v1`) and is never changed in an incompatible way: a new version is
+a new view and the old one stays until nothing reads it; adding a column is compatible. Each view's rows are
+totally ordered. The views are computed in sdlc's code from the journal.
 
 | View | One row per | Columns (proposed) |
 | --- | --- | --- |
-| `runs_v1` | run | the keys of `run_starts`; `ended_at`, `outcome`, `transition_kind`, `closed_by`; `duration_ms` (`ended_at` minus `started_at`, or `as_of` minus `started_at` for an open run); `open`. |
-| `cost_v1` | run and model | `run_id`, `repository_id`, `work_item_id`, `stage`, `round`, `agent`, `model`, the four token counts, `cost_micro` (null without a price), `duration_ms`, `outcome`, `success` (the stage's success outcome), `definition_hash`, `config_hash`. |
-| `waste_v1` | run | `run_id`, the cost and duration of the run, `waste_class` and `waste_reason`. The classes are `failed` (outcome `blocked`, `crashed` or `cancelled`), `abandoned`, `retried` (a run that has a later attempt with the same attempt-key prefix, so its work was done again) and `none`. A run that earned a `revise` verdict is not waste: it is counted in the rounds of the flow view. |
-| `flow_v1` | work item and stage | `queue_wait_ms` (from `queued` to `started`, by effective priority), `blocked_ms` and `blocked_foreign_ms` (from the dispatch events), `run_ms`, `rounds_to_accept` (the number of judging runs of the stage up to and including the first `accepted`), `first_started_at`, `completed_at` where known. |
-| `capacity_v1` | repository, role and hour | `running_max`, `starts`, `held` (urgent items held), `queue_max`, `caps` and `urgent_caps` in force (from the configuration the claims pinned), for hour buckets that are whole UTC hours. |
-| `gates_v1` | gate run | `command`, `wait_ms`, `run_ms`, `exit_code`, the keys of the run. |
+| `runs_v1` | run | the members of the start and finished records; `durationMs` (`endedAt` minus `startedAt`, or `asOf` minus `startedAt` for an open run); `open`. A run with a start record and no finished record is open. |
+| `outcomes_v1` | group of runs | the number of runs of each outcome, the successes, and the number open, closed by reconciliation, unscored and incomplete (unknown tokens, tool calls or definition). |
+| `cost_v1` | run and model | the run's keys, `model`, the four token counts, `costMicro` (or unknown), `durationMs`, `outcome`, `success`, definition digest, base digest, source, bundle, variant, the three scores and `configHash`. |
+| `waste_v1` | run | the run's cost and duration, `wasteClass` and `wasteReason`. The classes are `failed` (outcome `blocked`, `crashed` or `cancelled`), `abandoned`, `retried` (a run that has a later attempt with the same attempt-key prefix) and `none`. A run that earned a `revise` verdict is not waste: it is counted in the rounds of the flow view. |
+| `flow_v1` | work item and stage | `runMs`, `roundsToAccept` (the judging runs of the stage up to and including the first `accepted`), `firstStartedAt`, `completedAt` where known. **Needs dispatch events:** `queueWaitMs`, `blockedMs`, `blockedForeignMs`. |
+| `capacity_v1` | repository, role and hour | `runningMax`, `starts`, for whole UTC hours. **Needs dispatch events and the caps in force:** `held`, `queueMax`, `caps`, `urgentCaps` (a record holds only the hash of the configuration). |
+| `gates_v1` | gate run | `command`, `waitMs`, `runMs`, `exitCode`, the keys of the run. **Needs gate-run records**: the run records alone fill none of it. |
 
 ### Expected volume
 
-The sizing is derived from the repository's own facts, as an estimate, not a measurement. The repository
-holds 277 work-item directories on the context branch. The configured limits (`reviewRounds` 4 and
-`strategyRounds` 2 in `.claude/sdlc-orchestrator.json`, and one planning run, one strategy review, one
-implementation, one review and an integration or two per work item) put a work item at roughly 5 to 15 agent
-runs, so the history so far is at most about 1,400 to 4,200 runs (the 277 directories include work items that
-are request-only or not yet run). A run writes two run rows, one to three usage rows,
-perhaps ten to twenty tool-call rows, zero to a few gate rows and a handful of dispatch rows: some 20 to 35
-rows. The store would hold on the order of 30,000 to 150,000 rows for the history so far, a few megabytes,
-growing by thousands of rows per week at the current pace. Invocation records (WI-0181) would be far more
-numerous, and their sizing is WI-0181's; the store choice must leave room for that.
+The sizing is derived from facts of the repository and of this machine, as an estimate, not a measurement of
+records. The repository holds 395 work-item directories on the context branch, and the transcript check
+found 4,386 transcripts of dispatched sdlc agents on this machine, of all repositories. A run writes two
+records, and now and then a correction, of one to a few kilobytes each, so the history so far would be on
+the order of ten thousand records and tens of megabytes, growing by thousands of runs per month at the
+current pace. Invocation records would be far more numerous, and their sizing is for the work that records
+them.
 
 ### How each fact is written
 
 | Fact | Writer | Exists today? |
 | --- | --- | --- |
-| `run_starts` | `claim` | No. `claim` writes the claim file and a `claim` event (T-4). |
-| `run_ends`, `run_usage`, `run_tool_calls` | `release`, `release-ended`, reconciliation | No. Usage is only computed on demand (T-1). |
-| `gate_runs` | `gate-run` | Partly: the events exist (T-5), the rows and the run link do not. |
-| `dispatch_events` | `claim`, the classification | No; the values are computed and not stored (T-7). |
-| `model_prices` | an operator command | No. |
-| `repositories`, `machines` | the installer | No (T-10 registers the repository in a different file). |
+| Start record | `claim` | No. `claim` writes the claim file and a `claim` event (T-4). |
+| Finished record | `release`, `release-ended`, reconciliation | No. Usage is only computed on demand (T-1). |
+| Correction | reconciliation | No. |
+| Price rows | the operator | No. |
+| Settings and switch | the operator, or the installer options of "Installer integration" | No. |
+| Gate runs, dispatch events | later work | Partly: the gate events exist (T-5). |
+
+## What the transcripts hold
+
+Three assumptions of WI-0239's design about transcripts were checked against real transcripts for this
+work item, with a script that reads member names, entry and block types, tool and model names and counts,
+and no text. **What was read:** 4,386 subagent transcripts of this machine whose agent type is an sdlc
+agent, with or without a launch suffix: implementer 763, integrator 861, planner 994, rebaser 14, request
+acceptor 2, reviewer 802, scope-request reviewer 83, stability improver 41, steward 37, strategy reviewer
+648, work-item scorer 141. 460 carry a `-dev-` suffix. 9 lines could not be parsed. The counts include runs
+that were going on while they were read, and are of the transcripts Claude Code had written by then; how
+another version of Claude Code writes them was not checked.
+
+| Assumption | What was checked | What was found | What follows |
+| --- | --- | --- | --- |
+| `meta.finished` separates a normal end from a crash. | `meta.json` of each transcript, whether it calls `SubagentHandback`, and its last assistant entry. | It does not. `finished` is `true` or absent. Of 4,282 with `true`, 69 end on an API error entry (model `<synthetic>`, marked `isApiErrorMessage`); 4,192 call `SubagentHandback`; 21 do neither, 10 of them ending with `end_turn` and 11 with a tool call. Of the 104 without it, 3 had called `SubagentHandback`. No transcript that called it ends on an API error. | The end is read from the transcript's entries, as "How a transcript ends" says, and `meta.finished` is not used. |
+| Assistant entries hold `tool_use` blocks with a tool name. | The block types and names of every assistant entry, and how often each block ID occurs. | 144,466 `tool_use` and 4,566 `server_tool_use` blocks, the latter all named `advisor`; each block ID occurs in exactly one entry. | Tool calls are the `tool_use` and `server_tool_use` blocks, one per ID. Results (`advisor_tool_result`) are not calls. |
+| Tokens per model can be taken from `message.model` and `message.usage`. | The models named in `message.model` and in `usage.iterations`, the four counts across the entries of one message, and how the top level relates to the iterations, on 125,837 messages. | A transcript has one model in `message.model` (2 had none). 1,788 transcripts name a model only in `usage.iterations`: the advisor's. The entries of one message have the same four counts. In 122,373 messages with iterations and no advisor, the top level equals their sum. In 3,341 messages with an `advisor_message` iteration, the top level equals the other iterations and leaves the advisor's out (its cache counts were zero). 402 transcripts call the advisor and have no `advisor_message`: almost all of them hold failed calls (a `too_many_requests` error in 383); 2 hold a result without usage, and 17 no result. | The agent's model gets the top-level counts once per message, and each `advisor_message` iteration adds its counts to its own model. Advisor tokens are measured where the transcript records them; a call without an iteration adds none. |
+
+Not checked: whether a transcript is complete at the moment its claim is released. The design does not
+assume it: it corrects a record when the transcript grew.
+
+## The run journal
+
+This section is **proposed**. The journal is the store: it is the only thing reports read besides the price
+rows and the settings.
+
+### Place and permissions
+
+- The journal is `<sdlc home>/metrics/journal/<repositoryId>/<YYYY-MM>.jsonl`, where `<sdlc home>` is
+  `SDLC_HOME` when it is set and not empty, otherwise `~/.sdlc` (T-11), and `<YYYY-MM>` is the UTC month of
+  `recordedAt`. It is outside every repository and every worktree, so a removed worktree or clone loses no
+  record.
+- Directories have mode `0700` and files `0600`: only the machine user can read them.
+- One line is one record, as compact JSON. Nothing else is written into these files.
+- Records of all registered repositories are read together by reading every directory under `journal/`;
+  one repository is its directory.
+
+### Appending from several sessions and worktrees
+
+A writer builds the whole line in memory and appends it with a single `write` on a file opened with
+`O_APPEND` (created with mode `0600` when missing): a newline, the record and a newline. Every writer
+appends to the end of the file at the time of its write, so several sessions and worktrees need no lock to
+append. That one such write of a few kilobytes is not interleaved with another on a local Linux file system
+is an assumption that the work on the journal must prove with concurrent processes; POSIX does not promise
+it for regular files. A network file system is not supported.
+
+### A record that was only partly written
+
+A write that is interrupted or returns short leaves a part of a line. The next record begins with a newline,
+so it is not swallowed by that part. A reader splits on newlines and ignores empty lines. A line that is not
+valid JSON, or does not validate against the schema of the version it names, is **reported** with its file
+and line number and counted, and is not used; a last line without its newline is reported as incomplete (it
+may be in the middle of being written). A record of an unknown schema version is reported and counted
+(section "Versions"). The journal stays readable in every case, and nothing is repaired in place.
+
+### The switch
+
+Recording is per repository and **off by default**. It is on only when the machine settings file says
+`metricsEnabled` for the repository's ID (section "Machine settings and the per-repository switch").
+`sdlc doctor` reports whether metrics are on for the repository and whether the journal can be written.
+
+### What protects it
+
+A guard rule keeps agents from writing under `<sdlc home>/metrics/`; records are written only by sdlc's own
+recording code. Like every guard rule it is a best-effort backstop (T-19): the agents run with the user's
+rights.
+
+### Reports
+
+Every report is computed from the journal alone: no report reads Vector, a database, a transcript or the
+event log, or takes a fact about a run from Git. Its only other inputs are the price rows and the settings,
+which hold nothing about a run. Transcripts, Git and the event log are read for such facts only when a record
+is written.
+
+## Export to Vector
+
+This section is **proposed**. Vector is to keep the long-term history across repositories and machines (from
+this work item's request).
+
+- **Optional and off by default.** It runs only when the settings file switches the export on and only as its
+  own command, which WI-0378 names. No other sdlc command calls it.
+- **What it sends.** The finished records and corrections of the journal, **unchanged**, in the form of the
+  contract, through the module's command `vector sdlc-metrics ingest` (from WI-0378's request). Start records
+  stay on the machine. sdlc never writes Vector's storage and knows nothing else about it.
+- **What leaves the journal:** of each sent record every member of the schema: the opaque repository ID, the
+  random machine ID, the run ID (which contains the work-item ID), the work-item ID and its scores, agent,
+  stage, round, times, outcome, transition commit or time, tokens per model, tool names and counts,
+  model names, definition digests and source, bundle ID, sdlc version and commit, configuration hash, and
+  experiment and variant. Tool names include the names of MCP servers, and experiment and variant names are
+  chosen by a user; both have constrained forms. No prompt text, transcript text, repository name, URL or
+  path leaves, because no record holds one.
+- **Nothing waits for Vector or a network.** No sdlc function behaves differently when Vector is missing,
+  stopped or old; only the export command fails, and says so.
+- **Nothing is read back.** No record, report or figure is read from Vector. sdlc reads only the reply to a
+  batch it sent, which says what was stored.
+- **Repeating is safe.** It remembers in `<sdlc home>/metrics/export/` which records Vector accepted, keyed
+  by the identity of "Identity, duplicates and corrections", sends batches below 1 MiB (the request body
+  limit in `vector`, `docs/development-vector-http.md`), sends corrections as corrections and reports
+  rejected records with their reason without blocking the others (from WI-0378's request).
+
+The record types, the storage and the `ingest` command are the module's (`vector-module-sdlc-metrics`,
+WI-0002 and WI-0003), and are not designed here.
 
 ## Persistence store evaluation
 
 ### The candidates and the factors
 
-Five candidates are compared: PostgreSQL, SQLite, DuckDB over JSONL or Parquet, a plain JSONL log, and
-Prometheus. The factors are the request's eight, used as the headings in each assessment:
+Seven candidates are compared: PostgreSQL, SQLite, DuckDB over JSONL or Parquet, a plain JSONL log,
+Prometheus, the local run journal and Vector. The factors are the eight of WI-0239's request, used in each
+assessment:
 
 1. concurrent writers across agents, worktrees and repositories;
 2. determinism;
@@ -555,416 +901,346 @@ Prometheus. The factors are the request's eight, used as the headings in each as
 7. secrets handling;
 8. dashboard data-source support.
 
-This evaluation is part of the proposal. The writers would be short-lived script processes (a `claim`, a
-`release`, a `gate-run`) run on behalf of every agent that is running, in every repository on the machine.
-The caps in `.claude/sdlc-orchestrator.json` allow 36 agents at once in one repository (10 planners, 10
-strategy reviewers, 4 implementers, 10 reviewers, 1 scope-request reviewer and 1 integrator), before the
-urgent caps add more. The volume is small (section "Expected volume").
+This evaluation is part of the proposal. The writers are short-lived script processes (a `claim`, a
+`release`), run for every agent in every repository on the machine. The role caps of the shipped defaults
+(`config/defaults.json`) add up to ten agents in one repository before the urgent caps, and a user's
+configuration can raise them. The volume is small (section "Expected volume").
 
 ### PostgreSQL
 
-- **Concurrent writers.** Pro: many processes insert at once without coordination, with row-level
-  concurrency and transactions. Con: each short-lived script must open a connection, so a bound on the
-  connection time is needed so that a down server cannot stall a command.
-- **Determinism.** Pro: with explicit `ORDER BY`, the `C` collation, integer and `numeric` arithmetic and
-  `percentile_disc`, a query is a pure function of the rows. Con: nothing enforces that, so the views must
-  be written that way and tested (nothing may call `now()`).
-- **Manageable by an LLM.** Pro: SQL through `psql`, with fixed-width text output, is the form an LLM handles
-  best, and a read-only role limited to the views bounds what it can do. Con: needs a server and credentials
-  that an agent should not hold, so the CLI, not the agent's shell, opens the connection.
+- **Concurrent writers.** Pro: many processes insert at once, with row-level concurrency and transactions.
+  Con: each short-lived script must open a connection, so a bound on the connection time is needed.
+- **Determinism.** Pro: with explicit `ORDER BY`, the `C` collation and integer arithmetic, a query is a
+  pure function of the rows. Con: nothing enforces that.
+- **Manageable by an LLM.** Pro: SQL through `psql` with readable text output. Con: needs a server and
+  credentials that an agent should not hold.
 - **Scope across repositories and machines.** Pro: one server serves every repository and, when reachable,
-  every machine, with `machine_id` telling them apart. Con: a second machine needs the server to be
-  reachable, which is an operator decision.
-- **Expected volume.** Pro: tens of thousands to millions of rows are far inside its range, including
-  WI-0181's invocation records. Con: none at this size.
-- **Setup, migrations and backup.** Pro: a server is already running on this machine (the tasks CLI, per the
-  request), so a database and a role are all that is needed; `pg_dump` and ordinary backups apply; additive
-  migrations are plain DDL under an advisory lock. Con: a server dependency and a driver in the sdlc
-  package (the repository has none today); the sdlc scripts must work when the server is down (spool).
-- **Secrets handling.** Pro: roles and a separate read-only role; the secret can stay in the standard
-  password file or an environment variable, never in a repository. Con: a secret exists at all, and an
-  agent with the user's rights could read it (a guard rule can only block the obvious reads, T-19).
-- **Dashboard data-source support.** Pro: the strongest: Grafana and nearly every BI tool read it directly,
-  and views are a stable contract. Con: none.
+  every machine. Con: a second machine needs the server to be reachable.
+- **Expected volume.** Pro: far inside its range. Con: none at this size.
+- **Setup, migrations and backup.** Pro: according to WI-0239's request a server already runs on this
+  machine; `pg_dump` applies. Con: a database, roles, migrations and a driver dependency the sdlc package
+  does not have today, and a spool for when the server is down.
+- **Secrets handling.** Pro: roles, a read-only role. Con: a credential exists at all.
+- **Dashboard data-source support.** Pro: the strongest. Con: none.
 
 ### SQLite
 
-- **Concurrent writers.** Pro: write-ahead logging allows many readers and one writer, and a busy timeout
-  queues short writes; no server. Con: one writer at a time, and write locks over a network file system
-  are unreliable, so it cannot be shared by machines.
-- **Determinism.** Pro: queries are deterministic with explicit ordering and integers. Con: no percentile
-  function, so median and p90 are computed in the report code, which is also deterministic but is code to
-  maintain.
-- **Manageable by an LLM.** Pro: the `sqlite3` shell prints readable text, and the SQL is the same kind.
-  Con: needs the shell installed, or a driver; the file offers no role to restrict a reader to the views.
-- **Scope across repositories and machines.** Pro: one file per machine serves every repository on it.
-  Con: it does not reach a second machine without copying or a second system.
-- **Expected volume.** Pro: millions of rows are fine on one machine. Con: none at this size.
-- **Setup, migrations and backup.** Pro: no service; a file under the home directory; backup is a file copy
-  made with the backup command; additive migrations are plain DDL. Con: the package requires Node 22
-  (`engines`), which has a built-in SQLite module whose stability has to be checked before relying on it,
-  otherwise a dependency is needed; two sdlc versions with different SQLite builds share one file.
-- **Secrets handling.** Pro: no credentials at all; protection is the file's mode. Con: anyone who can read
-  the file reads all of it, and there is no read-only role.
-- **Dashboard data-source support.** Pro: usable through community data-source plugins and exports. Con:
-  weaker than PostgreSQL; a dashboard would read the report JSON or a copy of the file.
+- **Concurrent writers.** Pro: write-ahead logging and a busy timeout queue short writes; no server. Con:
+  one writer at a time, and unreliable locks over network file systems.
+- **Determinism.** Pro: deterministic with explicit ordering and integers. Con: no percentile function.
+- **Manageable by an LLM.** Pro: the `sqlite3` shell prints readable text. Con: needs the shell or a
+  driver; no role restricts a reader.
+- **Scope across repositories and machines.** Pro: one file per machine. Con: no second machine without
+  copying.
+- **Expected volume.** Pro: millions of rows are fine. Con: none at this size.
+- **Setup, migrations and backup.** Pro: no service, a file. Con: schema migrations of a file that several
+  sdlc versions share, and a built-in Node module or a dependency.
+- **Secrets handling.** Pro: no credentials. Con: the file's mode is the only protection.
+- **Dashboard data-source support.** Pro: community plugins. Con: weaker than PostgreSQL.
 
 ### DuckDB over JSONL or Parquet
 
-- **Concurrent writers.** Pro: writers append to separate files (one JSONL or Parquet file per writer and
-  period), so they never contend, and DuckDB reads them all as one table. Con: DuckDB's own database file
-  admits one writing process, so it is used only to read; and many small files need compaction.
-- **Determinism.** Pro: SQL with explicit ordering is deterministic, and it has an exact `quantile_disc`.
-  Con: parallel aggregation can reorder results without an `ORDER BY`, so each view must order totally; file
-  listing order must not matter.
-- **Manageable by an LLM.** Pro: the `duckdb` CLI prints readable tables and reads JSONL with SQL; the raw
-  files are greppable. Con: another tool to install.
-- **Scope across repositories and machines.** Pro: files of every repository under one directory are one
-  query, and a shared file system or object store could hold several machines' files. Con: no registry of
-  who wrote what beyond the files; no transaction across files.
-- **Expected volume.** Pro: built for scans of large volumes, and Parquet is compact. Con: at this size it
-  has no advantage over a database.
-- **Setup, migrations and backup.** Pro: no server; backup is copying files. Con: schema change is a
-  convention across files, with no enforcement; a native binary or package is needed to read.
-- **Secrets handling.** Pro: no credentials. Con: file permissions are the only protection.
-- **Dashboard data-source support.** Pro: some tools read Parquet or DuckDB directly. Con: support is
-  thinner than for PostgreSQL, and a dashboard typically goes through a converted copy or the report JSON.
+- **Concurrent writers.** Pro: writers append to separate files. Con: DuckDB's own file admits one writing
+  process, and many small files need compaction.
+- **Determinism.** Pro: exact quantiles with explicit ordering. Con: parallel aggregation reorders results
+  without an `ORDER BY`.
+- **Manageable by an LLM.** Pro: the `duckdb` CLI reads JSONL with SQL. Con: another tool to install.
+- **Scope across repositories and machines.** Pro: files under one directory are one query. Con: no
+  transaction across files.
+- **Expected volume.** Pro: built for large scans. Con: no advantage at this size.
+- **Setup, migrations and backup.** Pro: no server; backup is a copy. Con: a native binary or package.
+- **Secrets handling.** Pro: no credentials. Con: file permissions only.
+- **Dashboard data-source support.** Pro: some tools read Parquet. Con: thinner than PostgreSQL.
 
 ### A plain JSONL log
 
-- **Concurrent writers.** Pro: one append of one line is atomic on a local file system when the line is
-  shorter than the pipe buffer, and `events.jsonl` already works this way (T-5). Con: the guarantee is
-  weaker for longer lines and not available over a network file system.
-- **Determinism.** Pro: an append-only text log is the simplest immutable record. Con: reading it is code in
-  every reader: parsing, ordering, de-duplicating, aggregating; a partial last line must be tolerated.
-- **Manageable by an LLM.** Pro: `grep` and `jq` need nothing installed on most machines. Con: no query
-  language for joins and percentiles, so an LLM writes `jq` programs for each question, which is the
-  opposite of a stable view contract.
+- **Concurrent writers.** Pro: one append of one line per record, as `events.jsonl` does today (T-5). Con:
+  nothing but the file system keeps two appends apart, and `events.jsonl` ignores write errors. (WI-0239's
+  design said that a line shorter than the pipe buffer is appended atomically; that limit is a promise for
+  pipes and FIFOs, not for regular files.)
+- **Determinism.** Pro: the simplest immutable record. Con: parsing, ordering and de-duplicating are code in
+  every reader.
+- **Manageable by an LLM.** Pro: `grep` and `jq`. Con: no query language for joins and percentiles.
 - **Scope across repositories and machines.** Pro: one file per machine is easy. Con: the existing log is
-  per repository, in the Git common directory, so a cross-repository answer reads every file.
-- **Expected volume.** Pro: fine to a few hundred thousand lines. Con: every report rereads the file; no
-  index.
-- **Setup, migrations and backup.** Pro: nothing to set up, back up by copying. Con: schema evolution is only
-  convention, and there is no store version to check.
+  per repository.
+- **Expected volume.** Pro: fine to a few hundred thousand lines. Con: every report rereads the file.
+- **Setup, migrations and backup.** Pro: nothing to set up. Con: schema evolution is only convention.
 - **Secrets handling.** Pro: no credentials. Con: file permissions only.
-- **Dashboard data-source support.** Con: none directly; a dashboard needs a converter. Pro: the report JSON
-  could serve one.
+- **Dashboard data-source support.** Pro: a converter can serve one. Con: none directly.
 
 ### Prometheus
 
-- **Concurrent writers.** Con: Prometheus pulls from endpoints that stay up, and short-lived scripts would
-  need a push gateway, which is meant for service-level batch jobs, not for per-run facts. Pro: many
-  scrapers and targets are handled well.
-- **Determinism.** Pro: samples are not edited once stored. Con: a query depends on scrape times, staleness and evaluation time, so a result cannot be
-  a pure function of stored rows with an explicit as-of, and counters cannot carry one row per run.
-- **Manageable by an LLM.** Con: PromQL output is readable but the model of series and labels does not fit
-  per-run facts, and a high-cardinality label such as a run ID is discouraged. Pro: good for rates.
-- **Scope across repositories and machines.** Pro: a label per repository and machine is natural, and it
-  federates across machines. Con: the work-item ID and run ID that every cross-repository question needs
-  are per-run labels, which it handles badly.
-- **Expected volume.** Con: per-run labels at this volume are the wrong use; aggregated counters would be
-  fine. Pro: it is built for large numbers of samples.
-- **Setup, migrations and backup.** Con: a server to run and a retention to set, and no migrations because
-  the data has no schema, so the exact history cannot be reconstructed. Pro: no migrations.
-- **Secrets handling.** Pro: scrape endpoints need no secret on a trusted network. Con: authentication is
-  an operator concern.
-- **Dashboard data-source support.** Pro: the best for time-series dashboards. Con: it answers rate questions,
-  not "cost per accepted outcome of the last 40 reviews".
+- **Concurrent writers.** Con: it pulls from endpoints that stay up; short-lived scripts would need a push
+  gateway. Pro: many targets are handled well.
+- **Determinism.** Con: a query depends on scrape and evaluation times. Pro: stored samples are not edited.
+- **Manageable by an LLM.** Con: series and labels do not fit per-run facts. Pro: good for rates.
+- **Scope across repositories and machines.** Pro: labels per repository and machine. Con: run and
+  work-item IDs are high-cardinality labels.
+- **Expected volume.** Con: per-run labels are the wrong use. Pro: built for many samples.
+- **Setup, migrations and backup.** Con: a server and retention. Pro: no migrations.
+- **Secrets handling.** Pro: none on a trusted network. Con: authentication is an operator concern.
+- **Dashboard data-source support.** Pro: the best for time series. Con: rate questions only.
+
+### The local run journal
+
+A plain JSONL log with a published closed schema, one file per repository and month, and a reader in sdlc.
+
+- **Concurrent writers.** Pro: one appending write per record and no lock or server. Con: relies on the
+  local file system keeping appends apart, which must be tested.
+- **Determinism.** Pro: immutable records, identity and conflict rules of the contract, and one reader in
+  sdlc that orders totally. Con: that reader is code to test.
+- **Manageable by an LLM.** Pro: the report command prints text and JSON, and the files are readable with
+  `grep` and `jq`. Con: no ad-hoc query language; a new question is a new view or grouping.
+- **Scope across repositories and machines.** Pro: one directory per machine holds every repository. Con:
+  one machine only.
+- **Expected volume.** Pro: tens of megabytes are read quickly. Con: every report reads all files of its
+  scope.
+- **Setup, migrations and backup.** Pro: nothing to install, no migration (a new schema version lives beside
+  the old records), backup is a file copy. Con: none at this size.
+- **Secrets handling.** Pro: no credentials. Con: file permissions only.
+- **Dashboard data-source support.** Pro: the report's JSON. Con: none directly.
+
+### Vector
+
+Vector is a Node.js command-line application that keeps versioned records with relationships in PostgreSQL,
+and is a CLI and library, not a web service (`vector`, `.docs/summary.md`). A permanent local instance runs
+PostgreSQL and the Vector server with Docker Compose (`vector`, `docs/local-instance.md`).
+
+- **Concurrent writers.** Pro: a database behind one server (`vector`, `docs/local-instance.md`). Con
+  (inference): as sdlc's store it would add to every run a call to a server that may be down.
+- **Determinism.** Pro: records have immutable versions (`vector`, `.docs/summary.md`), and the module's
+  report is planned to give the same output for the same data (from `vector-module-sdlc-metrics` WI-0004).
+  Con (inference): a report there depends on what was exported.
+- **Manageable by an LLM.** Pro: a CLI built for coding agents with JSON output (`vector`,
+  `.docs/summary.md`), and queries by payload field and time with totals (`vector` WI-0037, merged). Con: the
+  module has no record type yet (`vector-module-sdlc-metrics`, `README.md`).
+- **Scope across repositories and machines.** Pro: one instance holds every repository, and is where
+  history across machines can be gathered (from WI-0378's request). Con: the local instance publishes its
+  ports on the local machine only (`vector`, `docs/local-instance.md`).
+- **Expected volume.** Pro: PostgreSQL underneath (`vector`, `.docs/summary.md`); the volume is small. Con: a request body is bounded to
+  1 MiB by default, so exports are batched (`vector`, `docs/development-vector-http.md`).
+- **Setup, migrations and backup.** Pro: the instance, its migrations, `backup` and `rollback` are Vector's
+  own (`vector`, `docs/local-instance.md`), not sdlc's. Con: an operator must run and upgrade it, and install
+  the module (from `vector-module-sdlc-metrics` WI-0005).
+- **Secrets handling.** Pro: sdlc holds no credential. Con: the control endpoint has no authentication
+  (`vector`, `docs/local-instance.md`).
+- **Dashboard data-source support.** Con: none found in the files read; a dashboard would read reports or
+  its database, which this design does not do.
 
 ### Side by side
 
 `++` is a clear strength, `+` an acceptable fit, `-` a weakness, and `--` a mismatch for this use.
 
-| Factor | PostgreSQL | SQLite | DuckDB over files | JSONL log | Prometheus |
-| --- | --- | --- | --- | --- | --- |
-| Concurrent writers | ++ | + | + | + | -- |
-| Determinism | + | + | + | + | -- |
-| Manageable by an LLM | ++ | + | + | - | - |
-| Scope across repositories and machines | ++ | + | + | + | + |
-| Expected volume | ++ | ++ | ++ | + | - |
-| Setup, migrations, backup | + | ++ | + | + | - |
-| Secrets handling | + | ++ | ++ | ++ | + |
-| Dashboard data source | ++ | - | - | -- | ++ |
+| Factor | PostgreSQL | SQLite | DuckDB over files | JSONL log | Prometheus | Local journal | Vector |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Concurrent writers | ++ | + | + | + | -- | + | + |
+| Determinism | + | + | + | + | -- | ++ | + |
+| Manageable by an LLM | ++ | + | + | - | - | + | ++ |
+| Scope across repositories and machines | ++ | + | + | + | + | + | ++ |
+| Expected volume | ++ | ++ | ++ | + | - | + | + |
+| Setup, migrations, backup | - | ++ | + | + | - | ++ | - |
+| Secrets handling | - | ++ | ++ | ++ | + | ++ | + |
+| Dashboard data source | ++ | - | - | -- | ++ | - | - |
+
+The marks of PostgreSQL for setup and secrets are lower than in WI-0239's design, because this evaluation
+counts what a separate database of sdlc's own needs: a server it depends on, roles, a credential,
+migrations and a spool.
 
 ### Recommendation
 
-**Recommended: PostgreSQL**, in its own database (not the tasks CLI's), with a writer role that can only
-insert into the tables, an owner role for migrations, and a reader role that can only select from the
-versioned views.
+**Recommended: the local run journal as sdlc's store, with Vector as the optional long-term history.**
 
-- **The existing PostgreSQL decides it.** The request states that PostgreSQL is already used on this
-  machine by the tasks CLI. Its setup cost, the usual objection to a server, is already paid: no new
-  service, an existing backup habit, and an LLM-friendly SQL interface. A separate database keeps the
-  tasks CLI's schema, migrations and backups apart from this one, and the design reads nothing of that CLI.
-- **It fits the factors that matter most here.** Concurrent writers across many worktrees and repositories
-  need no coordination, a read-only role bounds what the steward can reach, a second machine can write to
-  the same store, and a dashboard needs nothing more than a data source.
-- **The costs are handled, not ignored.** A server can be down or slow, so every write goes through a local
-  spool and a bounded connection time (section "Delivery, retry and exactly one record"); the sdlc scripts
-  never fail because of it (principle 3). The server and the credentials are outside every repository
-  (principle 2). A PostgreSQL driver becomes a dependency of the sdlc package; that is a cost of the later
-  work, noted in the open questions.
+- sdlc works completely without a server and without a network: recording and reporting need only files.
+  That is what the owner asks for in this work item's request.
+- The volume is small enough to read for every report, and a published closed schema gives the stable
+  contract that a database view would have given.
+- History across repositories and machines, the reason for a server, is wanted in Vector (from WI-0378's
+  request), which has its own PostgreSQL (`vector`, `.docs/summary.md`). **A separate PostgreSQL database is therefore no longer
+  recommended:** it would be a second long-term store beside Vector, and would need a driver, a database,
+  roles, a credential, migrations and a spool to serve a single machine. The PostgreSQL that WI-0239's
+  request reports does not change that.
+- No part of this design needs a database server, a database credential, a store migration or a database
+  role. Whoever switches the export on runs a Vector instance, and its database is Vector's concern.
 
 **What would change the recommendation:**
 
-- If the machine's PostgreSQL goes away, or the operator does not want a server involved in a development
-  tool, **SQLite** is the next choice: one file, no credentials, and the same SQL views; the table design
-  here would carry over, and only the percentile computation and the missing reader role differ.
-- If the volume becomes mainly invocation records with scans over very large ranges, or the history is to
-  be shared as files, **DuckDB over Parquet** becomes attractive for the analytic reads, still with the
-  rows written once.
-- If only a live view of rates is wanted and per-run history is not, **Prometheus** would suit, but it cannot
-  meet the determinism principle or the questions the steward must answer, so it would be an addition for
-  dashboards and not the store.
-- If no database and no new dependency are acceptable at all, **a JSONL log** is the fallback, with the
-  cost that every reader implements the joins.
+- If reports over the journal become too slow, **SQLite** built from the journal as a cache is the next
+  step, without changing the contract.
+- If the journal had to be written over a network file system, the appends would need another mechanism,
+  such as one file per record.
+- If live history of several machines were needed without Vector, a shared server such as **PostgreSQL**
+  would have to be designed.
 
 ## Multiple repositories
 
-Everything in this section is **proposed**; the only present facts it uses are T-7 and T-10 to T-13.
+Everything in this section is **proposed**; the present facts it uses are T-7 and T-10 to T-14.
 
-### One store, keyed by repository ID
+### One journal, keyed by repository ID
 
-- **One store per machine.** Every repository on the machine writes to the same store. The settings that
-  say which store live in one machine file (section "Machine settings and the per-repository switch").
-- **The key is the repository ID.** Every row has `repository_id`, the value `repositoryIdentifier` gives (T-12): the
-  normalized origin URL, or `local/<directory name>` when there is no origin. That is the identity that
-  cross-repository `dependsOn` already uses (T-7), so a blocking row can name the other repository by the
-  same ID.
-- **Work-item IDs are never assumed unique across repositories.** Two repositories can both have a work item with the same ID.
-  Every key that contains a work-item ID or a run ID also contains `repository_id`, and every join, view and
-  report groups by it. The run ID is unique within a repository only (section "Run identity").
-- **Where the ID is weak.** A repository without an origin gets `local/<directory name>`, so two such
-  repositories with the same directory name collide, and the registry has the same limit (T-13). The
-  installer's metrics step refuses to enable metrics for such a repository whose ID is already registered
-  with a different registered root, and says so (section "Installer integration"). Two clones of one
-  repository on one machine have the same ID and are treated as one repository; `machine_id` separates
-  machines.
+- **One journal per machine.** Every repository on the machine writes below the same
+  `<sdlc home>/metrics/journal/`, in its own directory.
+- **The key is the repository ID**, the opaque ID of the registry (T-12, T-13), in every record.
+- **Work-item IDs are never assumed unique across repositories.** Two repositories can both have a work item
+  with the same ID. Every join, view and report that uses a work-item ID or a run ID also uses the
+  repository ID.
+- **Where the ID is weak.** A repository without a binding and without an origin gets the hash of its path,
+  so a moved directory gets a new ID. A repository that is bound keeps the `repositoryId` of its binding.
+  Two clones of one repository on one machine have the same ID and are treated as one repository.
 
 ### Mixed sdlc versions
 
-Repositories on one machine run the one checkout `~/.claude/agents` links into, but other machines, a
-rebinding or several checkouts of sdlc (its own worktrees, for example) can write to the same store at
-different versions (T-15).
+Repositories on one machine can run different bundles and checkouts (T-15, T-17), and all of them write to
+one journal.
 
-- **Additive-only migrations.** A schema change adds tables, adds nullable (or defaulted) columns, or adds a
-  new view version. It never drops, renames, retypes or tightens anything that exists, and never edits a row.
-- **Writers record their version.** Every row has `writer_version`, the sdlc version and the metrics schema
-  version the writer was built for, as in `0.0.0+schema1` (synthetic). The `repositories` registry row also
-  records the schema version at registration.
-- **The store knows its schema version.** A one-row table `metrics_schema(version, applied_at)` is
-  advanced by migrations only, and a migration runs under an advisory lock and is idempotent, so two
-  installers cannot collide.
-- **An older writer on a newer store** inserts the columns it knows; new columns are nullable or defaulted,
-  so the insert is valid. Its rows say which version wrote them, and a view that needs a newer column treats
-  null as unknown.
-- **A newer writer on an older store** does not migrate the store: only the installer and the explicit
-  migrate command do, never a dispatcher command in the middle of a run. It writes the rows to the spool
-  and logs one `metrics-store-older` event, and the rows are inserted, complete and unchanged, once the store
-  is migrated (additivity makes the replay valid).
-- **An unreadable version** (the version row missing or from a schema the writer cannot parse) is treated
-  as "do not write": spool, log, retry.
+- There is no store schema and nothing to migrate: each record names its own schema version, and a writer
+  writes the newest version it knows, whatever versions the journal already holds.
+- A reader reads the versions it knows and reports and counts the others, so an older reader never drops
+  newer records silently.
+- Every record names its `writerVersion`.
+- Views are versioned and additive: a new column may be added, and nothing is renamed or removed within a
+  version.
 
 ### Machine settings and the per-repository switch
 
-The machine-level settings are the store kind, the connection and the credentials. They are not a property
-of any repository, so they live outside every repository, in a file that only the machine owner can read.
-The per-repository switch, `metricsEnabled`, is separate from them and says whether one repository writes.
-
-**Proposed location of the settings.** One file on the machine, `~/.sdlc/metrics/config.json`, with mode `0600`:
+The settings are one file on the machine, `<sdlc home>/metrics/config.json`, with mode `0600`. It holds the
+per-repository switch, the switch of the export and the thresholds of the rules. It holds no credential.
 
 ```json
 {
   "schema": "https://schemas.example.invalid/metrics-config/v1",
-  "machineId": "00000000-0000-4000-8000-000000000000",
-  "store": {
-    "kind": "postgresql",
-    "host": "localhost", "port": 5432, "database": "example_metrics", "user": "example_writer",
-    "passwordFrom": { "environment": "EXAMPLE_METRICS_PASSWORD" }
-  },
   "repositories": {
-    "github.com/example/repository": { "metricsEnabled": true }
-  }
+    "0123456789abcdef0123456789abcdef": { "metricsEnabled": true }
+  },
+  "export": { "enabled": false }
 }
 ```
 
-(Synthetic; the real schema identifier would be assigned when the file is specified.) The file never holds a
-password: `passwordFrom` names where the secret is read at connection time (an environment variable, or the
-standard PostgreSQL password file). A spool directory, `~/.sdlc/metrics/spool/`, sits beside it.
+(Synthetic; the real schema identifier would be assigned when the file is specified.) The machine ID is not a
+setting: the first recording creates a random UUID once in `<sdlc home>/metrics/machine-id`.
 
-**Where the switch lives.** The request names three places: an entry in `~/.sdlc/config.json`, a committed
-setting under `.sdlc/`, or both. Two more are worth comparing because the source offers them.
+**Where the switch lives.**
 
 | Location | Pros | Cons |
 | --- | --- | --- |
-| A. A property in `~/.sdlc/config.json` | One file with the registry the installer already maintains (T-10). Nothing committed. Read with no Git process. | The CLI configuration is closed (T-11): a new property needs a schema and `assertConfig` change, and while it is in the file a CLI without that change fails most commands, for every repository on the machine. The registry key is the directory name, so same-named repositories share one entry (T-13). |
-| B. A committed setting under `.sdlc/` | Visible and reviewed, shared by every clone. Sits beside the version pin. | Commits a setting about metrics, against principle 2. One contributor's choice applies to every clone and contributor. It changes only by a commit on the primary branch, and a branch cut earlier sees the old value. The binding commits only on `main` or `master` and refuses elsewhere (T-10), and the sdlc repository has no `.sdlc/` directory. The CLI reads no configuration from the target repository (T-11). |
-| C. Both A and B | A person could override a committed default locally. | Needs a precedence rule for two places that disagree, and keeps every problem of B. |
-| D. A clone-local Git setting (WI-0181's recommendation for invocation records, T-16) | Nothing committed, no schema change, per clone, the agent guard blocks agents' commands that write the shared Git configuration (T-19). | One Git process per read; invisible to a report that lists which repositories are on; per clone and not per repository ID, so two clones of one repository can disagree; a switch in `.git/config` and the store settings in another file are two places to read. |
-| E. **The `repositories` map of the machine metrics file above** (recommended) | Nothing committed (principle 2). Keyed by repository ID, not by directory name, so same-named repositories do not collide (T-12, T-13). Not read by the CLI configuration, so it needs no change to the closed schema and no older CLI can fail on it (T-11). Read with one file read and no Git process once the ID is known. It lists, in one place, which repositories write, beside the store they write to. The installer sets it in the same atomic update that registers the repository. | A new machine file, which every writer script must read. It is per machine, so a second machine is enabled by its own install. The repository ID needs one Git process the first time (the claim then keeps it for the run). |
+| A. A property in `<sdlc home>/config.json` | A layer that exists. Nothing committed. | One file for every repository and every bundle on the machine, and the schema is closed (T-11): a bundle that does not know the key fails to launch for every repository. |
+| B. A committed setting under `.sdlc/` | Visible and reviewed, shared by every clone. | Commits a setting about metrics, against principle 2. One contributor's choice applies to everyone. The committed file holds team policy keys only, and the schema is closed (T-11). |
+| C. Both A and B | A person could override a committed default. | Needs a precedence rule, and keeps every problem of B. |
+| D. A clone-local Git setting (WI-0181's recommendation for invocation records, T-16) | Nothing committed, no schema change, per clone. | One Git process per read; per clone and not per repository ID, so two clones can disagree; a report cannot list which repositories are on. |
+| E. **The `repositories` map of the metrics settings file** (recommended) | Nothing committed. Keyed by repository ID. Not a layer of the sdlc configuration, so no bundle can fail on it (T-11). One file read. It lists in one place which repositories write. | A new machine file that every writer reads. Per machine, so a second machine is switched on separately. |
+| F. A key in the per-user repository file (T-11) | It exists, is per repository, is never committed, and `sdlc config show` would show it. | The schema is closed: an older bundle that the repository is bound to fails to launch on the unknown key. The list of repositories that are on is spread over files. |
 
-**Recommendation: E.** It is the only place that keeps principle 2, avoids the closed-schema failure that
-WI-0181's own document found for option A, and works the same in the sdlc repository and in every other
-repository. A switch in the sdlc repository's committed configuration is not used, because a committed
-orchestrator setting is closed as well (T-11) and committed.
+**Recommendation: E.** It keeps principle 2, cannot make any bundle fail, and works the same in the sdlc
+repository and in every other repository.
 
-There is no machine-wide "all repositories on" switch in revision 1: a repository writes only when its own
-entry says so, so that a temporary repository (which tests create) never writes by accident. This answers
-WI-0181's open question on whether a default should be offered.
+There is no machine-wide "all repositories on" switch: a repository writes only when its own entry says so,
+so that a temporary repository (which tests create) never writes by accident. This answers WI-0181's open
+question on whether a default should be offered.
 
-**Disabling.** `metricsEnabled: false`, or no entry, or no machine file, or no `repositories` entry for the
-repository's ID, all mean off. Turning it off keeps the rows already written.
+**Disabling.** `metricsEnabled: false`, no entry, or no file all mean off. A file that cannot be read or is
+not valid means off, and is reported. Turning it off keeps the records already written.
 
 ### Cross-repository blocking time
 
-Dispatch resolves `dependsOn` entries on other repositories' work items from the checkouts in the registry,
-and reports the cause per entry (T-7). The blocked and unblocked rows of "Dispatch events" carry the foreign
-repository's ID, so `flow_v1.blocked_foreign_ms` is the time a work item waited on another repository, and a
-report can group it by that repository. The limits are the ones dispatch has: a repository that is not
-registered or has no checkout is `repository unavailable`, which no timing can be derived from, and nothing is
-fetched.
+Dispatch resolves `dependsOn` entries on other repositories' work items from the checkouts in the registry
+and reports a cause per entry (T-7). The blocking time of a work item on another repository needs dispatch
+events, which are a later record (section "What a run record does not hold"), so `flow_v1` cannot show it
+from run records. That record must name the other repository by its opaque ID, although the entry in
+`dependsOn` names it by the older identity (T-12); both can be computed from the same checkout. A
+repository that is not registered or has no checkout is `repository unavailable`, from which no time can be
+derived, and nothing is fetched.
 
 ### Scoping reports, and which steward sees what
 
-- **Scopes.** A report covers one repository (the default, the one the command is run in or the one that
-  `--repository <name>` selects, which exists today) or every repository in the store
-  (`--all-repositories`). A repository filter is by repository ID.
-- **The consumer steward sees its own repository.** The steward of a consumer repository (T-14) reads
-  metrics scoped to that repository's ID. It files nothing about other repositories and commits nothing in
-  the consumer repository.
-- **The sdlc steward sees all of them.** The steward that runs for the sdlc repository (T-14) can read every
-  repository's metrics, because it is the one that changes the agent definitions, the configuration
-  defaults and the scripts that all repositories share, and a change to a shared definition has to be judged
-  across all of them. It already reads the event log of every repository (T-14).
-- **Why the line is drawn there.** A consumer repository's figures (its work-item IDs, costs and outcomes)
-  should not flow into another repository's reports and requests, and the steward of a consumer
-  repository has no authority over shared tooling.
-- **How it is enforced, and the limit of that.** The report command takes the scope from the repository it
-  runs in and accepts `--all-repositories` only when it runs in the sdlc repository (the same test as
-  `isSdlcRepository` in `sdlc-orchestrator-lib.mjs`). This is a convention enforced by the command and by
-  the agent guard (a best-effort backstop, T-19), not a security boundary: the agents run with the user's rights. The reader database role
-  limits what can be read to the views, not to a repository.
+- **Scopes.** A report covers one repository (the default: the one the command runs in, or the one
+  `--repository <name>` selects) or, explicitly, every repository in the journal (`--all-repositories`).
+- **The consumer steward sees its own repository.** The steward of a consumer repository reads metrics of
+  that repository's ID. It files nothing about other repositories and commits nothing in the consumer
+  repository.
+- **The sdlc steward sees all of them.** The steward of the sdlc repository may read every repository's
+  metrics, because a change to a shared definition, default or script has to be judged across all of them.
+  It already reads the event log of every registered repository (T-14).
+- **Why the line is drawn there.** A consumer repository's figures should not flow into another repository's
+  reports and requests, and a consumer's steward has no authority over shared tooling.
+- **How it is enforced, and the limit of that.** The command takes the scope from the repository it runs in
+  and accepts `--all-repositories` only in the sdlc repository (`isSdlcRepository` in
+  `sdlc-orchestrator-lib.mjs`). This is a convention, not a security boundary: the agents run with the
+  user's rights and can read the journal files.
 
 ## Installer integration
 
-**Proposed.** `scripts/install.mjs` gets a metrics step with two options, `--metrics` and `--no-metrics`, or a
-refinement, and a `metrics` entry in its JSON report. It is modelled on `installBinding` and
-`installGitignore` (T-10), and not on `installConfig`: its failures are reported and never fail the other
-steps. Unlike the binding and gitignore steps, it commits nothing and writes no file inside the repository.
+**Proposed.** `scripts/install.mjs` gets a step with two options, `--metrics` and `--no-metrics`, and a
+`metrics` entry in its JSON report. Its failures are reported and never fail the other steps, and it writes
+no file inside a repository. The repository is already registered by every install (T-10).
 
-### What an install does
+- `--metrics` creates the settings file with mode `0600` when it is missing and sets
+  `repositories[<repository ID>].metricsEnabled` to `true`, in one atomic write, keeping every other entry.
+  A file that exists and is not valid is left alone and the step is `refused`.
+- `--no-metrics` sets it to `false` and keeps every record. Without either option the step changes nothing
+  and reports the current state. Both together are an argument error before anything changes.
+- The report entry is `{ "status": ..., "enabled": ... }` with the status `unchanged`, `configured`,
+  `disabled` or `refused` (with a one-line `reason`). A second run with the same option is `unchanged`.
+- There is no database, credential or migration to set up: the journal's directories are created by the
+  first write.
+- Agents do not run it with these options: a guard rule would block that, as a best-effort backstop (T-19).
 
-With `--metrics`, in this order, stopping at the first refusal:
+None of the five work items of the phases asks for this step (section "Implementation phases"); until one
+does, the operator writes the settings file.
 
-1. **Machine store settings.** If `~/.sdlc/metrics/config.json` does not exist, create it (mode `0600`) with
-   a new random `machineId` and the store settings given by further options or by the environment
-   (store kind, host, port, database, the user, and the name of the environment variable or password file
-   that holds the secret). The installer never reads, prints or writes the secret itself. If the file
-   exists and parses, keep every property and entry and change only what this step owns. If it exists and
-   is not a JSON object or does not match, the step is `refused` and the file is left alone.
-2. **Store migrations.** Connect with a bounded time and apply the additive migrations up to the version this
-   installer carries, under the advisory lock. A store whose schema is already newer is not touched: the
-   step reports it and goes on, because an older installer can write to a newer store. A store that cannot
-   be reached is `refused` with the reason, and nothing else of this step is done.
-3. **Register the repository.** Insert the `repositories` row (repository ID, directory name) idempotently.
-   A repository whose ID is `local/<name>` and is already registered with a different root is refused
-   (section "Multiple repositories").
-4. **Set the switch.** Set `repositories[<repository ID>].metricsEnabled` to `true` in the machine file, in
-   the same atomic write (write a temporary file in the same directory and rename, as `installConfig`
-   does when it updates an existing file).
+## Failed writes and exactly one record
 
-With `--no-metrics` the step sets `metricsEnabled` to `false` for the repository and does nothing else: the
-store, the registered row and every row already written stay. Without either option, the step changes
-nothing and only reports the repository's current state.
+**Proposed.** Principle 3 requires that a failed write never block dispatch and that each run still end with
+exactly one record of its end. There is no spool: the retry is reconciliation, which builds a missing record
+from what is still there.
 
-`--metrics` together with `--no-metrics` is an argument error, reported by `parseArguments` before anything
-changes, like an unknown option (T-10). A new `--help` paragraph says that metrics are off by default and
-that nothing about them is written into the repository.
+1. A write is one local append. It is bounded: when it cannot be made, the command goes on and logs one
+   `metrics-write-failed` event (run ID, kind and error code, never the record) for that run and kind.
+2. Reading the transcript for usage is bounded in time; a read that does not finish in the bound records
+   `tokens` and `toolCalls` as `unknown`, which a later correction fills.
+3. A failed write never changes the exit status of `claim`, `release` or a launch, and never changes a
+   transition.
+4. Reconciliation finds the run again from its start record, from the `claim` and `release` events, which
+   carry the run ID, or from the transcript's `Run` header, and writes the missing record.
+5. Records are never written twice with different content on purpose, and the identity rules make a repeated
+   write count once.
 
-### The JSON report entry
-
-The report gets a `metrics` key, after `gitignore`, in the shape `{ status, ... }`:
-
-| `status` | When | Other fields |
-| --- | --- | --- |
-| `unchanged` | The switch, the registration and the schema already match what the options ask for; or neither option was given. | `enabled` (the current switch), `schemaVersion` when the store was reached. |
-| `configured` | `--metrics` changed something: the settings file, the migrations, the registration or the switch. | `enabled: true`, `settingsCreated`, `migratedFrom` and `migratedTo` (null when no migration ran), `registered`. |
-| `disabled` | `--no-metrics` set the switch off, or it was already off after the option. | `enabled: false`. |
-| `refused` | The step could not do what was asked. | `reason`, one line: the settings file is not valid or not an object, the store is unreachable, the store schema cannot be read, the repository ID is already registered with a different root, or any exception, as the binding step does. |
-
-### Idempotence and isolation
-
-- A second run with the same options gives `unchanged`: the settings file is rewritten only when an entry
-  changes, as `installConfig` does for an existing registry file (T-10), and the migrations and the registration are
-  idempotent.
-- Every failure is caught and becomes `refused`; the other steps still run and the exit status stays 0.
-  Only an argument error ends the run, before anything changes.
-- **Never into the repository.** The step writes only under `~/.sdlc/metrics/` and into the store. It writes no
-  credential and no row into the repository, makes no commit, and does not touch `.gitignore`, `.sdlc/` or
-  the binding.
-- **Agents do not run it.** A guard rule would block agents from running `install.mjs` with `--metrics` or
-  `--no-metrics`, so an agent cannot switch metrics on or off for itself, as WI-0181's document proposes for
-  its own option. Like every guard rule it is a best-effort backstop (T-19).
-- **The installer's own checkout.** In the sdlc repository the binding is `self` (T-10); the metrics step
-  runs there like anywhere else.
-
-## Delivery, retry and exactly one record
-
-**Proposed.** Principle 3 requires that a failed write never block dispatch and that each run still end
-with exactly one record. `logEvent` swallows errors and does not retry (T-5), so this is a new mechanism.
-
-1. **Spool first.** A script that writes a row first writes the row, as one file named from its natural key
-   (`<repository ID encoded>/<table>/<key>.json`), into `~/.sdlc/metrics/spool/`, with the atomic temporary
-   file and rename that `writeJsonFile` uses.
-2. **Then try the store**, once, within a short bound (a connect and statement timeout of a few seconds,
-   configurable). On success, remove the spool file. On failure, leave it and append a
-   `metrics-write-failed` event (with the table and key, never the row) to `events.jsonl`.
-3. **Inserts are idempotent.** Every insert is "insert if the natural key is absent", so a retry, a replay
-   after a crash between the insert and the removal of the spool file, or a second writer cannot make a
-   second row. For `run_ends` that makes exactly one end row per run.
-4. **Retry** happens on the next write of any script, at every launch (reconciliation) and on the explicit
-   command. Rows replay in the order of their file names, so the result does not depend on when they run.
-5. **When metrics are off**, none of this exists: no spool file, no connection (principle 3).
-6. **Timing.** The bound keeps `claim` and `release` from waiting on a slow server, so the dispatcher's
-   delay is the bound at worst.
-
-The spool is outside every repository (principle 2). The residual risks are the home directory being lost
-before a replay, and a spool file that is never replayed because no script runs again; the second is
-covered by the launch pass and the on-demand command.
+A run is lost only when its write fails and its start record, its events and its transcript are all gone
+before a reconciliation runs.
 
 ## Runs that end without a recorded end
 
-This section is **proposed**. A run has no recorded end when its claim is never released through the normal path or its end write never
-reached the store: the dispatcher session ends (T-4 handles the claim with `release-ended`, which records
-nothing about the run), the machine stops, the home directory's spool is not replayed, or the Git common
-directory is removed.
+This section is **proposed**. A run has no finished record when its claim is never released through the
+normal path or the write failed: the dispatcher session ends (`release-ended` removes the claim, T-4), the
+machine stops, or the Git common directory is removed.
 
 ### Approaches
 
 | Approach | Pros | Cons |
 | --- | --- | --- |
-| A. Record the end when the dispatcher clears a stale claim (`release-ended`, and the `release` the user's answer runs for a stale claim) | The evidence is freshest here: the claim, the transcript and the Git state are all still there. It is where a claim dies today (T-4), so there is no new process. It needs no schedule. | It covers only claims that are released through these commands. A run whose claim was released normally but whose end write failed is not covered, and neither is a claim file deleted by hand or a repository whose Git common directory is gone. |
-| B. An idempotent reconciliation at launch (`scripts/launch.mjs` compares claims, the spool, transcripts and the store, and inserts what is missing) | Covers everything A does not: failed writes, hand-removed claims, transcripts with no start row. It is safe to repeat. | It runs only at launch, so a session that runs for days does not reconcile until the next launch. Evidence may be older at that point (the Git state moved on), so some outcomes can only be `crashed` or `cancelled` with `closed_by = 'reconciliation'`. It adds work to launch. |
-| C. An on-demand command (`sdlc usage reconcile`) | The operator or the steward can run it at any time, for one repository or all. It is easy to test. | Depends on someone running it; until then a report shows `open` runs, and the reports of two days differ for the same data. |
-| D. A combination of A and B, with C as the same function exposed | Records the end with fresh evidence where it can (A), has a safety net for everything else (B), and the operator can run the same pass at any time (C). One function, called from three places, and idempotent. | The most places to wire, and the three paths must give the same row for the same inputs, which a test has to prove. |
+| A. Record the end when the dispatcher clears a stale claim (`release-ended`, and the `release` the user's answer runs for a stale claim) | The evidence is freshest: claim, transcript and Git state are there. No new process. | Covers only claims released through these commands, not a failed write or a claim removed by hand. |
+| B. An idempotent reconciliation at launch | Covers what A does not. Safe to repeat. | Runs only at launch. Evidence may be older. Adds work to launch. |
+| C. An on-demand command (`sdlc usage reconcile`) | Can run at any time, for one repository or all. Easy to test. | Depends on someone running it; until then runs show as open. |
+| D. A combination of A and B, with C as the same function exposed | Fresh evidence where possible, a safety net for the rest, one idempotent function. | The most places to wire. |
 
 ### Recommendation: D
 
-Record at the clearing of a stale claim, run the same idempotent reconciliation at every launch, and expose
-that function as `sdlc usage reconcile`. The rules for the reconciliation, all deterministic:
+Record at the clearing of a stale claim, run the same reconciliation at every launch, and expose it as
+`sdlc usage reconcile`. Its rules, all deterministic:
 
-- A claim that exists and is stale (T-4, `isStale`) gets an end row with `closed_by` `release-ended` or
-  `reconciliation`, `ended_at` the script's clock, and the outcome from the table above using the evidence
-  that remains.
-- A `run_starts` row (in the store or in the spool) with no `run_ends` row, whose claim no longer exists, gets
-  an end row at the last transcript timestamp, or at the start time when there is none, with `crashed` or the
-  transition's outcome.
-- A transcript whose `Run` header matches neither the `run_id` nor the `prompt_run_id` of any `run_starts` row
-  gets a start row with `source = 'transcript'`.
-- Nothing is rewritten: a run that already has an end row is left as it is, so running it twice changes
-  nothing.
-- A run still `open` at report time is shown as `open`, with its age computed from `--as-of`, and the finding
-  `MET-OPEN-001` names the ones older than a threshold. Nothing stops it.
+- One reconciliation runs per repository at a time, under a lock that the clearing path also takes, and
+  checks for an existing finished record inside it, so two at once produce one result.
+- A started run whose claim is gone or stale gets a finished record with `closedBy` `release-ended` or
+  `reconciliation`. Its `endedAt` is the last time stamp of the transcript, or `startedAt` without one, so
+  that the record does not depend on when reconciliation ran; its outcome is the outcome table applied to the
+  evidence that remains.
+- A transcript whose `Run` header matches no start record's `runId` or `promptRunId` gets a start record with
+  `source` `transcript`, and then a finished record the same way. What the claim alone knew is `unknown`. A
+  transcript without a `Run` header, such as one from before metrics were on, is not recorded.
+- A run whose claim is held by a running session is not closed, and a run that has a finished record is
+  never rewritten: a correction is added only when a transcript grew, a missing fact was found or a record
+  was wrong. Running it twice changes nothing.
+- A failure is reported and never blocks a launch or a dispatch.
+- A run still open at report time is shown as open, with its age computed from `--as-of`, and the finding
+  `MET-OPEN-001` names those older than a threshold. Nothing stops it.
 
 ## Steward access
 
@@ -972,107 +1248,95 @@ This section is **proposed**: no steward reads any metric today (T-14).
 
 ### How the steward reads
 
-- **Read-only.** The steward reads through `sdlc usage report` (section "Reporting") and through read-only
-  queries: `sdlc usage query` runs a single `SELECT` against the versioned views with the reader role,
-  prints a fixed-width table, and refuses anything else. The CLI opens the connection; the steward's Bash is
-  never given the credentials (a guard rule would block reads of `~/.sdlc/metrics/`, a best-effort backstop
-  (T-19)).
-- **Scoped as in section "Scoping reports, and which steward sees what".** A consumer steward's report and
-  query are limited to its repository's ID, and only the sdlc steward may ask for every repository.
+- **Read-only, through the report command.** The steward reads with `sdlc usage report` (section
+  "Reporting"); there are no database queries. Its Bash may also read the journal files, which hold no
+  secret, but the report is what it cites.
+- **Scoped** as in "Scoping reports, and which steward sees what".
 - **The steward's own run is a run.** The steward and the stability improver are recorded like any other
-  agent (the reader of T-1 lists the steward but not the stability improver, which the proposed reader must
-  add), so their cost is visible to the process review.
+  agent, so their cost is visible to the process review.
 
 ### Rule findings it consumes
 
 A rule is a threshold in configuration; a finding is a rule applied to a view, with a stable ID.
 
-- **ID format.** `<rule ID>/<repository ID>/<scope>`, for example `MET-WASTE-001/github.com/example/repository/implement`
-  (synthetic). The ID has no date, window or figure in it, so a condition that persists keeps its ID across
-  reports, and a request can cite it.
+- **ID format.** `<rule ID>/<repository ID>/<scope>`, for example
+  `MET-WASTE-001/0123456789abcdef0123456789abcdef/implement` (synthetic). The ID has no date, window or
+  figure in it, so a condition that persists keeps its ID across reports.
 - **Proposed rules**, with the view and the threshold each reads:
 
 | Rule ID | Condition | View |
 | --- | --- | --- |
-| `MET-WASTE-001` | The share of a stage's cost in runs with a waste class other than `none` is above a threshold, over runs at least a minimum count. | `waste_v1` |
-| `MET-ROUNDS-001` | The median of `rounds_to_accept` for a stage is above a threshold. | `flow_v1` |
-| `MET-COST-001` | Between two `definition_hash` values of one agent, each with at least a minimum number of runs, the median cost per success rose by more than a threshold. | `cost_v1` |
-| `MET-WAIT-001` | The p90 of `queue_wait_ms` for an effective priority is above a threshold. | `flow_v1` |
-| `MET-BLOCK-001` | The p90 of `blocked_foreign_ms` for a repository pair is above a threshold. | `flow_v1` |
-| `MET-GATE-001` | The p90 of `run_ms` or `wait_ms` of a gate command is above a threshold. | `gates_v1` |
-| `MET-OPEN-001` | A run has been `open` for longer than a threshold at `--as-of`. | `runs_v1` |
-| `MET-GAP-001` | Runs have no usage rows or no price (null cost). | `cost_v1` |
+| `MET-WASTE-001` | The share of a stage's cost in runs with a waste class other than `none` is above a threshold, over at least a minimum count of runs. | `waste_v1` |
+| `MET-ROUNDS-001` | The median of `roundsToAccept` for a stage is above a threshold. | `flow_v1` |
+| `MET-COST-001` | Between two definition digests of one agent, each with at least a minimum number of runs, the median cost per success rose by more than a threshold. | `cost_v1` |
+| `MET-WAIT-001` | The p90 of `queueWaitMs` for an effective priority is above a threshold. Needs dispatch events. | `flow_v1` |
+| `MET-BLOCK-001` | The p90 of `blockedForeignMs` for a repository pair is above a threshold. Needs dispatch events. | `flow_v1` |
+| `MET-GATE-001` | The p90 of `runMs` or `waitMs` of a gate command is above a threshold. Needs gate-run records. | `gates_v1` |
+| `MET-OPEN-001` | A run has been open for longer than a threshold at `--as-of`. | `runs_v1` |
+| `MET-GAP-001` | Runs have unknown tokens or no price (unknown cost). | `cost_v1` |
 
-- **Where the thresholds live.** In configuration (principle 1), in two layers: defaults that ship in the
-  sdlc code, and overrides in a `rules` section of the machine settings file, keyed by repository ID like the
-  switch. Neither is in a repository file, which keeps principle 2 and avoids the closed orchestrator
-  configuration (T-11), whose `validateConfig` would reject a new key in every repository until each sdlc
-  version knew it. A change of a default is a change of sdlc code, reviewed like any other.
-- **A finding is a report, not a gate.** Nothing refuses a claim or stops a run because of a finding.
-- **Requests cite the finding and the query.** A request that the steward files for the sdlc repository
-  (T-14) names the finding ID, and the exact command line that reproduces it, including `--as-of`, so the
-  planner and the reviewer can run it and get the same bytes.
+- **Where the thresholds live.** Defaults ship in the sdlc code, and overrides are in a `rules` section of
+  the metrics settings file, keyed by repository ID. Neither is in a repository file, which keeps principle 2
+  and avoids the closed configuration (T-11).
+- **A finding is a report, not a gate.**
+- **Requests cite the finding and the report.** A request that the steward files names the finding ID and the
+  exact report command line that reproduces it, including `--as-of`.
 
 ### The example questions
 
-Each question is answered by a stated report command and view. The commands are the proposal of section
-"Reporting"; the sample options are illustrative.
+Each question is answered by a stated report command and view; the sample options are illustrative.
 
 1. **Cost and time per accepted outcome, by stage and model.**
-   `sdlc usage report --view cost --by stage --by model --since <t> --until <u> --as-of <a>`. The rows hold
-   the number of runs, the number whose outcome is the stage's success outcome, the total cost and time,
-   and the cost and time per success (integer division of totals by the count, rounded half up). A group with
-   no success shows no figure rather than a division by zero.
-2. **Wasted runs.** `sdlc usage report --view waste --by stage --by waste-class`. The rows hold the number
-   of runs, their cost and time, and their share of the stage's total; `MET-WASTE-001` is this view over a
-   threshold.
-3. **Rounds to acceptance.** `sdlc usage report --view flow --by stage`. The rows hold the number of work
-   items, and the median, p90 and maximum of `rounds_to_accept`.
+   `sdlc usage report --view cost --by stage --by model --since <t> --until <u> --as-of <a>`: the number of
+   runs, the number of successes, the total cost and time, and the cost and time per success (integer
+   division, rounded half up). A group with no success shows no figure.
+2. **Wasted runs.** `sdlc usage report --view waste --by stage --by waste-class`: runs, cost and time, and
+   their share of the stage's total.
+3. **Rounds to acceptance.** `sdlc usage report --view flow --by stage`: work items, and the median, p90 and
+   maximum of `roundsToAccept`.
 4. **Cost before and after a change of an agent definition.**
-   `sdlc usage report --view cost --by agent --by definition-hash`. Each row is one definition hash with its
-   counts of runs and successes and the median and p90 of cost per run, listed in order of each hash's
-   first start time. **No inference:** the report shows counts, medians and p90 for each hash side by side,
-   and states no significance, trend or cause; two hashes with few runs are shown with their counts so
-   that a small count is visible. The steward reads the difference, with the caution the counts require.
-5. **Queue wait by effective priority.** `sdlc usage report --view flow --by effective-priority`. The rows
-   hold the count and the median and p90 of `queue_wait_ms`, using `caused_at` where present (section "Dispatch
-   events").
+   `sdlc usage report --view cost --by agent --by definition-digest`: each row is one digest with its counts
+   of runs and successes and the median and p90 of cost per run, listed in order of each digest's first start
+   time. **No inference:** the report shows counts, medians and p90 side by side and states no significance,
+   trend or cause; a small count is shown as it is.
+5. **Queue wait by effective priority.** `sdlc usage report --view flow --by effective-priority`: the count
+   and the median and p90 of `queueWaitMs`. The run records cannot answer it: until dispatch events are
+   recorded the report says that the column is not available.
 
 ## Reporting
 
-**Proposed.** One new CLI command family, `sdlc usage report`, reads the views and prints a report. It is an
-outline: the exact option set, help text, schema and golden files belong to the later work. The name is the one
-that WI-0181's document also proposes (section "Relation to WI-0181"), so there is a single command with
-several views.
+**Proposed.** `sdlc usage report` reads the journal and prints a report. It is an outline: the exact option
+set, help text, schema and golden files belong to WI-0377.
 
 ```text
-sdlc usage report --view cost|waste|flow|capacity|gates|findings|commands
+sdlc usage report --view runs|outcomes|cost|waste|flow|capacity|gates|findings|commands
                   [--by <grouping> ...] [--since <time>] [--until <time>] [--as-of <time>]
                   [--all-repositories] [--repository-id <id>] [--json]
 ```
 
 - **Scopes.** One repository (the default; `sdlc --repository <name>`, which exists today, selects another
-  registered one) or `--all-repositories` (sdlc repository only, see "Scoping reports"). `--repository-id`
-  filters inside the store by repository ID.
-- **Views.** `--view` names one of the versioned views of section "Versioned views" (the version defaults
-  to the newest the command knows and can be given as `cost_v1`), `findings` (the rules above), and the
-  reserved `commands` for WI-0181.
-- **Groupings.** `--by` is repeatable and takes `stage`, `model`, `agent`, `definition-hash`, `config-hash`,
-  `work-item`, `repository`, `outcome`, `waste-class`, `effective-priority`, `role` and `sdlc-version`.
-  The set a view supports is part of its definition.
-- **The window and `--as-of`.** `--since` and `--until` select rows by the time of the fact (the start time of
-  a run, the `queued` time of a dispatch event). `--as-of` is a recorded-time bound: only rows with
-  `recorded_at` not after it count, so a late retried write cannot change a report that named an earlier
-  `--as-of`, and a rerun with the same `--as-of` is byte-identical. When it is not given, it defaults to
-  the greatest `recorded_at` among the rows in scope, which is a function of the rows and not of the clock;
-  the report prints the value it used. It is also the time against which an open run's duration is
-  computed. Prices are chosen by the run's start time, not by `--as-of`.
-- **Determinism rules.** Every report orders its rows totally by the grouping keys in a fixed order with the
-  `C` collation; all arithmetic is on integers (micro-units, milliseconds, counts) with half-up rounding at
-  one stated place; medians and p90 use nearest-rank on the sorted values, never interpolation; there is no
-  generated-at time, no machine name and no locale-dependent formatting in the output.
-- **Text output.** Fixed-width columns, no colour, a header line that names the view, the scope, the window
-  and `--as-of`, and a footer with the row count of the input.
+  registered one) or `--all-repositories` (sdlc repository only, see "Scoping reports, and which steward sees
+  what"). `--repository-id` filters by ID.
+- **Views.** `--view` names a view of section "Views" (the newest version the command knows, or `cost_v1`),
+  `findings` (the rules above), and the reserved `commands`.
+- **Groupings.** `--by` is repeatable and takes `stage`, `model`, `agent`, `work-item`, `repository`,
+  `outcome`, `waste-class`, `definition-digest`, `base-digest`, `source`, `bundle`, `experiment`, `variant`,
+  `complexity`, `risk`, `level-of-effort`, `config-hash`, `sdlc-version`, and, where dispatch events exist,
+  `effective-priority` and `role`. Unscored is its own group under the three scores.
+- **The window and `--as-of`.** `--since` and `--until` select runs by their start time. `--as-of` bounds the
+  recorded time: only records and price rows with `recordedAt` not after it count, so a late record cannot
+  change a report that named an earlier `--as-of`, and a rerun is byte-identical. When it is not given it is
+  the greatest `recordedAt` in scope, a function of the records and not of the clock, and the report prints
+  it. It is also the time against which an open run's duration is computed. Prices are chosen by the run's
+  start time, not by `--as-of`.
+- **Determinism rules.** Rows are ordered totally by the grouping keys in the `C` collation; all arithmetic
+  is on integers with half-up rounding at one stated place; medians and p90 use nearest-rank on the sorted
+  values, never interpolation; there is no generated-at time, machine name or locale-dependent formatting.
+- **What is never dropped.** Open runs, runs closed by reconciliation, unscored runs and incomplete runs
+  (unknown tokens, tool calls or definition) are counted and shown, and so are the lines and records the
+  reader reported (partly written, invalid, conflicting or of an unknown version).
+- **Text output.** Fixed-width columns, no colour, a header line that names the view, the scope, the window and
+  `--as-of`, and a footer with the counts of the input.
 - **JSON output.** `--json` prints one document with a schema, for example
   `https://schemas.handschuh.dev/sdlc/cli-usage-report/v1`, whose outline is:
 
@@ -1080,11 +1344,11 @@ sdlc usage report --view cost|waste|flow|capacity|gates|findings|commands
 {
   "schema": "https://schemas.handschuh.dev/sdlc/cli-usage-report/v1",
   "view": "cost_v1",
-  "scope": { "repositories": ["github.com/example/repository"] },
+  "scope": { "repositories": ["0123456789abcdef0123456789abcdef"] },
   "window": { "since": 1700000000000, "until": 1700500000000, "asOf": 1700600000000 },
-  "inputs": { "metricsSchemaVersion": 1, "rows": 0, "maxRecordedAt": 1700000000000 },
+  "inputs": { "records": 0, "reportedLines": 0, "unknownVersions": 0, "maxRecordedAt": 1700000000000 },
   "groups": [ { "key": { "stage": "review", "model": "example-model" }, "values": { "runs": 0, "successes": 0, "costMicro": 0 } } ],
-  "findings": [ { "id": "MET-WASTE-001/github.com/example/repository/implement", "value": 0, "threshold": 0 } ]
+  "findings": [ { "id": "MET-WASTE-001/0123456789abcdef0123456789abcdef/implement", "value": 0, "threshold": 0 } ]
 }
 ```
 
@@ -1093,97 +1357,139 @@ command has help metadata, a golden help file and characterization rows as every
 
 ## Dashboards
 
-Dashboards are **not part of revision 1**, and none exists. The proposed design supports a later dashboard in two ways, and neither
-needs a change to the records:
+Dashboards are **not part of revision 1**, and none exists. The proposed design supports a later dashboard
+without a change to the records:
 
-- **Directly from the store.** A dashboard tool with a PostgreSQL data source reads the versioned views with
-  the read-only role. Because the views are versioned and never changed incompatibly, a panel keeps
-  working across sdlc upgrades, and the same figures that a report prints are on the screen.
-- **From the report JSON.** `sdlc usage report --json` is a stable, schema-checked document, so a
-  dashboard or a script that cannot reach the store can read that. Its figures are the figures of the views
-  by construction.
-- **Text dashboards through the CLI.** A terminal view is `sdlc usage report` run in a refresh loop
-  (for example `watch`), with the fixed-width output; nothing else is needed.
+- **From the journal.** The records have a published, versioned schema, so a tool can read the files under
+  `<sdlc home>/metrics/journal/` directly, with the identity rules of the contract.
+- **From the report JSON.** `sdlc usage report --json` is a stable, schema-checked document whose figures
+  are the views'.
+- **Text dashboards through the CLI.** A terminal view is `sdlc usage report` run in a refresh loop (for
+  example `watch`).
 
 ## Cost and optimization levers
 
-Each lever is tied to the proposed metric that measures it. The metrics report; they do not change a model, a
-definition or a cap by themselves, and nothing stops an agent.
+Each lever is tied to the proposed metric that measures it. The metrics report; they change no model,
+definition or cap, and nothing stops an agent.
 
 | Lever | Metric that measures it | Where |
 | --- | --- | --- |
-| Model per stage | Cost per success and time per success, by stage and model, next to `rounds_to_accept`, so that a cheaper model that causes more revision rounds is not mistaken for a saving. | `cost_v1`, `flow_v1`; example question 1 |
-| Agent-definition size | `definition_bytes` against the tokens of a run's first turns (input plus cache-write), and cost per run by `definition_hash`, with counts, medians and p90 side by side. | `runs_v1`, `cost_v1`; example question 4 |
-| Wasted runs | Cost and time of runs with waste class `failed`, `abandoned` or `retried`, as a share of the stage's total. | `waste_v1`; `MET-WASTE-001` |
-| Prompt caching | The cache-read share, `cache_read / (input + cache_read + cache_write)`, per stage and agent, and the cost of the same tokens at the same prices with no cache reads (integer arithmetic), to show what caching saves. | `cost_v1` |
-| Advisor cost against rounds saved | The count of `advisor` tool calls per run (`run_tool_calls`) and the advisor's tokens where a transcript records them (open question 4), against `rounds_to_accept` and the `revise` rate for runs grouped by the number of advisor calls (none, one or two, more), with counts. It is descriptive: the groups differ in other ways, and the report claims no cause. | `run_tool_calls`, `cost_v1`, `flow_v1` |
-| Gate time | `run_ms` and `wait_ms` of each gate command (p50 and p90), the share of a run's duration spent in gates, and the number of gate runs per run, which also informs `gateConcurrency`. | `gates_v1`; `MET-GATE-001` |
+| Model per stage | Cost and time per success by stage and model, next to `roundsToAccept`, so that a cheaper model that causes more rounds is not mistaken for a saving. | `cost_v1`, `flow_v1`; question 1 |
+| Agent-definition size | The definition's `bytes` against the tokens of its runs, and cost per run by definition digest, with counts, medians and p90. | `cost_v1`; question 4 |
+| Wasted runs | Cost and time of runs of waste class `failed`, `abandoned` or `retried`, as a share of the stage's total. | `waste_v1`; `MET-WASTE-001` |
+| Prompt caching | The cache-read share, `cacheRead / (input + cacheRead + cacheWrite)`, per stage and agent, and the cost of the same tokens with no cache reads. | `cost_v1` |
+| Advisor cost against rounds saved | The tool calls named `advisor` per run and the tokens of the advisor's model, against `roundsToAccept` and the `revise` rate of runs grouped by the number of advisor calls, with counts. Descriptive only: the report claims no cause. | `runs_v1`, `cost_v1`, `flow_v1` |
+| Gate time | `runMs` and `waitMs` per gate command (p50 and p90) and gate runs per agent run, which also informs `gateConcurrency`. Needs gate-run records. | `gates_v1`; `MET-GATE-001` |
+
+## Changes since WI-0239
+
+Run identity, outcomes, prices, views and determinism stay as WI-0239 designed them unless a point of this
+work item's request changes them. The causes are the points of its "Required behavior": **Storage**,
+**Contract**, **Definition**, **Work item**, **Transcripts** (check real transcripts) and **Phases** (the
+phases are rewritten to match the follow-up work items).
+
+| Topic | Change | Cause |
+| --- | --- | --- |
+| Run identity | The repository of a run ID is the opaque repository ID instead of the normalized origin URL. | Work item |
+| Run identity | The run ID, its grammar, attempt key and the claim's comparison are unchanged. The ID is carried by run records (`runId`, `promptRunId`, `attempt`) instead of database rows; the attempt key is the first four parts of the run ID and is no member of a record. | Contract |
+| Outcomes | The derivations of the stages `score`, `accept` and `rebase` are added, and `revise` covers a request that was turned down; a rejected or opened escalation flags a run. A finished record needs an outcome for every run. | Contract |
+| Outcomes | A normal end is read from the transcript's entries (`SubagentHandback` or a final `end_turn` text), an API error is a failed end, and `finished` is not used, so `blocked` and `crashed` are told apart by it; the record says how the transcript ends. Reconciliation applies the same table instead of defaulting to `crashed`. | Transcripts |
+| Outcomes | An outcome and its transition are members of one finished record, and a later correction replaces it, instead of one immutable end row per run. | Contract |
+| Outcomes | The record names what decided the outcome by `transition` alone, without WI-0239's separate `outcome_source`, and a transition refers to a commit or a time, no longer to a round file. | Contract |
+| Outcomes | Reconciliation takes `endedAt` from the transcript or the start, never from its clock, so that two reconciliations write the same record. | Storage |
+| Determinism | Reconciliation runs under a lock per repository that the clearing path also takes, so that two at once produce one result. | Phases (WI-0376) |
+| Determinism | The writers of run records are `claim`, `release`, `release-ended`, the launch and the reconciliation; `gate-run`, the classification and the installer write none. | Contract |
+| Prices | Prices are rows of an append-only file on the machine instead of a database table loaded by a command, and each row names its source. | Storage (the source: Phases, WI-0377) |
+| Prices | A run with unknown tokens, like a run with a model without a price, has an unknown cost and not zero. | Contract |
+| Views | The views are computed by sdlc from the journal instead of being database views. | Storage |
+| Views | `outcomes_v1` is added for the outcome view of the report, and `runs_v1` can be selected as a report view. | Phases (WI-0377) |
+| Views | Views carry the definition digest, base digest, source, bundle, experiment and variant instead of `definition_hash`, and `definition-hash` is replaced by these groupings. | Definition |
+| Views | Views can be split by `complexity`, `risk` and `levelOfEffort`, with unscored runs as their own group. | Work item |
+| Views | Advisor tokens are counted to the advisor's model, so `cost_v1` can have several models per run, and the advisor's `server_tool_use` blocks count as tool calls. | Transcripts |
+| Views | Column names are those of the record (camel case). The columns of `flow_v1`, `capacity_v1` and `gates_v1` that need dispatch events or gate runs can be filled only once those records exist, because the run record does not hold them, and `--since` and `--until` select runs only. | Contract |
+| Determinism | A report is a function of the journal's records, the price rows and the configuration instead of database rows, and its JSON and footer count the records and reported lines it read instead of database rows and a store schema version. | Storage |
+| Determinism | The IDs of findings and the scope of a report name a repository by its opaque ID. | Work item |
+| Determinism | `--as-of` bounds the `recordedAt` of records and price rows; copies of one record count once with the earliest `recordedAt`, conflicting records resolve by a stated rule, and the highest revision counts. | Contract |
+| Determinism | The reader reports and counts lines it cannot use (partly written, invalid, of an unknown version) instead of relying on a database. | Storage (versions: Contract) |
+
+**Views that the run records alone cannot fill:** `gates_v1` (entirely), the columns `queueWaitMs`,
+`blockedMs` and `blockedForeignMs` of `flow_v1`, and `held`, `queueMax`, `caps` and `urgentCaps` of
+`capacity_v1`; also the reserved `commands` view, and therefore `MET-WAIT-001`, `MET-BLOCK-001` and
+`MET-GATE-001` and example question 5.
 
 ## Implementation phases
 
-The phases are an order of work for WI-0181 to turn into work items. They are prose: none is a request or a
-record, and none has an ID. Each phase leaves the system working with metrics off.
+One phase for each of the follow-up work items, in the order of their dependencies. Each leaves the system
+working with metrics off.
 
-1. **Foundation: the store and the machine settings.** Choose and confirm the store (this document
-   recommends PostgreSQL), write the machine settings schema and the migration mechanism with the
-   `metrics_schema` row and the advisory lock, the base tables and `runs_v1`, the spool and the idempotent
-   insert, and the `metricsEnabled` read. Nothing records a run yet. This phase also settles the driver
-   dependency.
-2. **The installer step.** Add `--metrics` and `--no-metrics`, the `metrics` report entry, the guard rule that
-   blocks agents from running them, and tests in temporary repositories with a fake store.
-3. **Run identity and run records.** Mint the run ID in the classification, add the `Run` header and the
-   `--run-id` comparison in `claim` (which logs a mismatch and never refuses), the attempt counter, the claim
-   fields and the event fields; write `run_starts` and `run_ends`; read the usage per model and the tool-call counts from transcripts
-   (extending `sdlc-run-usage.mjs`, and adding the stability improver to its agent list); implement the
-   outcome table and the clearing path of `release-ended`. The dispatcher definition changes to pass
-   `--run-id`.
-4. **Reconciliation.** The idempotent pass at launch, the on-demand command, and the transcript-only start
-   rows. Verify the assumptions in open question 3 against real transcripts here.
-5. **Gate runs and dispatch events.** Write `gate_runs` from `gate-run`; record the dispatch events and the
-   Git-derived `caused_at`; the cross-repository blocking rows.
-6. **Prices, views and the report command.** The price loading command, the versioned views, `sdlc usage
-   report` with its help, schema and golden files, and the determinism tests (same rows, same bytes).
-7. **Findings and steward access.** The rule configuration, the findings view, `sdlc usage query`, the
-   steward's definition and guard changes, and the reader role.
-8. **Command-invocation records.** WI-0181's records in the reserved table, its switch decision and its
-   report view.
-9. **Later, not revision 1.** Dashboards, retention rules and a second machine writing to the store.
+1. **WI-0374: the local run journal, its settings and the per-repository switch** (after WI-0373). The
+   journal of "The run journal": its place and permissions, the single-write appends proven with concurrent
+   processes, the reader with the identity, duplicate, conflict and correction rules, the report of damaged
+   lines, the metrics settings file and the switch (off by default, nothing written when off), a failed or
+   slow write that never blocks and is reported once, the `sdlc doctor` report, and the guard rule that
+   keeps agents from changing the journal and the switch other than through sdlc's recording code. No run is
+   recorded, and there is no report, database or network.
+2. **WI-0375: record every agent run** (after WI-0374 and WI-0370). The run ID of "Run identity" (the
+   classification, the `Run` header, `claim --run-id`, the attempt counter, the events), the start record at
+   the claim, which reconciliation and the count of open runs rely on, and one finished record when the run
+   ends: agent, stage, round, attempt, times, the outcome of the table, tokens per model and tool calls as
+   "Tokens and tool calls" says, the work item and its scores, and the definition's digest, base digest,
+   source and variant. Every value comes from code; a value that cannot be determined is `unknown`. Every
+   dispatched agent is covered, also the scorer, steward and stability improver. With metrics off nothing
+   changes in dispatch, and a recording failure changes no transition. Gate runs, dispatch waits and command
+   invocations are not recorded.
+3. **WI-0376: reconcile runs without a recorded end** (after WI-0375). Recommendation D of "Runs that end
+   without a recorded end": at the clearing of a stale claim, at every launch and as `sdlc usage reconcile`;
+   the end and the mark of reconciliation, start records taken from transcripts, never rewriting an ended run
+   or closing a running one, the same result when run twice or twice at once, and a failure that blocks
+   nothing.
+4. **WI-0377: `sdlc usage report`** (after WI-0376). The run, outcome and cost views of "Views" from the
+   journal, by repository, work item, stage, agent, model, definition and time range; text and versioned
+   JSON with counts, median and p90; `--as-of`; the price rows with start date and source; unknown cost
+   instead of zero; open, reconciled, unscored and incomplete runs counted and shown; the current repository
+   by default and several only when asked; the steward's definition says that it may run it for its
+   repository. No dashboard, database or Vector.
+5. **WI-0378: export to Vector** (after WI-0376, and after WI-0003 of `vector-module-sdlc-metrics`). "Export
+   to Vector": through `vector sdlc-metrics ingest`, off by default, batches below 1 MiB, the memory of what
+   was accepted, a stable key, corrections as corrections, rejected records reported, and the statement of
+   what leaves the journal.
+
+**Other proposed work, covered by none of the five:**
+
+| Work | Work item |
+| --- | --- |
+| Loading per-repository definition overrides; recording the definitions in force at session start (both needed by phase 2) | WI-0369, WI-0370 |
+| Comparing agent definitions by work-item complexity | WI-0379 |
+| Experiments with override drafts (the `experiment` of a record) | WI-0380 |
+| The record types, `ingest`, long-term report and installation of the Vector module | `vector-module-sdlc-metrics` WI-0002 to WI-0005 |
+| The installer options of "Installer integration" | none |
+| Gate-run and dispatch-event records, and the views, columns and rules that need them | none |
+| The rule findings and their thresholds | none |
+| Recording command invocations and the `commands` view | none (WI-0181 planned it and is complete) |
+| Dashboards and retention of records | none |
 
 ## Open questions
 
-These are for WI-0181 and the later work to settle.
-
-1. **The driver.** PostgreSQL needs a driver in the sdlc package, which has none today. Is a dependency
-   acceptable, or should the first revision write through the `psql` command? The second avoids a dependency
-   and makes every insert a process start.
-2. **Where the ID is minted.** The classification becomes time-dependent for the `start` entries, and it
-   writes an attempt counter, so that the prompt carries the ID exactly as given. The alternative is that the
-   claim mints the ID and the dispatcher definition passes it into the prompt, which breaks "the prompt exactly
-   as given". A middle way is to carry only the attempt key in the prompt and add the timestamp at the claim.
-   Whichever is chosen, the claim never refuses: it records its own ID when the relayed one does not match.
-3. **What the transcripts hold.** This design assumes that `meta.finished` separates a normal end from a
-   crash, that assistant entries hold `tool_use` blocks with a tool name, and that a transcript is complete
-   when the claim is released. None of these is read by any script today (T-1). They must be checked
-   against real transcripts before the outcome table and the usage rows are fixed. The design avoids
-   reading transcripts at design time (the work item reads no transcript).
-4. **The advisor.** Whether a transcript records the advisor's tokens separately from the agent's own is
-   unknown to this design. Without it, advisor cost is measured only by the call count.
-5. **The switch for invocation records.** Does WI-0181's invocation recording share `metricsEnabled`, have
-   its own entry under the same repository key, or keep its clone-local Git setting?
-6. **One report command.** Merge the outline of this document with WI-0181's (`--by command`, `--all-repositories`,
-   `--since`, `--until` are common), and choose between one command with views and two commands.
-7. **Retention.** None in revision 1 for run rows. Invocation records need a rule.
-8. **The thresholds.** The design puts the defaults in the sdlc code and the overrides in the machine
-   settings. Is a per-repository override committed in the repository's orchestrator configuration ever
-   wanted, which would need that configuration to accept a new key and would commit a metrics setting?
-9. **Secrets.** The credential names its source (an environment variable or the PostgreSQL password file).
-   How far the guard should go in blocking reads of `~/.sdlc/metrics/` is open, since a guard is a
-   best-effort backstop.
-10. **A repository without an origin.** `local/<directory name>` can collide. Should the installer
-    refuse such a repository when its ID is registered with a different root (as proposed), or assign a
-    random repository ID kept in the machine file?
-11. **Multiple machines.** The design allows a second machine to write to the same store, with `machine_id`.
-    Whether the store is reachable from another machine, and who owns it, is an operator decision.
-12. **Prompt-header growth.** A `Run:` line adds a line to every prompt and a shape to the transcript
-    reader's header parser. This is small, but the prompt format is read by `sdlc-run-usage.mjs` and by every
-    agent definition that parses its prompt, so those must be checked.
+1. **Where the ID is minted.** The classification becomes time-dependent for the `start` entries and writes
+   an attempt counter, so that the prompt carries the ID exactly as given. The alternative, that the claim
+   mints it, breaks "the prompt exactly as given". Whichever is chosen, the claim never refuses.
+2. **Completeness of a transcript at release** was not checked. Corrections cover it; how often they are
+   needed is unknown.
+3. **Definitions that change during a session.** For a launch from a source checkout, whether Claude Code
+   rereads an edited definition during a session was not checked. The design records the definition of the
+   session start.
+4. **Atomic appends** on the local file system must be proven by the work on the journal; without it, one
+   file per record is the alternative.
+5. **The switch for invocation records.** Do they share `metricsEnabled`, get an entry of their own, or keep
+   WI-0181's clone-local Git setting?
+6. **One report command.** WI-0181's plan also names `sdlc usage report`; the work that records invocations
+   has to merge the two outlines.
+7. **Retention.** None in version 1 for run records.
+8. **`--all-repositories` without an sdlc source repository.** `isSdlcRepository` is true only when
+   `sdlcSourceRepository` is set, so a user without it cannot ask for every repository. Whether a person may
+   do so from any repository is for WI-0377 to settle.
+9. **Thresholds.** Is a per-repository threshold committed in a repository ever wanted? It would commit a
+   metrics setting and need a configuration key.
+10. **A repository that moves.** Without binding and origin its ID follows its path, and its history splits.
+11. **Prompt-header growth.** A `Run:` line adds a line to every prompt, which the transcript reader and the
+    agent definitions that parse their prompt must accept.
