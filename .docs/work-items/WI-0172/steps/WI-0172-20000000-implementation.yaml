@@ -4,7 +4,7 @@ taskUid: WI-0172-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Write the release push strategy and enforce the release remote in pre-push
 objective: Add the push strategy section to .docs/release-methodology.md and the release-remote rule to the SKILL.md pre-push bullet, make the primary-branch pre-push check refuse primary-branch and SemVer-tag pushes to any remote but the release remote (`sdlc.releaseRemote`, default `origin`) unless sdlc.releasePolicy is false, and add the tests of the WI-0172 strategy.
 references:
@@ -69,7 +69,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -134,4 +134,103 @@ task:
       - "Add one test per executable case, WI-0172-10000000_TC-RELEASE-REMOTE-DEFAULT, WI-0172-10000000_TC-RELEASE-REMOTE-CONFIGURED and WI-0172-10000000_TC-RELEASE-REMOTE-OPT-OUT, to tests/git-hooks.test.ts, in or next to the `pre-push release check in consumer repositories` describe block, built on the WI-0146 helpers (createPrePushRepository, commitFiles, mainUpdate, releaseState, outputLines, expectNoStackTrace); runPrePush may gain an optional remote-name argument whose default stays `origin`. The new tests run the handler with `GIT_CONFIG_GLOBAL` naming an empty file and `GIT_CONFIG_NOSYSTEM=1` (runDispatcher may gain an optional environment argument; existing callers keep the current environment). Each test has exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title. Leave every existing test and its assertions unchanged."
       - Record fail-before evidence that the refusal checks of TC-RELEASE-REMOTE-DEFAULT (the release, tag-only and main-only pushes to `backup`) and TC-RELEASE-REMOTE-CONFIGURED fail against the current hook and pass after the change.
       - Run the gates after the final edit and record verification.tests entries for WI-0172-10000000_TC-PUSH-STRATEGY-DOCUMENTED (inspection) and WI-0172-10000000_TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "pre-push on main or master refuses a push that updates main, master or a SemVer tag on a remote other than the release remote (sdlc.releaseRemote of the local Git configuration, origin by default); the sdlc.releasePolicy opt-out skips it too. The push strategy is written in .docs/release-methodology.md and the rule in SKILL.md section 7."
+      changes:
+        - id: WI-0172-20000000_CHANGE-001
+          type: test-code
+          summary: "One marked test for each executable case of the strategy in tests/git-hooks.test.ts. runDispatcher gains an optional environment and runPrePush an optional remote name and environment, whose defaults keep the existing callers as they were; no existing expect line or marker changed."
+          objectiveRefs:
+            - WI-0172-20000000_OBJ-002
+          paths:
+            - tests/git-hooks.test.ts
+        - id: WI-0172-20000000_CHANGE-002
+          type: production-code
+          summary: "In prePush of scripts/git_hooks.mjs, right after the sdlc.releasePolicy opt-out: releaseRemote() reads sdlc.releaseRemote from the local Git configuration (origin when not set or empty) and isReleaseRef() picks the remote refs refs/heads/main, refs/heads/master and SemVer tags; when such a ref is pushed and the hook's first argument is another remote, one finding with its Remediation is printed and the hook returns 1. The later checks are unchanged."
+          objectiveRefs:
+            - WI-0172-20000000_OBJ-002
+          paths:
+            - scripts/git_hooks.mjs
+        - id: WI-0172-20000000_CHANGE-003
+          type: documentation
+          summary: "New \"Push strategy\" section of .docs/release-methodology.md: a table of each rule and what enforces it, the two local settings, and how the remote is matched. Reconciled with it: the \"Purpose and status\" note on what \"Today\" describes, the pre-push bullet of \"How sdlc is released today\" and the \"Which remote\" row of \"Who decides what\". Path forward row 1 is left as read at f3aec3f93. SKILL.md section 7: a release-remote bullet under pre-push, and the opt-out bullet names the rule."
+          objectiveRefs:
+            - WI-0172-20000000_OBJ-001
+          paths:
+            - .docs/release-methodology.md
+            - SKILL.md
+        - id: WI-0172-20000000_CHANGE-004
+          type: documentation
+          summary: "Task records. Strategy: WI-0172-10000000_TC-RELEASE-REMOTE-EMPTY-SETTING added during implementation (an empty sdlc.releaseRemote names no remote and is read as not set), with its coverage and minimum-required entries, and the task moves from defined to awaiting-review. Plan currency (work-item plan-currency, .claude/.scratch/WI-0172/implementer-plan-currency.txt): many landings changed SKILL.md, scripts/git_hooks.mjs and tests/git-hooks.test.ts; the one that shaped this change is WI-0242, so the refusal is a single finding line carrying Remediation. WI-0159 and c2c34d46e changed .docs/release-methodology.md, which now plans an automatic release and push (WI-0343): the new section states today's strategy, points to \"Release model\" for what is planned and describes no automatic push; WI-0343 has to update it. WI-0118, which the plan's ordering note names, is abandoned. WI-0338 is active and declares amends on WI-0172_REQ_002 (resolved primary branch); it is not complete, so main and master stay the primary branch here and WI-0338, landing second, resolves it. The other findings (priority set to high, overlapping WI-0104 and WI-0140 tests) need no change."
+          objectiveRefs:
+            - WI-0172-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0172/steps/WI-0172-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0172/steps/WI-0172-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0172-10000000#test-case/WI-0172-10000000_TC-RELEASE-REMOTE-DEFAULT
+          path: tests/git-hooks.test.ts
+          selector: WI-0172-10000000_TC-RELEASE-REMOTE-DEFAULT accepts a release pushed to origin and refuses primary-branch and SemVer-tag pushes to another remote when sdlc.releaseRemote is not set
+          traceMarker: WI-0172-10000000_TC-RELEASE-REMOTE-DEFAULT
+        - testCaseRef: WI-0172-10000000#test-case/WI-0172-10000000_TC-RELEASE-REMOTE-CONFIGURED
+          path: tests/git-hooks.test.ts
+          selector: WI-0172-10000000_TC-RELEASE-REMOTE-CONFIGURED uses the remote that sdlc.releaseRemote names as the release remote and keeps the release checks for it
+          traceMarker: WI-0172-10000000_TC-RELEASE-REMOTE-CONFIGURED
+        - testCaseRef: WI-0172-10000000#test-case/WI-0172-10000000_TC-RELEASE-REMOTE-OPT-OUT
+          path: tests/git-hooks.test.ts
+          selector: WI-0172-10000000_TC-RELEASE-REMOTE-OPT-OUT skips the release-remote rule when sdlc.releasePolicy is false
+          traceMarker: WI-0172-10000000_TC-RELEASE-REMOTE-OPT-OUT
+        - testCaseRef: WI-0172-10000000#test-case/WI-0172-10000000_TC-RELEASE-REMOTE-EMPTY-SETTING
+          path: tests/git-hooks.test.ts
+          selector: WI-0172-10000000_TC-RELEASE-REMOTE-EMPTY-SETTING takes origin as the release remote when sdlc.releaseRemote is empty
+          traceMarker: WI-0172-10000000_TC-RELEASE-REMOTE-EMPTY-SETTING
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0172-20000000_OBJ-001
+        - WI-0172-20000000_OBJ-002
+        - WI-0172-20000000_OBJ-003
+      tests:
+        - id: WI-0172-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0172-10000000#test-case/WI-0172-10000000_TC-RELEASE-REMOTE-DEFAULT
+            - WI-0172-10000000#test-case/WI-0172-10000000_TC-RELEASE-REMOTE-CONFIGURED
+            - WI-0172-10000000#test-case/WI-0172-10000000_TC-RELEASE-REMOTE-OPT-OUT
+            - WI-0172-10000000#test-case/WI-0172-10000000_TC-RELEASE-REMOTE-EMPTY-SETTING
+          command: "yarn test"
+          status: passed
+          result: "Run at 1574add1b through STATE gate-run: exit 0, 167 test files, 2047 tests passed, 1 skipped, the four tests of these cases in tests/git-hooks.test.ts among them."
+        - id: WI-0172-20000000_EXEC-002
+          type: integration
+          testCaseRefs:
+            - WI-0172-10000000#test-case/WI-0172-10000000_TC-RELEASE-REMOTE-DEFAULT
+            - WI-0172-10000000#test-case/WI-0172-10000000_TC-RELEASE-REMOTE-CONFIGURED
+            - WI-0172-10000000#test-case/WI-0172-10000000_TC-RELEASE-REMOTE-OPT-OUT
+            - WI-0172-10000000#test-case/WI-0172-10000000_TC-RELEASE-REMOTE-EMPTY-SETTING
+          command: "node bin/cli.js work-item proof-check --work-item WI-0172 --json"
+          status: passed
+          result: "Fail-without-change proof at tip 1574add1b against merge base bc9b0d3e1, through STATE gate-run (.claude/.scratch/WI-0172/implementer-proof-check.json): DEFAULT, CONFIGURED and EMPTY-SETTING fail without the production change, which accepts their pushes to another remote; OPT-OUT passes without it, as expected, because it guards that the new rule stays behind the opt-out and there is no rule to run before it without the change. No test removed, no file with fewer tests."
+        - id: WI-0172-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0172-10000000#test-case/WI-0172-10000000_TC-PUSH-STRATEGY-DOCUMENTED
+          target: ".docs/release-methodology.md \"Push strategy\" and the pre-push bullet of SKILL.md section 7"
+          status: passed
+          result: "Read the \"Push strategy\" section and the SKILL.md pre-push bullet against WI-0172_REQ_001_AC_001 and AC_002, prePush and the guard. Each statement of the two criteria is present and names pre-push, the agent guard or neither. pre-push: prePush refuses the refs on another remote, reads both settings, and returns before the release checks from a checkout of another branch. Agent guard: checkUniversal of .claude/hooks/sdlc-agent-guard.mjs refuses every git push subcommand. Neither: a search of src, scripts, bin and .claude/scripts found no call that runs git push. That Git passes the URL for a push without a named remote is the pre-push section of githooks (git 2.53.0: \"if a named remote is not being used both values will be the same\"). The section names no version or tag rule of its own and describes no automatic push."
+        - id: WI-0172-20000000_EXEC-004
+          type: cli-audit
+          testCaseRefs:
+            - WI-0172-10000000#test-case/WI-0172-10000000_TC-SCOPE-AND-GATES
+          command: "yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0172 --json"
+          status: passed
+          result: "Each gate through STATE gate-run at 1574add1b after the last edit of code and documents: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (167 files, 2047 passed, 1 skipped). work-item validate exit 0 with this record written. git diff --name-only master...HEAD lists only .docs/release-methodology.md, SKILL.md, scripts/git_hooks.mjs, tests/git-hooks.test.ts and two records under .docs/work-items/WI-0172/; the removed lines of the tests/git-hooks.test.ts diff are only the signatures and bodies of runDispatcher and runPrePush; tests/foreign-repository-hooks.test.ts is unchanged; work-item paths-check reports no finding."
+    limitations:
+      - "The pre-push input is simulated: no remote was configured or contacted and nothing was pushed, so the tests prove the decision of the hook, not what a remote accepts."
+      - "A local hook is a client-side control: git push --no-verify skips it, and a clone without the hook has no check."
+      - "The rule runs only for a push made from a checkout of main or master: a push of main from a checkout of another branch to another remote is not refused (the scope WI-0172_REQ_002 states)."
+      - "The rule compares the remote name, not its URL: a remote named as the release remote that points somewhere else passes. An absent first argument differs from every release remote and is refused; Git always passes one."
+      - "sdlc.releaseRemote names one remote: a clone that also pushes its primary branch or release tags to a second remote (a mirror or a fork) is refused there until it changes the setting or opts out. Every repository whose pre-push runs this code gets the rule, not only sdlc."
+      - "isReleaseRef names main and master. WI-0338 (amends WI-0172_REQ_002) has to make it use the resolved primary branch when it lands."

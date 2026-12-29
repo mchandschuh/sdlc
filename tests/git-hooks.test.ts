@@ -147,8 +147,8 @@ async function commit(root: string, env: NodeJS.ProcessEnv = {}): Promise<{ stdo
   });
 }
 
-async function runDispatcher(root: string, hook: string, args: readonly string[] = [], input = ''): Promise<{ code: number | null; output: string }> {
-  return runProcess(process.execPath, [join(root, 'scripts/git_hooks.mjs'), 'dispatch', hook, ...args], { cwd: root, input });
+async function runDispatcher(root: string, hook: string, args: readonly string[] = [], input = '', env: NodeJS.ProcessEnv = {}): Promise<{ code: number | null; output: string }> {
+  return runProcess(process.execPath, [join(root, 'scripts/git_hooks.mjs'), 'dispatch', hook, ...args], { cwd: root, input, env });
 }
 
 describe('unified Git hook dispatcher', { timeout: HOOK_TEST_TIME_LIMIT_MS }, () => {
@@ -583,8 +583,8 @@ async function commitFiles(root: string, files: Readonly<Record<string, string>>
   return git(root, ['rev-parse', 'HEAD']);
 }
 
-async function runPrePush(root: string, lines: readonly string[]): Promise<{ code: number | null; output: string }> {
-  return runDispatcher(root, 'pre-push', ['origin'], `${lines.join('\n')}\n`);
+async function runPrePush(root: string, lines: readonly string[], remoteName = 'origin', env: NodeJS.ProcessEnv = {}): Promise<{ code: number | null; output: string }> {
+  return runDispatcher(root, 'pre-push', [remoteName], `${lines.join('\n')}\n`, env);
 }
 
 function mainUpdate(head: string, base: string): string {
@@ -748,6 +748,108 @@ describe('pre-push release check in consumer repositories', { timeout: 30_000 },
     expect(lines[0]).toContain('require 0.8.0');
     expect(lines[0]).toContain('package.json contains 0.9.0');
     expectNoStackTrace(result.output);
+  });
+});
+
+// WI-0172: the release-remote rule of the primary-branch pre-push check. The remote is the handler's first argument; no
+// remote is configured or contacted, and only the temporary repository's local Git configuration applies to the handler.
+
+/** An environment in which Git reads no global and no system configuration. */
+async function localConfigurationOnly(): Promise<NodeJS.ProcessEnv> {
+  const directory = await mkdtemp(join(tmpdir(), 'sdlc-release-remote-config-'));
+  temporaryDirectories.push(directory);
+  const globalConfiguration = join(directory, 'gitconfig');
+  await writeFile(globalConfiguration, '');
+  return { GIT_CONFIG_GLOBAL: globalConfiguration, GIT_CONFIG_NOSYSTEM: '1' };
+}
+
+/** A repository on main whose tip releases 0.4.0 over `base` with its annotated tag, and the ref lines of that push. */
+async function createReleasedRepository(): Promise<{ root: string; base: string; release: string; tagLine: string }> {
+  const root = await createPrePushRepository(consumerPackageJson('0.3.1'));
+  const base = await git(root, ['rev-parse', 'HEAD']);
+  const release = await commitFiles(root, { '.docs/work-items/WI-0099/work-item.json': COMPLETED_MINOR_WORK_ITEM, 'package.json': consumerPackageJson('0.4.0') }, 'release 0.4.0');
+  await git(root, ['tag', '--annotate', '0.4.0', '-m', 'Release 0.4.0']);
+  const tagObject = await git(root, ['rev-parse', 'refs/tags/0.4.0']);
+  return { root, base, release, tagLine: `refs/tags/0.4.0 ${tagObject} refs/tags/0.4.0 ${PRE_PUSH_ZERO_SHA}` };
+}
+
+/** Run the handler for a push to `remoteName`; package.json, the tags and HEAD must be the same after it as before. */
+async function pushTo(root: string, remoteName: string, lines: readonly string[], env: NodeJS.ProcessEnv): Promise<{ code: number | null; output: string }> {
+  const before = await releaseState(root);
+  const result = await runPrePush(root, lines, remoteName, env);
+  expect(await releaseState(root)).toEqual(before);
+  expectNoStackTrace(result.output);
+  return result;
+}
+
+/** The push is refused with one line that names the remote pushed to, the release remote and the setting. */
+function expectRefusedForRemote(result: { code: number | null; output: string }, remoteName: string, releaseRemote: string): void {
+  expect(result.code, result.output).toBe(1);
+  const lines = outputLines(result.output);
+  expect(lines, result.output).toHaveLength(1);
+  expect(lines[0]).toContain(`this push to ${remoteName} `);
+  expect(lines[0]).toContain(`release remote ${releaseRemote};`);
+  expect(lines[0]).toContain('sdlc.releaseRemote');
+  expect(lines[0]).toMatch(/Remediation:\s*\S/u);
+}
+
+describe('pre-push release remote', { timeout: 30_000 }, () => {
+  // SDLC-TEST-CASE: WI-0172-10000000_TC-RELEASE-REMOTE-DEFAULT
+  it('WI-0172-10000000_TC-RELEASE-REMOTE-DEFAULT accepts a release pushed to origin and refuses primary-branch and SemVer-tag pushes to another remote when sdlc.releaseRemote is not set', async () => {
+    const env = await localConfigurationOnly();
+    const { root, base, release, tagLine } = await createReleasedRepository();
+    const releaseLines = [mainUpdate(release, base), tagLine];
+
+    const accepted = await pushTo(root, 'origin', releaseLines, env);
+    expect(accepted.code, accepted.output).toBe(0);
+    expectRefusedForRemote(await pushTo(root, 'backup', releaseLines, env), 'backup', 'origin');
+    expectRefusedForRemote(await pushTo(root, 'backup', [tagLine], env), 'backup', 'origin');
+
+    const later = await commitFiles(root, { 'README.md': 'unrelated\n' }, 'unrelated change');
+    expectRefusedForRemote(await pushTo(root, 'backup', [mainUpdate(later, release)], env), 'backup', 'origin');
+    const otherBranch = await pushTo(root, 'backup', [`refs/heads/feature ${later} refs/heads/feature ${PRE_PUSH_ZERO_SHA}`], env);
+    expect(otherBranch.code, otherBranch.output).toBe(0);
+  });
+
+  // SDLC-TEST-CASE: WI-0172-10000000_TC-RELEASE-REMOTE-CONFIGURED
+  it('WI-0172-10000000_TC-RELEASE-REMOTE-CONFIGURED uses the remote that sdlc.releaseRemote names as the release remote and keeps the release checks for it', async () => {
+    const env = await localConfigurationOnly();
+    const { root, base, release, tagLine } = await createReleasedRepository();
+    await git(root, ['config', '--local', 'sdlc.releaseRemote', 'github']);
+
+    const accepted = await pushTo(root, 'github', [mainUpdate(release, base), tagLine], env);
+    expect(accepted.code, accepted.output).toBe(0);
+    expectRefusedForRemote(await pushTo(root, 'origin', [mainUpdate(release, base), tagLine], env), 'origin', 'github');
+
+    const completed = await commitFiles(root, { '.docs/work-items/WI-0100/work-item.json': COMPLETED_MINOR_WORK_ITEM }, 'complete another work item');
+    const mismatch = await pushTo(root, 'github', [mainUpdate(completed, release)], env);
+    expect(mismatch.code, mismatch.output).toBe(1);
+    expect(mismatch.output).toContain('Primary release version mismatch: completed work items require 0.5.0');
+    expect(mismatch.output).not.toContain('sdlc.releaseRemote');
+  });
+
+  // SDLC-TEST-CASE: WI-0172-10000000_TC-RELEASE-REMOTE-OPT-OUT
+  it('WI-0172-10000000_TC-RELEASE-REMOTE-OPT-OUT skips the release-remote rule when sdlc.releasePolicy is false', async () => {
+    const env = await localConfigurationOnly();
+    const root = await createPrePushRepository(consumerPackageJson('0.9.0'));
+    const base = await git(root, ['rev-parse', 'HEAD']);
+    const head = await commitFiles(root, { 'README.md': 'unrelated\n' }, 'unrelated change');
+    await git(root, ['config', '--local', 'sdlc.releasePolicy', 'false']);
+
+    const optedOut = await pushTo(root, 'backup', [mainUpdate(head, base)], env);
+    expect(optedOut.code, optedOut.output).toBe(0);
+    expect(optedOut.output).not.toContain('sdlc.releaseRemote');
+  });
+
+  // SDLC-TEST-CASE: WI-0172-10000000_TC-RELEASE-REMOTE-EMPTY-SETTING
+  it('WI-0172-10000000_TC-RELEASE-REMOTE-EMPTY-SETTING takes origin as the release remote when sdlc.releaseRemote is empty', async () => {
+    const env = await localConfigurationOnly();
+    const { root, base, release, tagLine } = await createReleasedRepository();
+    await git(root, ['config', '--local', 'sdlc.releaseRemote', '']);
+
+    const accepted = await pushTo(root, 'origin', [mainUpdate(release, base), tagLine], env);
+    expect(accepted.code, accepted.output).toBe(0);
+    expectRefusedForRemote(await pushTo(root, 'backup', [mainUpdate(release, base), tagLine], env), 'backup', 'origin');
   });
 });
 

@@ -49,7 +49,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -268,6 +268,24 @@ task:
           - FIX-PRE-PUSH-REPOSITORY
         limitations:
           - The opt-out's own output line is not asserted, because WI-0118 changes what a passing hook prints.
+      - id: WI-0172-10000000_TC-RELEASE-REMOTE-EMPTY-SETTING
+        title: takes origin as the release remote when sdlc.releaseRemote is empty
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: boundary case for WI-0172_REQ_002_AC_001. A setting whose value is empty names no remote, so it is read as not set: origin stays the release remote and another remote is still refused."
+        procedure:
+          executionMode: executable
+          target: The pre-push handler of scripts/git_hooks.mjs, run through the dispatcher in a temporary repository on main after `git config --local sdlc.releaseRemote ""`
+          steps:
+            - "Input: the release of TC-RELEASE-REMOTE-DEFAULT."
+            - Run the handler with remote name `origin`, then with remote name `backup`.
+        expectedOutcome: The release to `origin` is accepted; the release to `backup` is refused with one line that names `backup`, `origin` and `sdlc.releaseRemote`.
+        passCriteria: Exit status 0 for the `origin` run; exit status 1 for the `backup` run, with exactly one non-empty output line that names `backup` as the remote pushed to and `origin` as the release remote. Fails on the current hook, which accepts the release to `backup`.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-PRE-PUSH-REPOSITORY
+        limitations:
+          - The setting is written to the temporary repository's local Git configuration only.
       - id: WI-0172-10000000_TC-PUSH-STRATEGY-DOCUMENTED
         title: The release methodology and the SKILL.md pre-push bullet state the push strategy and what enforces it
         type: inspection
@@ -346,6 +364,7 @@ task:
           - WI-0172-10000000_TC-RELEASE-REMOTE-DEFAULT
           - WI-0172-10000000_TC-RELEASE-REMOTE-CONFIGURED
           - WI-0172-10000000_TC-RELEASE-REMOTE-OPT-OUT
+          - WI-0172-10000000_TC-RELEASE-REMOTE-EMPTY-SETTING
         rationale: The default remote, a configured remote, the refs the rule covers and does not cover, the release checks that still apply, no mutation on refusal, and the opt-out are each asserted on exit status and refusal lines.
       - id: COV-003
         requirementRefs:
@@ -362,6 +381,7 @@ task:
       - WI-0172-10000000_TC-RELEASE-REMOTE-DEFAULT
       - WI-0172-10000000_TC-RELEASE-REMOTE-CONFIGURED
       - WI-0172-10000000_TC-RELEASE-REMOTE-OPT-OUT
+      - WI-0172-10000000_TC-RELEASE-REMOTE-EMPTY-SETTING
       - WI-0172-10000000_TC-PUSH-STRATEGY-DOCUMENTED
       - WI-0172-10000000_TC-SCOPE-AND-GATES
     recommendedTestCaseRefs: []
