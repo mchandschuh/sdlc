@@ -1,6 +1,6 @@
 ---
 title: "Release configuration commands: init, show, validate, add, remove and move for .sdlc/release/"
-priority: high
+priority: urgent
 authoredBy: Claude Code session (owner request)
 fromRepository: sdlc
 dependsOn:
