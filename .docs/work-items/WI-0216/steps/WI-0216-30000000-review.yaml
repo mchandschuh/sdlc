@@ -55,7 +55,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: reviewed
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -101,4 +101,210 @@ task:
       ref: .docs/work-items/WI-0216/steps/WI-0216-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: changes_requested
+    summary: >-
+      Round 1, branch tip 96ec3ddd1 (the implementation is 6a47202a0; 96ec3ddd1, added during the review, changes only the
+      priority in the request and work-item.json). One high finding (FIND-001): no test fails when the command takes a
+      reachable annotated tag other than the highest as the baseline, or compares versions as strings. The code itself is
+      correct, every acceptance criterion has a passing test, and typecheck, build and the full test suite exit 0. Two
+      lesser points are drafted, one is already drafted, and two are recorded and not pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: >-
+        The code meets WI-0216_REQ_001_AC_001, WI-0216_REQ_001_AC_002, WI-0216_REQ_001_AC_003, WI-0216_REQ_002_AC_001,
+        WI-0216_REQ_002_AC_002, WI-0216_REQ_002_AC_003, WI-0216_REQ_002_AC_004, WI-0216_REQ_002_AC_005,
+        WI-0216_REQ_003_AC_001, WI-0216_REQ_003_AC_002 and WI-0216_REQ_005_AC_001. raiseVersion and the baseline
+        selection agree with nextVersion and highestAnnotatedSemverTag of scripts/git_hooks.mjs on master. On a clone of
+        master at 400a7bb11 the built command gave baseline 0.20.0, version 0.21.0 and four passing gates; in this linked
+        worktree it failed R1 naming the branch, and failed R3 for every work item, as work-item validate does on a
+        branch that is not the merge target. FIND-001 is about what the tests hold, not about the code.
+      evidenceRefs:
+      - WI-0216-20000000#result/implementation
+      findingRefs:
+      - '#finding/WI-0216-30000000_FIND-001'
+      - '#finding/WI-0216-30000000_FIND-002'
+    - criterionRef: '#criterion/CRIT-002'
+      status: unsatisfied
+      summary: >-
+        Unsatisfied for FIND-001 only: the highest baseline and the numeric version order of WI-0216_REQ_001 are not held
+        by any test. The rest holds. WI-0216_REQ_004_AC_001 (help metadata, both golden files, release-check.json with a
+        success row; cli-help and cli-command-behavior 25 of 25 passed) and WI-0216_REQ_006_AC_001 (17 changed paths, all
+        owned or lifecycle files, none forbidden; existing test changes add only release entries;
+        tests/agent-definitions.test.ts unchanged; typecheck, build, test, schema gate and work-item validate exit 0) are
+        met. The response schema is closed and the tests validate the reports against it. Ten executable cases have one
+        marker each, trace has 52 rows, 0 gaps and 0 unresolved references, and proof-check gives 10 fails, 0
+        passes-without-change and 0 not run. TC-UNREADABLE-RECORD, added during implementation, is justified, in scope and
+        covered (COV-001, minimum required list). The tests use temporary repositories without a remote and the suite's
+        isolated HOME.
+      evidenceRefs:
+      - WI-0216-20000000#result/implementation
+      findingRefs:
+      - '#finding/WI-0216-30000000_FIND-001'
+    findings:
+    - id: WI-0216-30000000_FIND-001
+      severity: required
+      status: open
+      message: >-
+        High. WI-0216_REQ_001 and the request ("the baseline B is the highest annotated SemVer tag reachable from T") are
+        not held by the tests: every fixture of tests/release-check.test.ts, and FIX-RELEASE of the CLI rows, has exactly
+        one annotated SemVer tag reachable from master. Three mutants of src/core/release-check.ts, each run on a copy of
+        the branch from git archive with "vitest run --root <copy> tests/release-check.test.ts", passed 10 of 10:
+        (1) baselineTag takes .at(0), the lowest tag, instead of .at(-1); (2) baselineTag sorts with .sort() instead of
+        .sort(compareVersions); (3) compareVersions returns the order of the two strings, which also covers gate R4's
+        "above every SemVer tag". A control mutant (.at(99)) failed 9 of 10, so the copies ran their own source. On this
+        repository 0.9.0 and 0.20.0 are both reachable annotated tags, so mutant 2 would choose 0.9.0.
+      requestedChange: >-
+        Add one marked test case, recorded as TC-UNREADABLE-RECORD was (test case, coverage, minimum required list,
+        testImplementations entry): master with an annotated tag 0.9.0, a work item completed with an impact after it, a
+        later annotated tag 0.10.0, then a work item completed with impact minor. Expect baseline 0.10.0, version 0.11.0,
+        only the later work item in the completed set, every gate passed and exit 0. It fails under all three mutants. No
+        production change is needed.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - tests/release-check.test.ts
+      - src/core/release-check.ts
+      evidenceRefs:
+      - .claude/.scratch/WI-0216/reviewer-mutant-lowest.txt
+      - .claude/.scratch/WI-0216/reviewer-mutant-lexical.txt
+      - .claude/.scratch/WI-0216/reviewer-mutant-compare.txt
+      - .claude/.scratch/WI-0216/reviewer-mutant-control.txt
+    - id: WI-0216-30000000_FIND-002
+      severity: informational
+      status: not-applicable
+      message: >-
+        Lesser, drafted as WI-0216-sdlc-reviewer-release-r3-untracked-records. R1 looks at tracked files only, as
+        WI-0216_REQ_002_AC_001 asks, and R3 validates the working tree. On a temporary repository a completed work item
+        whose dependsOn names a work item master does not hold failed R3, and passed every gate (exit 0) once that record
+        was added as an untracked file. The implementation result's limitation that the working tree and the master tip
+        "are the same when R1 passes" is therefore not correct.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      affectedRefs:
+      - src/core/release-check.ts
+      evidenceRefs:
+      - .claude/.scratch/WI-0216/reviewer-untracked.txt
+    - id: WI-0216-30000000_FIND-003
+      severity: informational
+      status: not-applicable
+      message: >-
+        Lesser, drafted as WI-0216-sdlc-reviewer-skill-section9-release-check. SKILL.md section 9 still lists sdlc release
+        check as not implemented, and .docs/release-methodology.md calls it planned. SKILL.md is not an ownedPath and no
+        requirement asks for the change. An implementation step of WI-0340 adds the command to the SKILL.md command table
+        but names neither statement.
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - SKILL.md
+      - .docs/release-methodology.md
+      evidenceRefs:
+      - WI-0216-20000000#result/implementation
+    - id: WI-0216-30000000_FIND-004
+      severity: informational
+      status: not-applicable
+      message: >-
+        Lesser, predates this work item, already drafted as WI-0388-sdlc-reviewer-canary-control-collects-scratch. The
+        first full suite run of this review failed WI-0068-10000000_TC-HOSTILE-CONTROL (expected 24 to be 4): the control
+        run's config has no .claude/.scratch exclude and collected the canary file from five copies of the tree that this
+        review had made in scratch (6 files of 4 tests). This confirms the cause that draft only infers. The copies were
+        removed and the full suite run again passed.
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - tests/git-config-isolation.test.ts
+      evidenceRefs:
+      - .claude/.scratch/WI-0216/reviewer-suite.json
+      - .claude/.scratch/WI-0216/reviewer-suite-2.json
+    - id: WI-0216-30000000_FIND-005
+      severity: informational
+      status: not-applicable
+      message: >-
+        Lesser, not pursued. The response schema requires four gates with ids among R1 to R4 but does not express that
+        each occurs once, in order. The command builds them in order and the tests assert it, so a stricter schema adds
+        little.
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - schemas/sdlc-cli-release-check/v1/sdlc-cli-release-check.schema.json
+      evidenceRefs:
+      - WI-0216-20000000#result/implementation
+    - id: WI-0216-30000000_FIND-006
+      severity: informational
+      status: not-applicable
+      message: >-
+        Lesser, not pursued. The test-strategy intent and the task steps still say nine tests, and the strategy's REQ-004
+        and REQ-006 statements, the help-standard scope entry and the task steps still name
+        tests/support/cli-command-fixture.ts for the rows. The requirements in force and the amended test cases are right,
+        and the implementation result says so.
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - .docs/work-items/WI-0216/steps/WI-0216-10000000-test-strategy.yaml
+      evidenceRefs:
+      - WI-0216-20000000#result/implementation
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0216-20000000#result/implementation
+      claim: >-
+        The diff of master...6a47202a0 was read, with the new source, command, schema and test files in full, and commits
+        38b5ad682 (exactly the two fixture paths added to ownedPaths) and 02575be01 (amendment).
+      tier: inspection
+      source: agent
+    - id: EVID-002
+      kind: validation
+      ref: WI-0216-20000000#result/implementation
+      claim: >-
+        Through gate-run: yarn typecheck, yarn build, the schema-validate gate and work-item validate exit 0; yarn test
+        exit 0 on the second run (reviewer-suite-2.json: 169 files, 2064 passed, 1 skipped WI-0056 test, 0 failed, the ten
+        WI-0216 tests passed). The first run had one failure, explained in FIND-004. STATE validate and hook precommit
+        testCase exit 0.
+      tier: cli-audit
+      source: agent
+    - id: EVID-003
+      kind: command
+      ref: WI-0216-20000000#result/implementation
+      claim: >-
+        work-item trace (reviewer-trace.txt), proof-check through gate-run (reviewer-proof-check.json), paths-check
+        (reviewer-paths.txt), evidence-check (no finding), the built command on a clone of master
+        (reviewer-realrepo-check.txt) and in this worktree, and the untracked-record probe (reviewer-untracked.py).
+      tier: cli-audit
+      source: agent
+    - id: EVID-004
+      kind: test
+      ref: WI-0216-20000000#result/implementation
+      claim: >-
+        The three mutants and the control of FIND-001, run through gate-run on copies of the branch in the review's
+        scratch directory, since removed; their outputs remain there.
+      tier: unit
+      source: agent
+    limitations:
+    - >-
+      The merge-check command is not registered in this build, so no merge-check result is recorded.
+    - >-
+      The merge base is c0a99f74c and master moved during the review (400a7bb11 and later). The gates ran on the branch
+      as it is and do not cover the merge with those commits. No merge was made. Master commits since the plan changed
+      the pinned command lists, help.ts, the root help file and the CLI fixtures; plan-currency and amendments were read
+      before the round.
+    - >-
+      WI-0340 (planned) amends WI-0216_REQ_001, WI-0216_REQ_002 and WI-0216_REQ_003; it is not complete, so nothing it
+      says is in force yet.
+    - >-
+      The plan left WI-0215 out of dependsOn although the request names it, and asked for the user's confirmation in the
+      integration record. WI-0215's work-item.json on master now has status withdrawn.
+    - >-
+      The repository has no .docs/repository-guidelines.md, so there is no escalation area.
+    nonClaims:
+    - This decision does not approve a release, deployment, remote publication or production readiness.
+    - This decision does not mutate the implementation task lifecycle.
+    executionReceipt:
+      executionId: WI-0216-30000000_EXEC-REVIEW-001
+      status: succeeded
