@@ -237,6 +237,24 @@ describe('sdlc release check (WI-0216)', { timeout: TEST_TIME_LIMIT_MS }, () => 
     expect(set(report)).toEqual([['WI-0001', 'minor'], ['WI-0002', 'revision']]);
   });
 
+  // SDLC-TEST-CASE: WI-0216-10000000_TC-HIGHEST-BASELINE
+  it('WI-0216-10000000_TC-HIGHEST-BASELINE takes the highest reachable annotated tag as the baseline, comparing versions as numbers', async () => {
+    const root = await emptyRepository();
+    await annotatedTag(root, '0.9.0');
+    await commitItems(root, { 'WI-0001': { impact: 'major' } });
+    await annotatedTag(root, '0.10.0');
+    await commitItems(root, { 'WI-0002': { impact: 'minor' } });
+    // The newest and nearest annotated tag, but not the highest.
+    await annotatedTag(root, '0.9.1');
+
+    const { report, code } = await checkJson(root);
+    expect(report.baseline).toBe('0.10.0');
+    expect(report.version).toBe('0.11.0');
+    expect(set(report)).toEqual([['WI-0002', 'minor']]);
+    expect(outcomes(report)).toEqual(ALL_PASSED);
+    expect(code).toBe(0);
+  });
+
   // SDLC-TEST-CASE: WI-0216-10000000_TC-IMPACT-LEVELS
   it('WI-0216-10000000_TC-IMPACT-LEVELS raises the baseline by the highest impact, major also while the major version is 0', async () => {
     const root = await emptyRepository();
