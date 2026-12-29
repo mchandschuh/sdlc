@@ -1,0 +1,93 @@
+{
+  "workItemId": "WI-0362",
+  "round": 1,
+  "commit": "33f50d498eb4c7df58e2bbc5d5963790856c7488",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 4,
+      "subject": "WI-0362_REQ_003, WI-0362_REQ_005; implementation steps 'Runner' and 'Deploy stage'",
+      "problem": "The plan treats `sdlc release run deploy` as separate from the delivery ('it takes no lock of the environment, checks no file and writes no receipt'), but the runner the deploy stage must call shares its run records with that command. On branch WI-0357-release-stage-runner, src/core/release-runner/record.ts `runsDirectory` keys a run only by repository, version, release commit, tag name, tag object, stage and environment, and runner.ts `runReleaseStage` returns `complete` without running anything when the latest record there is `succeeded`, and resumes a `running` one with its configuration commit and `--skip` overrides. Need (3) changes only failed and cancelled runs, and the step 'A run that ended and has no receipt ... gets its receipt from its record on the next delivery' does not say whose run. So after a manual `release run deploy` (with --skip or --config-from, say), `release deliver` can record `success` for a deploy it never ran, with no check of the stored files and a configuration commit that is not the primary tip. REQ_002 and REQ_004, both from the request, are violated while every criterion passes. WI-0359's plan limits the same recovery to 'a run that the delivery started'.",
+      "fix": "State in REQ_003 or REQ_005 and in the two steps that `release deliver` continues, reports complete, or writes a receipt from only a deploy run that a delivery started; a run of `sdlc release run deploy` is none of these, and the delivery makes its own run. Say how the runner is told (extend need (3) so it also covers succeeded and unfinished runs the caller did not start, for example by the deploy stage recording the ids of the runs it starts in the environment's directory), leaving `release run` and the run record schema unchanged, and extend the amendment of WI-0357_REQ_005_AC_003 to match. Extend WI-0362_REQ_003_AC_001 and TC-APPLY-AND-HEALTH: `sdlc release run deploy` of the same release and environment has succeeded before the first `deliver`, which still runs the four invocations itself and writes one receipt with another `run`. No new test case."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0362_REQ_005, WI-0362_REQ_005_AC_004, WI-0362-10000000_TC-INTERRUPTED-DEPLOY",
+      "problem": "REQ_005 says sdlc 'never deploys an older version after a newer one', but it supersedes only by receipts (and by waiting deliveries), and the step 'Lock and queue' reads only receipts. A killed run has no receipt. If the deploy of 1.2.0 is killed during `health` after `apply`, `release deliver 1.1.0` deploys the older version over it; a later `release deliver 1.2.0` resumes the run, does not repeat `apply`, and writes `success` for a release that is not the one deployed. That is a rollback the scope limit excludes, with a false receipt, and AC_005_001 to AC_005_004 all still pass.",
+      "fix": "In REQ_005 and the step 'Lock and queue': a version is also superseded for an environment when a delivery has started a run of a higher version there that has not ended; a delivery that only waited still counts for nothing. Record the version of a run under the environment lock before its first invocation. Extend AC_005_004 and the first part of TC-INTERRUPTED-DEPLOY with a second, lower release: after the kill and before the resumed start, `release deliver <lower>` starts no invocation, writes no receipt, shows the environment as superseded by the higher version and exits 0. No new test case."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0362_REQ_001_AC_003, WI-0362-10000000_TC-ORDER",
+      "problem": "The three wrong-`after` configurations of TC-ORDER need hold no environment besides the concerned ones, so an implementation that holds back only those and deploys the others passes, although AC_001_003 refuses the deploy before any invocation of the stage. The step 'Deliver' says 'make the environments concerned pending', which reads that way.",
+      "fix": "Put one valid automatic environment in each of the three configurations and assert it runs nothing; in the step 'Deliver', say that a wrong `after` refuses the whole deploy stage."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0362_REQ_007_AC_001, WI-0362-10000000_TC-DOCUMENTS",
+      "problem": "The pass criteria check only part of AC_007_001. Not checked: the hash check before the start, never building and no publication, that an ended run is not continued, the temporary checkout of the tip, one deploy at a time for each environment, and in SKILL.md that the command deploys automatic environments and that a delivery waits.",
+      "fix": "Add those statements to the pass criteria of TC-DOCUMENTS, or narrow AC_007_001 to the statements the case checks."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0362-10000000_TC-STORED-FILES",
+      "problem": "The pass criteria of the second run assert only that no package command ran; 'in every deploy' holds vacuously if it deploys nothing. The three releases go to one environment, so a second or third version lower than an earlier one is superseded and silently not deployed.",
+      "fix": "Assert a `success` receipt for the second release, and state that the releases of the case have rising versions."
+    },
+    {
+      "id": "SR-6",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0362_REQ_003; implementation step 'Deploy stage'",
+      "problem": "Two statements about receipts have no criterion or test: a cancelled run writes a receipt with `cancelled`, and a run that ended without a receipt, because the command was interrupted between the two, gets it on the next delivery. The second is part of the interruption handling.",
+      "fix": "Extend an existing case (for the second, TC-FAILED-HEALTH or TC-INTERRUPTED-DEPLOY through a seam between the end of the run and the receipt, as WI-0359 plans one), or drop the statement about `cancelled` from what the implementation must show."
+    },
+    {
+      "id": "SR-7",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0362_REQ_001, amendment of WI-0357_REQ_002_AC_002",
+      "problem": "The amendment makes the environment's variables required in every `deploy` run, `sdlc release run deploy` included, but AC_001_002 and TC-ENVIRONMENT-VARIABLES exercise only `release deliver`.",
+      "fix": "Add to TC-ENVIRONMENT-VARIABLES one `release run deploy` without the variable that starts nothing, or limit the amendment to deploys of `release deliver`."
+    }
+  ],
+  "checklist": {
+    "1": [
+      "SR-2",
+      "SR-4",
+      "SR-5",
+      "SR-6",
+      "SR-7"
+    ],
+    "2": [
+      "SR-3"
+    ],
+    "3": "pass",
+    "4": [
+      "SR-1"
+    ],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "The runner was read from the unmerged branch WI-0357-release-stage-runner (tip 9b247f2b4); its committed review record says changes_requested, so it may still change.",
+    "The delivery, the package receipt and src/core/release-deliver.ts of WI-0359 exist only as planning records; nothing of them could be checked against code.",
+    "The planning worktree has no dist/, so work-item validate (valid, no findings, 5 pending references) and work-item amendments ran with the installed sdlc.",
+    "No test, typecheck or build was run."
+  ]
+}

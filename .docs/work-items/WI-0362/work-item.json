@@ -1,0 +1,339 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0362",
+  "status": "planned",
+  "title": "Deploy stage: named environments with health checks, order and hooks",
+  "type": "feature",
+  "priority": "high",
+  "authoredBy": "Claude Code session (owner request)",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Build the `deploy` stage of the release stage contract (WI-0356) and join it to `sdlc release deliver` (WI-0359). Named environments stand side by side under `.sdlc/release/` on the primary branch, and each also sets `variables` (the names of the variables its invocations require), `mode` (`automatic` or `confirm`; `confirm` by default for the environment named `production`), `after` (another environment, with an optional minimum healthy time) and `queue` (`newest` or `all`), beside the retry settings and hooks it has. A deploy is one run of the stage through the runner of WI-0357, in a temporary checkout of the tip of the primary branch, whose configuration it reads: `apply`, then an optional `health` check, with the stored files of the package receipt, checked by hash and never built again, and without any publication. Every run that ends writes a stage receipt that records the configuration commit; a failed health check makes it a failure. One deploy runs at a time for each environment on one machine: a delivery that arrives meanwhile waits, and then only the newest waiting release is deployed, or each with `queue: all`. `sdlc release deliver` deploys the automatic environments in the order `after` gives, continues an interrupted deploy, and shows an environment as delivered, pending, waiting or superseded. A `confirm` environment waits for the confirmation of WI-0363. No built-in deploy target, no promotion, no rollback and no coordination of two machines are built.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0362-deploy-stage-environments",
+      "created": false,
+      "rationale": "Isolates the deploy stage, the environment members of the two schemas, the lock and queue, the delivery integration and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepositories need to deploy the same release to several environments, such as dev and production. A branch for each environment\nwould mix their settings in merges and build production's files anew. sdlc also releases from the primary branch only.\n\nPart of the release delivery design the owner approved on 2026-12-23. The owner requires this set for the ongoing Vector\nintake work.\n\n## Required behavior\n\n- Named environments live side by side on the primary branch. Each sets its variables, `automatic` or `confirm`, `after` (with an\n  optional minimum healthy time), retries and hooks. An environment named `production` defaults to `confirm`.\n- Deploys use the stored package files, checked by hash, and never build again. Publishing is not required.\n- Steps: `apply`, then an optional `health` check. A failed health check marks the deploy as failed.\n- The environment's configuration comes from the primary branch tip, and the receipt records that commit.\n- One deploy at a time for each environment. When several releases arrive meanwhile, only the newest is deployed next;\n  `queue: all` deploys each.\n- `automatic` environments run as part of `sdlc release deliver`.\n- Tests cover order, a failed health check, the queue, a changed configuration and an interruption.\n\nRelated: WI-0346, which comes before any unattended production deploy.\n\n## Scope limits\n\nNo built-in cloud target: deploys run the user's commands. One machine delivers a repository. No promotion or rollback.\n",
+    "sha256": "4d7f5b80f7a9d3132010dc521b6c2e4c13f9c1f9f9e9a7210853c683dfeb35da"
+  },
+  "dependsOn": [
+    "WI-0356",
+    "WI-0357",
+    "WI-0359"
+  ],
+  "scope": [
+    {
+      "name": "environment-settings",
+      "description": "Add the members `variables`, `mode`, `after` and `queue` to `Environment` of schemas/sdlc-release-config/v1/sdlc-release-config.schema.json and to schemas/sdlc-release-environment/v1/sdlc-release-environment.schema.json (both created by WI-0356), with examples, and describe them in .docs/release-stage-contract.md.",
+      "reason": "Request: \"Each sets its variables, `automatic` or `confirm`, `after` (with an optional minimum healthy time), retries and hooks.\" and \"`queue: all` deploys each.\" Both schemas are closed, so neither accepts a new member without this change."
+    },
+    {
+      "name": "deploy-stage",
+      "description": "Add the deploy stage under src/core/release-deploy/ (new directory): the settings of the environments of the tip of the primary branch and the check of `after`, the check of the stored package files, the temporary checkout of the configuration commit, the run of one environment through the runner of WI-0357, and the writer of the deploy receipt. Extend the runner under src/core/release-runner/ only where the steps of the implementation task say.",
+      "reason": "Request: \"Deploys use the stored package files, checked by hash, and never build again.\", \"Steps: `apply`, then an optional `health` check.\" and \"The environment's configuration comes from the primary branch tip, and the receipt records that commit.\" WI-0357 ships no stage of its own and no receipt writer: each stage work item adds them."
+    },
+    {
+      "name": "environment-lock-and-queue",
+      "description": "Add the lock of one environment and the waiting of deliveries, kept in the per-user directory of the repository in the sdlc home, with the record of the version whose run a delivery has started, the rule of `queue` and the rule that a delivery never deploys an older version after a newer one.",
+      "reason": "Request: \"One deploy at a time for each environment. When several releases arrive meanwhile, only the newest is deployed next; `queue: all` deploys each.\""
+    },
+    {
+      "name": "deliver-integration",
+      "description": "Join `deploy` to the list of delivery stages of src/core/release-deliver.ts (WI-0359), with the order that `after` gives, the states waiting and superseded beside delivered and pending, and their output and exit status in src/cli/commands/release/deliver.command.ts.",
+      "reason": "Request: \"`automatic` environments run as part of `sdlc release deliver`.\" WI-0359_REQ_007: \"a later work item joins its stage by adding it to that list.\""
+    },
+    {
+      "name": "documentation",
+      "description": "Describe the environment members, the deploy stage, its receipts, the lock, the queue and the four states in .docs/release-stage-contract.md and SKILL.md, bring .docs/release-methodology.md in line, and add the index entry of the new code area (INDEX.md, index/).",
+      "reason": ".docs/release-methodology.md says \"A work item that changes the release process updates this document in the same change.\"; SKILL.md section 2 describes every command and section 11 asks for an index entry for a new code area."
+    },
+    {
+      "name": "tests",
+      "description": "Add the marked tests in tests/release/WI-0362.test.ts and tests/release/WI-0362-process.test.ts with their helpers in tests/support/release-deploy.ts, and change the tests of WI-0359 that assert that a configured environment is not deployed.",
+      "reason": "Request: \"Tests cover order, a failed health check, the queue, a changed configuration and an interruption.\" Every acceptance criterion is proven by a marked test or a recorded command run."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-deploy-target-promotion-or-rollback",
+      "description": "Build no deploy target of sdlc's own: the `apply` and `health` steps have no built-in action, and no cloud, container or host is known to sdlc. Build no `sdlc release promote`, no `sdlc release rollback`, no `sdlc release status`, no confirmation of a `confirm` environment and no option that deploys one: WI-0363 builds them. Add no command and no option, and leave `sdlc release run` and the other release commands as they are, apart from the variables of an environment, which the runner requires in every `deploy` run (WI-0362_REQ_001).",
+      "reason": "Scope limits: \"No built-in cloud target: deploys run the user's commands.\" and \"No promotion or rollback.\"",
+      "forbiddenFileWrites": [
+        "src/cli/commands/release/run.command.ts",
+        "src/cli/commands/release/check.command.ts",
+        "src/cli/commands/release/create.command.ts",
+        "src/cli/commands/release/baseline.command.ts",
+        "src/core/release-check.ts",
+        "src/core/release-create.ts",
+        "src/core/release-baseline.ts",
+        "src/core/release-receipt.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "one-machine",
+      "description": "Coordinate nothing between two machines: the lock of an environment, the waiting deliveries, the run records and the receipts are local to the machine that delivers. Build no shared store, no remote lock and no service, and add no key to the sdlc configuration.",
+      "reason": "Scope limit: \"One machine delivers a repository.\"",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-config/",
+        "config/defaults.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "rest-of-the-contract-unchanged",
+      "description": "Change the contract of WI-0356 only by the four members of an environment, in the release configuration schema and the environment file schema, and by the text of .docs/release-stage-contract.md that this work item names. Do not change the other five schemas of WI-0356, the release receipt of WI-0341 or human-question/v1: a deploy receipt is a stage receipt as WI-0356 defines it, and waiting and superseded are no receipt results.",
+      "reason": "The request names the settings of an environment; the stage, step, hook, invocation, layer, event and receipt rules are WI-0356's.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-release-stage-config/",
+        "schemas/sdlc-release-description/",
+        "schemas/sdlc-release-event/",
+        "schemas/sdlc-release-invocation-output/",
+        "schemas/sdlc-release-stage-receipt/",
+        "schemas/sdlc-release-receipt/",
+        "schemas/human-question/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-process-or-installer-changes",
+      "description": "Do not change an agent definition, the agent guard, an orchestrator script, a Git hook, the installer, the shim or the launcher. The guard already refuses `sdlc release deliver` to every role (WI-0359_REQ_009), and nothing starts a delivery automatically: WI-0343 does.",
+      "reason": "The request changes what `sdlc release deliver` does, not who may run it; \"Related: WI-0346, which comes before any unattended production deploy.\"",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        "scripts/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-deploy-in-this-repository",
+      "description": "Do not run `sdlc release deliver` in this repository, commit no release configuration or environment for it, and deploy nothing from it. Tests do not read, copy or write this repository's own .docs data, tags or configuration, the user's HOME, sdlc home or Git configuration, or the network; they use temporary repositories and a temporary sdlc home, and their deploy commands are small scripts of the test.",
+      "reason": "Which environments the sdlc repository has is the owner's setting, and the repository test policy.",
+      "forbiddenFileWrites": [
+        ".sdlc/",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0362_REQ_001",
+        "name": "environment-settings",
+        "description": "An environment of the release configuration must also accept the members `variables`, `mode`, `after` and `queue`, beside the `retry`, `pre`, `action`, `post`, `apply` and `health` it has: in `Environment` of schemas/sdlc-release-config/v1/sdlc-release-config.schema.json, which `release.json` and `deploy.stage.json` use, and in schemas/sdlc-release-environment/v1/sdlc-release-environment.schema.json, the environment in its own file, so that named environments stand side by side on the primary branch. `variables` names the environment variables that every invocation of a deploy to the environment requires, each `{ name, secret }` as an invocation names its own: the configuration names variables and never holds their values. `mode` is `automatic` or `confirm`; an environment without it is `automatic`, except the environment named `production`, which is `confirm`. `after` names another environment of the configuration, as a name or as an object with `environment` and an optional `minimumHealthyTime` in whole seconds. `queue` is `newest`, the default, or `all`. A configuration in which `after` names an environment that the configuration does not hold, its own environment, or environments that wait for one another in a circle, is refused before any deploy starts.",
+        "reason": "Request: \"Named environments live side by side on the primary branch. Each sets its variables, `automatic` or `confirm`, `after` (with an optional minimum healthy time), retries and hooks. An environment named `production` defaults to `confirm`.\" and \"`queue: all` deploys each.\" The retries (`retry`) and the hooks (`pre`, `post`) of an environment exist in the contract of WI-0356.",
+        "amends": [
+          {
+            "ref": "WI-0356_REQ_002_AC_001",
+            "kind": "amends",
+            "reason": "A named environment of the release configuration schema, and the environment file schema, also accept the members `variables`, `mode`, `after` and `queue`. The four stages, their steps, and the rejection of any other stage or step name stay as WI-0356_REQ_002_AC_001 states."
+          },
+          {
+            "ref": "WI-0357_REQ_002_AC_002",
+            "kind": "amends",
+            "reason": "In a `deploy` run the variables that the environment names in its `variables` count as required by every invocation of the run: the run does not start while one is not set, and the value of one marked secret is masked. For every other run WI-0357_REQ_002_AC_002 holds as worded."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0362_REQ_001_AC_001",
+            "description": "Both schemas accept an environment that holds `variables` with one plain and one secret entry, `mode` with each of its two values, `after` as a name and as an object with and without `minimumHealthyTime`, and `queue` with each of its two values, beside `retry`, `pre`, `post`, `apply` and `health`. Both reject another value of `mode` or of `queue`, an `after` object without `environment` or with an unknown member, a `minimumHealthyTime` that is not a whole number of at least 1, a variable without `name`, and an unknown member of the environment. An environment without the four members validates as before, and the examples of each of the two schemas include an environment that holds the four members."
+          },
+          {
+            "id": "WI-0362_REQ_001_AC_002",
+            "description": "A deploy to an environment whose `variables` names a variable that is not set does not start: `sdlc release deliver <version>` starts no invocation of that environment, names the environment and the variable on standard error, shows the environment as pending and exits with status 1. `sdlc release run deploy` for that environment, with the variable not set, starts no invocation either and exits with status 1. With the variable set the deploy runs, and the value of a variable that the environment marks secret, written by an invocation of the deploy, is in no log of the run, in no receipt and in nothing the command prints."
+          },
+          {
+            "id": "WI-0362_REQ_001_AC_003",
+            "description": "A configuration whose `after` names an environment it does not hold, one whose `after` names its own environment, and one in which two environments name each other are each refused by `sdlc release deliver <version>` before any invocation of the deploy stage starts: exit status 1, one line that names the environments concerned, and no deploy receipt. An automatic environment of the same configuration that names no `after` is not deployed either."
+          }
+        ]
+      },
+      {
+        "id": "WI-0362_REQ_002",
+        "name": "stored-package-files",
+        "description": "A deploy must use the files of the package stage as they are stored: the files that the package receipt of the release records (WI-0359_REQ_003). Before the first invocation of a deploy starts, sdlc reads each of those files whose `location` is a path and compares the SHA-256 of its bytes with the receipt; the invocations of the deploy then receive the files in `files` of their event, with the names, hashes and locations of the receipt. A deploy never builds: it runs no command of `package.packages` and no step of the `package` stage. The deploy stage needs nothing of the `publish` stage: an environment is deployed for a release that has a package receipt, whether or not a destination is configured, published or failed. A release without a package receipt, and a release of which a stored file is missing or has other bytes than the receipt records, is not deployed.",
+        "reason": "Request: \"Deploys use the stored package files, checked by hash, and never build again. Publishing is not required.\"",
+        "amends": [
+          {
+            "ref": "WI-0359_REQ_007_AC_001",
+            "kind": "amends",
+            "reason": "The command says that nothing is configured to deliver, and exits 0, only when the configuration of the release commit holds no `package` stage and the configuration at the tip of the primary branch holds no environment. With an environment configured and no package receipt, the environment is pending and the command exits with status 1 (WI-0362_REQ_002_AC_002). The refusals of WI-0359_REQ_007_AC_001 stay as worded."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0362_REQ_002_AC_001",
+            "description": "For a release with one automatic environment, one `sdlc release deliver <version>` packages and deploys: each package command runs exactly once, before the first invocation of the deploy, and the `apply` invocation receives an event whose `files` holds exactly the files of the package receipt, each with its name, its `sha256` and a `location` at which a file with exactly those bytes can be read. For a release whose package stage is already delivered, the command deploys the environment and runs no package command. The stored files are byte for byte as before each deploy. The configuration holds no `publish` stage; and when the delivery function is called with a list of delivery stages (WI-0359_REQ_007_AC_005) in which a stage that is not delivered stands between `package` and `deploy`, the environment is still deployed."
+          },
+          {
+            "id": "WI-0362_REQ_002_AC_002",
+            "description": "When a stored file has other bytes than the package receipt records, when a stored file is missing, and when the release has no package receipt because the configuration of its release commit holds no `package` stage, no invocation of any environment starts and no deploy receipt is written: the command names the file, or says that the release has no package files, shows the environment as pending and exits with status 1. After the changed file has the bytes of the receipt again, the next `sdlc release deliver <version>` deploys the environment."
+          }
+        ]
+      },
+      {
+        "id": "WI-0362_REQ_003",
+        "name": "apply-health-and-receipt",
+        "description": "A deploy to an environment must be one run of the `deploy` stage through the runner of WI-0357: the `pre` invocations, the `apply` step, then the `health` step when the environment configures one, then the `post` invocations, with the retry settings of the environment and of its invocations. sdlc has no built-in action for either step: the commands of the configuration are all that deploys. Every run that ends writes its receipt: one document valid against the stage receipt schema of WI-0356 with the stage `deploy` and the environment, stored beside the package receipt as `<sdlc home>/repositories/<slug>-<id8>/release-receipts/<version>/deploy/<environment>/<run>.json`, with the result `success` when the run succeeded, `failure` when it failed and `cancelled` when it was cancelled. A failed health check, one whose invocation has failed after its last attempt, marks the deploy as failed: the run ends as failed although `apply` succeeded, its receipt says `failure`, the environment is pending and the question of a failed delivery stage is raised for it (WI-0359_REQ_008). A run that has ended has its receipt and is never continued, because the contract writes one receipt when a run ends and never changes a written receipt: the next delivery of that version to the environment is a new run with new keys. Only a run that did not end is continued (WI-0362_REQ_005). All of this holds for the runs that a delivery starts, which the delivery keeps apart from the runs that `sdlc release run deploy` starts: `sdlc release deliver` continues, counts as delivered and writes a receipt for a run that a delivery started, and for no other. A run that `sdlc release run deploy` started for the same release and environment, whatever its state, is neither continued nor taken over by a delivery and does not make the environment delivered: the delivery makes its own run.",
+        "reason": "Request: \"Steps: `apply`, then an optional `health` check. A failed health check marks the deploy as failed.\" and, for the retry settings and the `pre` and `post` invocations, \"retries and hooks\". .docs/release-stage-contract.md: \"each run of a stage (...) writes one receipt when it ends\" and \"A written receipt is never changed.\"",
+        "amends": [
+          {
+            "ref": "WI-0357_REQ_005_AC_003",
+            "kind": "amends",
+            "reason": "A caller may keep its runs apart from the runs that `sdlc release run` starts, as the deploy stage does for the runs of a delivery. A start of such a caller counts only the runs that this caller started: a run of `sdlc release run` whose record says succeeded does not make the start complete, and no run of `sdlc release run` is continued; the start makes a run of the caller's own. A start of `sdlc release run` counts and continues no run of such a caller either. Among the caller's own runs, a start after a run whose record says succeeded is complete as before, a run that did not end is continued as before, and, when the caller asks for it, as the deploy stage does, a start after a run whose record says failed or cancelled does not continue that run: it starts a new run, with a new id, new keys and the configuration the start reads. For a start without these requests, as `sdlc release run` makes it, WI-0357_REQ_005_AC_003 holds as worded."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0362_REQ_003_AC_001",
+            "description": "For an automatic environment with a `pre` invocation, `apply`, `health` and a `post` invocation, for which `sdlc release run deploy` of the same release has succeeded before, the first `sdlc release deliver <version>` still runs the four itself, in that order, once each, shows the environment as delivered and exits 0. Exactly one file then exists below `release-receipts/<version>/deploy/<environment>/` of the per-user directory of the repository in the temporary sdlc home: it is valid against the stage receipt schema, has the stage `deploy`, the environment, the result `success`, a `run` that is not the run of `sdlc release run deploy`, the release as the package receipt names it, the files of the package receipt with their hashes, and an attempt with an outcome for each of the four invocations, that of `apply` before that of `health`. An environment that configures no `health` is delivered after its `apply`. A second `sdlc release deliver <version>` starts no invocation, writes no receipt and exits 0."
+          },
+          {
+            "id": "WI-0362_REQ_003_AC_002",
+            "description": "When the `health` invocation of an environment whose `retry` sets `attempts` to 2 exits with a non-zero status on every attempt, `apply` runs once and `health` twice; the receipt of the run has the result `failure`, an attempt of `apply` with the outcome `success` and two attempts of `health` with the outcome `failure`; the command shows the environment as pending, names the `health` invocation and exits with status 1; and one `open` question of the delivery exists that names the version, the stage `deploy` and the failed invocation. The next `sdlc release deliver <version>`, with a health check that passes, runs `apply` again with another key than in the first run and then `health`, writes a second receipt with the result `success` and another `run`, leaves the first receipt byte for byte as it was, and exits 0. And when a delivery ends after the run of an environment has succeeded and before its receipt is written, the next `sdlc release deliver <version>` starts no invocation of that environment, writes the receipt from the record of that run, with its `run` and the result `success`, and exits 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0362_REQ_004",
+        "name": "configuration-of-the-primary-tip",
+        "description": "The deploy stage must take its environments and their configuration from the commit at the tip of the primary branch when the run of an environment starts, never from the release commit, a working tree, the index or another branch: which environments exist, their settings of WI-0362_REQ_001 and every invocation of the run. The invocations of the run execute in a temporary checkout of that commit, which sdlc creates outside the repository's directory as the package stage creates its checkout (WI-0359_REQ_002), so that the commands that run are those of the commit whose configuration names them. The receipt of the run records that commit as `configurationCommit`. A new run after a run that ended reads the tip again.",
+        "reason": "Request: \"The environment's configuration comes from the primary branch tip, and the receipt records that commit.\" .docs/release-stage-contract.md, \"Which commit a stage reads\": `deploy` reads \"the tip of the primary branch\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0362_REQ_004_AC_001",
+            "description": "For a release whose release commit configures the environment `dev` with an `apply` command that runs a script of the repository, and a primary branch on which a later commit changes that command and the script and adds the automatic environment `test`: `sdlc release deliver <version>`, run while the main checkout has another branch checked out and holds an uncommitted change to the script and to the configuration, runs for `dev` the command and the script content of the tip of the primary branch, deploys `test`, runs nothing of the release commit's or of the working tree's version, and each of the two receipts names the tip of the primary branch as `configurationCommit`. `git status --porcelain` of the main checkout prints what it printed before, and `HEAD`, the branches and `git worktree list` are as before."
+          },
+          {
+            "id": "WI-0362_REQ_004_AC_002",
+            "description": "After a deploy that failed, a commit on the primary branch that changes the configuration of the environment is used by the next `sdlc release deliver <version>`: the new run executes the changed command, its receipt names the new tip of the primary branch as `configurationCommit`, and the receipt of the failed run still names the earlier commit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0362_REQ_005",
+        "name": "one-deploy-at-a-time-and-queue",
+        "description": "On one machine, at most one deploy to an environment that `sdlc release deliver` started may execute at a time. A delivery that reaches an environment while another release is being deployed there waits until that deploy has ended; it does not exit with the status of a held lock. What is deployed next is decided when the running deploy has ended, among the deliveries that wait then, by the `queue` of the environment: with `newest` only the newest of the waiting releases, the one with the highest version, is deployed and every other waiting release is superseded; with `all` each waiting release is deployed, one after the other in the order of their versions. Under both values a delivery never deploys an older version after a newer one that a delivery has deployed or has begun to deploy: a release is superseded for an environment when a release with a higher version is deployed in its place under `queue: newest`, when a deploy of a higher version to the environment has a receipt, whatever its result, or when a delivery has started a run of a higher version there that has not ended. For the last, a delivery records the version of a run for the environment, under the lock of the environment, before the first invocation of the run starts; unlike the lock and the waiting, this record stays when its process no longer exists, and it counts until the run has ended and its receipt is written. A delivery that only waited records nothing and supersedes nothing. Under `newest` that is what \"only the newest is deployed next\" asks; under `all` it follows from the scope limit that no rollback is built, so `all` deploys each waiting release only in the rising order of the versions. Superseded is no failure: the delivery starts nothing for the environment, shows it as superseded with the version that supersedes it, and does not exit with status 1 because of it. A release that a receipt supersedes stays superseded on every later run. The lock and the waiting are kept on this machine, outside the repository, beside the run records of the runner; a lock or a waiting delivery whose process no longer exists counts for nothing. An interrupted deploy, one whose command was killed before the run ended, is continued by the next delivery of that version as the runner resumes a run: with the configuration commit and the keys of the interrupted run, without running a completed step again, and with one receipt when it ends. Apart from the variables of an environment, which the runner requires in every `deploy` run (WI-0362_REQ_001), `sdlc release run deploy` stays as WI-0357 defines it: it takes no lock of the environment, checks no file, writes no receipt and no such record, and neither counts nor continues a run of a delivery (WI-0362_REQ_003), so the rules of this requirement hold for the deploys that deliveries start. A run of a delivery and a run of `sdlc release run deploy` for the same release and environment are two runs, each with its own record and its own lock of one run; that lock (WI-0357_REQ_006) is otherwise unchanged.",
+        "reason": "Request: \"One deploy at a time for each environment. When several releases arrive meanwhile, only the newest is deployed next; `queue: all` deploys each.\", \"Tests cover order, a failed health check, the queue, a changed configuration and an interruption.\" and the scope limits \"One machine delivers a repository.\" and \"No promotion or rollback.\"",
+        "amends": [
+          {
+            "ref": "WI-0359_REQ_008",
+            "kind": "amends",
+            "reason": "For an environment of the `deploy` stage the command also prints `waiting` (WI-0362_REQ_006) or `superseded` (WI-0362_REQ_005) in place of `delivered` or `pending`. Neither is a failure: neither makes the exit status 1 and neither raises a question. What WI-0359_REQ_008 states about a pending stage, the tag and the question holds as worded."
+          },
+          {
+            "ref": "WI-0357_REQ_006",
+            "kind": "amends",
+            "reason": "The release, the stage and the environment no longer name one run when a caller keeps its runs apart from those of `sdlc release run`, as the deploy stage does for the runs of a delivery (WI-0362_REQ_003): the run of a delivery and the run of `sdlc release run deploy` for the same release and environment are two runs, each with its own record and its own lock, so one of each may execute at the same time. Two starts of the same run, of a delivery or of `sdlc release run`, still never execute it twice, as WI-0357_REQ_006 states."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0362_REQ_005_AC_001",
+            "description": "While the `apply` of a deploy of version 1.0.0 to an environment is running, `sdlc release deliver 1.1.0` and `sdlc release deliver 1.2.0` are started and both wait for the environment. After the deploy of 1.0.0 has ended and all three commands have exited: the environment has one deploy receipt with the result `success` for 1.0.0 and one for 1.2.0 and none for 1.1.0; no invocation of the environment ran for 1.1.0; the `apply` of 1.2.0 started after the last invocation of 1.0.0 had ended; the command for 1.1.0 shows the environment as superseded by 1.2.0 and exits 0; and the other two commands exit 0. A later `sdlc release deliver 1.1.0` again starts nothing, shows the environment as superseded and exits 0."
+          },
+          {
+            "id": "WI-0362_REQ_005_AC_002",
+            "description": "With `queue: all` on the environment and the same three commands, the environment has one deploy receipt with the result `success` for each of the three versions; the invocations ran in the order 1.0.0, 1.1.0, 1.2.0, and no invocation of one version started before the last invocation of the version before it had ended; and all three commands exit 0."
+          },
+          {
+            "id": "WI-0362_REQ_005_AC_003",
+            "description": "When a deploy of version 1.1.0 to an environment has a receipt, with the result `success` and also with the result `failure`, `sdlc release deliver 1.0.0` starts no invocation of that environment, writes no receipt for it, shows it as superseded by 1.1.0 and exits 0, on that run and on a second one, under `queue: newest` and under `queue: all`. An environment for which no higher version has a receipt is deployed by the same command."
+          },
+          {
+            "id": "WI-0362_REQ_005_AC_004",
+            "description": "After `sdlc release deliver 1.1.0` was killed (SIGKILL) while the `health` invocation of an environment was running, `sdlc release deliver 1.0.0`, for a lower version of the same repository, starts no invocation of the environment, writes no receipt, shows the environment as superseded by 1.1.0 and exits 0. After a commit on the primary branch has then changed the configuration of the environment, the next `sdlc release deliver 1.1.0` is not blocked by the lock of the killed command and completes the interrupted run: `apply` does not run again, `health` runs again and receives the key of its interrupted attempt, the commands are those of the commit the interrupted run started with, and exactly one deploy receipt exists for the environment, that of 1.1.0, with the result `success`, the `run` of the interrupted run and that commit as `configurationCommit`. And when, of two deliveries that wait for an environment with `queue: newest`, the one with the higher version is killed before the deploy they wait for has ended, the other one is deployed after that deploy has ended and exits 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0362_REQ_006",
+        "name": "automatic-environments-in-deliver",
+        "description": "`sdlc release deliver <version>` must deploy the release to the automatic environments: the deploy stage joins the list of delivery stages of src/core/release-deliver.ts after `package` (WI-0359_REQ_007), with the environments of the tip of the primary branch as its targets (WI-0362_REQ_004), so that the command deploys what is not delivered, does nothing for a delivered environment, and takes the name of an environment with `--only`. An environment is due when its `mode` is `automatic` and its `after` condition holds. The condition holds when the environment that `after` names has a deploy receipt of this version with the result `success` and, with `minimumHealthyTime`, when at least that many seconds have passed since the `finishedAt` of that receipt. Within one delivery the environments are deployed one after the other: an environment after the one its `after` names, and otherwise in the order of their names. An environment that is not due is waiting: the command starts nothing for it, shows it as waiting with the cause (the confirmation, the environment it waits for, or the time from which the healthy time has passed) and does not exit with status 1 because of it; it does not sleep until the environment is due. A `confirm` environment is never deployed by this work item, with or without `--only`: it waits for the confirmation that WI-0363 adds, so that by default no deploy to `production` runs unattended. `after` holds with `--only` too.",
+        "reason": "Request: \"`automatic` environments run as part of `sdlc release deliver`.\", \"`after` (with an optional minimum healthy time)\", \"An environment named `production` defaults to `confirm`.\", \"Related: WI-0346, which comes before any unattended production deploy.\" and the scope limit \"No promotion or rollback.\"",
+        "amends": [
+          {
+            "ref": "WI-0359_REQ_007",
+            "kind": "amends",
+            "reason": "The list of delivery stages also holds `deploy`. The `deploy` stage takes its targets and their configuration from the tip of the primary branch, not from the release commit, which `package` keeps reading. An environment is delivered when it has a receipt with the result `success`; one that is not delivered is run only when it is due and not superseded, and is otherwise shown as `waiting` or `superseded`. A run of an environment that ended as failed or cancelled is not continued: the next delivery starts a new run. The rest of WI-0359_REQ_007 holds as worded."
+          },
+          {
+            "ref": "WI-0359_REQ_007_AC_006",
+            "kind": "amends",
+            "reason": "With the list the command uses, `--only <name>` is accepted when it names an environment of the configuration at the tip of the primary branch; every other name is refused as WI-0359_REQ_007_AC_006 states."
+          },
+          {
+            "ref": "WI-0359_REQ_010_AC_002",
+            "kind": "amends",
+            "reason": "`sdlc release deliver <version>` runs the invocations of an automatic `deploy` environment that is due and writes its receipt. A `publish` destination is still not run and gets no receipt, and no remote is contacted by sdlc itself."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0362_REQ_006_AC_001",
+            "description": "With two automatic environments of which the one whose name sorts first has `after` naming the other, one `sdlc release deliver <version>` deploys the named environment and then the one that waits for it: the first invocation of the second starts after the last invocation of the first has ended, both have a receipt with the result `success`, and the command exits 0. When the deploy of the named environment fails, no invocation of the other starts and it has no receipt; the command shows the failed one as pending and the other as waiting for it, and exits with status 1. `sdlc release deliver <version> --only <the waiting one>` while the named environment has no receipt with the result `success` starts no invocation of an environment and shows it as waiting; once the named environment is deployed, the same command deploys the waiting environment and nothing else."
+          },
+          {
+            "id": "WI-0362_REQ_006_AC_002",
+            "description": "With `after` as `{ environment, minimumHealthyTime: 600 }`: the delivery that deploys the named environment starts nothing for the waiting one, shows it as waiting with the time from which it can be deployed, and exits 0; a delivery whose clock stands less than 600 seconds after the `finishedAt` of the named environment's successful receipt does the same; and a delivery whose clock stands 600 seconds or more after it deploys the waiting environment. The clock is one that the caller of the delivery function supplies; the command gives the time of the machine."
+          },
+          {
+            "id": "WI-0362_REQ_006_AC_003",
+            "description": "For a configuration with the environments `preview` without `mode`, `gate` with `mode: confirm` and `production` without `mode`, `sdlc release deliver <version>` deploys `preview`, starts no invocation of `gate` or of `production` and writes no receipt for them, shows both as waiting for confirmation, and exits 0; `--only gate` and `--only production` start nothing either and exit 0. For a configuration whose `production` has `mode: automatic`, the command deploys `production`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0362_REQ_007",
+        "name": "documents-scope-and-gates",
+        "description": "The documents that describe releasing must describe what this work item adds, and what it does not build stays unbuilt. .docs/release-stage-contract.md states the four environment members with their values and defaults; that a deploy uses the stored package files, checked by hash, and needs no publication; the receipt of every run that ends and where it is kept; the commit a deploy reads and where its invocations run; the one deploy at a time for each environment and the queue; and the states delivered, pending, waiting and superseded. SKILL.md describes the same for `sdlc release deliver`, and .docs/release-methodology.md describes environments and deploying as built. The work item builds no deploy target of its own (deploys run the user's commands), no promotion, no rollback, no confirmation of a `confirm` environment, no `sdlc release status`, and nothing that coordinates two machines. `sdlc release deliver` keeps its positional argument and its option, and the agent guard refuses it to every role as before. Apart from the deploy stage, the four schema members and what `sdlc release deliver` does and prints for environments, existing behavior is unchanged and the gates pass.",
+        "reason": "Scope limits: \"No built-in cloud target: deploys run the user's commands. One machine delivers a repository. No promotion or rollback.\" .docs/release-methodology.md: \"A work item that changes the release process updates this document in the same change.\" SKILL.md section 2 describes every command.",
+        "amends": [
+          {
+            "ref": "WI-0359_REQ_010_AC_001",
+            "kind": "amends",
+            "reason": "SKILL.md says that `sdlc release deliver` delivers the `package` stage and deploys the automatic environments of the `deploy` stage, in place of saying that it delivers the `package` stage only. Everything else WI-0359_REQ_010_AC_001 requires of the help and the documents holds as worded."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0362_REQ_007_AC_001",
+            "description": ".docs/release-stage-contract.md names `variables`, `mode` with `automatic` and `confirm`, `after` with `minimumHealthyTime`, `queue` with `newest` and `all`, and the default `confirm` of the environment named `production`; holds an example of an environment with the four members that validates against the environment file schema; names the directory of the deploy receipts, `release-receipts/<version>/deploy/<environment>/`, and the states `waiting` and `superseded`; and no longer says that nothing reads the deploy configuration. The description of `release deliver` in SKILL.md names the `deploy` stage, `confirm`, `waiting` and `superseded`. .docs/release-methodology.md no longer lists WI-0362 as a request in its path forward. The help of `sdlc release deliver` names environments as what `--only` takes."
+          },
+          {
+            "id": "WI-0362_REQ_007_AC_002",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only the ownedPaths of the implementation task and paths under .docs/work-items/WI-0362/, none under a forbiddenFileWrites entry; existing tests keep their assertions apart from the changes that the implementation result names; and `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 and `node ./bin/cli.js work-item validate --work-item WI-0362 --json` exit 0 on the final tip."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0362/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the deploy stage to `sdlc release deliver`, four optional members of an environment in two schemas, the deploy receipts and the states waiting and superseded. No command or option is added or removed, and every document that validated before still validates. `sdlc release deliver` now deploys the automatic environments that a repository configures, which it left alone before.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
