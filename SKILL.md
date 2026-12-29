@@ -580,6 +580,20 @@ coverage guard in `tests/cli-help.test.ts` fails, and
 command's output, options, or help updates the characterization literals and
 golden help files in the same commit.
 
+The golden help file of the root and of each command group holds the printed help
+with one `{{commands}}` line where each block of entries is, and no entry. A new
+command adds its own golden help file and no line to the golden file of its group
+or of the root: the entry of a command in the help of its group and of the root
+is expected from the summary of the command's own golden file
+(`tests/support/cli-help-listing.ts` builds the entries). Adding a group adds the
+golden file of the group and no line to the root's golden file. Changing a
+command's summary changes only that command's golden file, except for a
+subcommand of a command (`work-item new edit`, `work-item dispatch agents`),
+whose entry the golden file of that command also holds. In the root golden file
+a `{{commands}}` line lists the commands that `ROOT_HELP_SECTIONS` in
+`src/cli/help.ts` gives the heading above it, and the one under `Other:` lists
+the rest.
+
 ## 3. Work-item intake and qualification
 
 ### 3.1 Request-only intake

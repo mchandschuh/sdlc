@@ -4,8 +4,10 @@
  * negative cases on synthetic descriptors. The row table and its captured literals come from
  * tests/support/cli-command-fixture.ts; rows are re-run here in this file's own fixtures.
  *
- * Static imports are limited to modules present at the implementation base; src/cli/help.ts is imported only
- * dynamically, inside TC-LAYOUT-SECTIONS, after that test's assertions on the real help.
+ * The WI-0060 static imports of src/ are limited to modules present at its implementation base; src/cli/help.ts is
+ * imported only dynamically: inside TC-LAYOUT-SECTIONS, after that test's assertions on the real help, and by
+ * `golden` for the section table of the root help (WI-0326). The golden files of the root and of the groups hold no
+ * entry, so `golden` builds their entries with tests/support/cli-help-listing.ts.
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -56,6 +58,7 @@ import {
   usageBlockOf,
   type MetadataEntry,
 } from './support/cli-help-checks.js';
+import { expectedListingHelp, listedBy } from './support/cli-help-listing.js';
 
 const execFileAsync = promisify(execFile);
 const LONG = 600_000;
@@ -96,7 +99,13 @@ async function helpText(target: string, fixture: CliFixture = cli!, environment:
 }
 
 async function golden(target: string): Promise<string | undefined> {
-  return readFile(join(GOLDEN_DIRECTORY, goldenFileName(target)), 'utf8').catch(() => undefined);
+  const read = (file: string): Promise<string | undefined> => readFile(join(GOLDEN_DIRECTORY, file), 'utf8').catch(() => undefined);
+  const text = await read(goldenFileName(target));
+  if (text === undefined || (target !== 'root' && !groups.includes(target))) return text;
+  const sections = target === 'root' ? (await import('../src/cli/help.js')).ROOT_HELP_SECTIONS : undefined;
+  const expected = await expectedListingHelp(text, listedBy(target, paths, groups), read, sections);
+  if (expected.findings.length > 0) throw new Error(`${goldenFileName(target)}: ${JSON.stringify(expected.findings)}`);
+  return expected.text;
 }
 
 /** The help metadata of an expanded path or facade group, as its module declares it. */
