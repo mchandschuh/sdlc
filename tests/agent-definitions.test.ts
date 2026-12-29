@@ -900,6 +900,24 @@ describe('sdlc agent definitions', () => {
     expect(cycle, 'a lock wait is not a failed precondition').toContain('An integrator that reports that it is waiting for the main-checkout lock has not stopped on a failed precondition');
   });
 
+  // SDLC-TEST-CASE: WI-0241-10000000_TC-DISPATCHER-PLANNING-WAIT
+  it('WI-0241-10000000_TC-DISPATCHER-PLANNING-WAIT has rule 4 say that a planner that reports a recorded planning wait has not stopped on a failed precondition, after the integrator exception', async () => {
+    const rule = dispatchCycleRule4(await agentBody('sdlc-claude-entry.md'));
+    const integrator = 'An integrator that reports that it is waiting for the main-checkout lock has not stopped on a failed precondition: do not count it; the classification offers the item again once the lock is free.';
+    const planner = 'A planner that reports a recorded planning wait (`wait-planning`) has not stopped on a failed precondition: do not count it; the classification offers the item again once the plans it waits for land.';
+    expect(rule, 'the planning wait is not a failed precondition').toContain(planner);
+    expect(rule.indexOf(planner), 'after the integrator exception').toBeGreaterThanOrEqual(rule.indexOf(integrator) + integrator.length);
+  });
+
+  // SDLC-TEST-CASE: WI-0241-10000000_TC-DISPATCHER-RULE-4-UNCHANGED
+  it('WI-0241-10000000_TC-DISPATCHER-RULE-4-UNCHANGED keeps the flag-after-two-stops sentence and the integrator exceptions in rule 4 and exempts exactly three stops', async () => {
+    const rule = dispatchCycleRule4(await agentBody('sdlc-claude-entry.md'));
+    expect(rule, 'still begins with the flag-after-two-stops sentence').toMatch(/^4\. If an agent stops on a failed precondition twice for the same work item and stage, do not start it a third time: flag the item/u);
+    expect(rule, 'keeps the integrator exception').toContain('An integrator that reports that it is waiting for the main-checkout lock has not stopped on a failed precondition: do not count it; the classification offers the item again once the lock is free.');
+    expect(rule, 'keeps the merge-train exception').toContain('An integrator that reports that the merge train holds the integrator lock has not stopped on a failed precondition either: do not count it; the classification offers the item again once the train has released the lock.');
+    expect(rule.split('has not stopped on a failed precondition').length - 1, 'the integrator (lock wait and merge train) and the planner are the only exceptions').toBe(3);
+  });
+
   // SDLC-TEST-CASE: WI-0232-10000000_TC-INTEGRATOR-LOCK-WAIT
   it('WI-0232-10000000_TC-INTEGRATOR-LOCK-WAIT has the integrator report a main-checkout lock still held after its waits as waiting, not as a failed precondition', async () => {
     const preconditions = definitionSection(await integratorBody(), 'Common preconditions (stop and report if one fails)');
@@ -1570,6 +1588,18 @@ function dispatchCycleSteps(body: string): { claim: string; start: string; finis
   }
   const text = (name: string): string => flat((steps.get(name) ?? []).join('\n')).trim();
   return { claim: text('2a'), start: text('2b'), finishedEvent: text('3b') };
+}
+
+/** Item 4 of the dispatcher's "Dispatch cycle" section, from its `4. ` line up to the next blank line, with its whitespace collapsed by flat(). */
+function dispatchCycleRule4(body: string): string {
+  const lines = body.split('\n');
+  const first = lines.findIndex((line) => line.startsWith('## Dispatch cycle'));
+  const last = lines.findIndex((line, index) => index > first && line.startsWith('## '));
+  const cycle = first === -1 ? [] : lines.slice(first + 1, last === -1 ? undefined : last);
+  const start = cycle.findIndex((line) => line.startsWith('4. '));
+  if (start === -1) return '';
+  const end = cycle.findIndex((line, index) => index > start && line.trim() === '');
+  return flat(cycle.slice(start, end === -1 ? undefined : end).join('\n')).trim();
 }
 
 /** The top-level `- ` bullets of a section, each on one line. */

@@ -143,6 +143,8 @@ Run it on start, on every Monitor line, on every agent completion notification, 
    count it; the classification offers the item again once the lock is free. An integrator that reports that
    the merge train holds the integrator lock has not stopped on a failed precondition either: do not count
    it; the classification offers the item again once the train has released the lock.
+   A planner that reports a recorded planning wait (`wait-planning`) has not stopped on a failed
+   precondition: do not count it; the classification offers the item again once the plans it waits for land.
 
 The claims file, not your memory, is the record of what is running. After a compaction or a restart, the
 classification still knows what is claimed.
