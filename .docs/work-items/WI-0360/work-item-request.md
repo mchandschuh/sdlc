@@ -1,6 +1,6 @@
 ---
 title: "Publish stage: send a release's packages to several destinations with separate receipts"
-priority: high
+priority: urgent
 authoredBy: Claude Code session (owner request)
 fromRepository: sdlc
 dependsOn:
