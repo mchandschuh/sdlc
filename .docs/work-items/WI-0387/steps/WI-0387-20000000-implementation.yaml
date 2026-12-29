@@ -4,7 +4,7 @@ taskUid: WI-0387-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Stop pre-push from requiring 1.0.0 for a completed major work item on a 0.x baseline
 objective: Make the release check of prePush in scripts/git_hooks.mjs accept a 0.x version from the next minor version on, or 1.0.0, when the baseline is 0.x and the highest completed impact is major, and update the two documents that state the rule.
 references:
@@ -67,7 +67,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: active
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -133,7 +133,7 @@ task:
       - Run the new tests once on the unchanged hook and record that ACCEPTED and REFUSED fail there; OTHER-RULES passes before and after, because it pins behavior that stays.
       - Run yarn typecheck, yarn build, yarn test and node ./bin/cli.js work-item validate --work-item WI-0387 --json after the final edit, record each outcome, and record the inspection of the two documents.
   result:
-    status: partially-implemented
+    status: implemented
     implementation:
       summary: "pre-push no longer requires 1.0.0 for a completed major work item on a 0.x baseline: it also accepts a 0.x package.json version from the next minor version on and then requires the annotated tag of that version. SKILL.md section 7 and the release methodology state the rule."
       changes:
@@ -187,8 +187,49 @@ task:
           selector: WI-0387-10000000_TC-OTHER-RULES keeps the exact version for a minor or revision impact and for a 1.x baseline
           traceMarker: WI-0387-10000000_TC-OTHER-RULES
     verification:
-      status: not-run
-      objectiveRefs: []
-      tests: []
+      status: passed
+      objectiveRefs:
+        - WI-0387-20000000_OBJ-001
+        - WI-0387-20000000_OBJ-002
+        - WI-0387-20000000_OBJ-003
+      tests:
+        - id: WI-0387-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0387-10000000#test-case/WI-0387-10000000_TC-ACCEPTED
+            - WI-0387-10000000#test-case/WI-0387-10000000_TC-REFUSED
+            - WI-0387-10000000#test-case/WI-0387-10000000_TC-NUMERIC-PLAIN
+            - WI-0387-10000000#test-case/WI-0387-10000000_TC-OTHER-RULES
+          command: "yarn test"
+          status: passed
+          result: "Run at 30ee9ddde through STATE gate-run: exit 0, 186 test files passed, 2170 tests passed, 1 skipped, the four tests of tests/git-hooks/WI-0387.test.ts among them."
+        - id: WI-0387-20000000_EXEC-002
+          type: integration
+          testCaseRefs:
+            - WI-0387-10000000#test-case/WI-0387-10000000_TC-ACCEPTED
+            - WI-0387-10000000#test-case/WI-0387-10000000_TC-REFUSED
+            - WI-0387-10000000#test-case/WI-0387-10000000_TC-NUMERIC-PLAIN
+            - WI-0387-10000000#test-case/WI-0387-10000000_TC-OTHER-RULES
+          command: "node bin/cli.js work-item proof-check --work-item WI-0387 --json"
+          status: passed
+          result: "Fail-without-change proof at tip 30ee9ddde against merge base b32de4511, through STATE gate-run (.claude/.scratch/WI-0387/implementer-proof-check.json): ACCEPTED, REFUSED and NUMERIC-PLAIN fail without the production change; OTHER-RULES passes without it, as expected, because it pins behavior that stays. No test removed, no file with fewer tests."
+        - id: WI-0387-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0387-10000000#test-case/WI-0387-10000000_TC-DOCS
+          target: "The release version bullet of pre-push in SKILL.md section 7 and \"How the version is chosen\" in .docs/release-methodology.md"
+          status: passed
+          result: "Read both passages against WI-0387_REQ_002_AC_001 and prePush. SKILL.md names the case (baseline 0.Y.Z, highest completed impact major), the accepted versions (any 0.x version from 0.(Y+1).0 on, or 1.0.0) and the annotated tag of the accepted package.json version. The methodology says that pre-push does not require 1.0.0 in that case, names the same accepted versions and the tag, and leaves step 4, the computed version, unchanged. The sentence under \"Release gates\" names the exception."
+        - id: WI-0387-20000000_EXEC-004
+          type: cli-audit
+          testCaseRefs:
+            - WI-0387-10000000#test-case/WI-0387-10000000_TC-GATES
+          command: "yarn typecheck; yarn build; yarn test"
+          status: passed
+          result: "Each gate through STATE gate-run at 30ee9ddde, after the last edit of code, tests and documents: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (186 files, 2170 passed, 1 skipped). git diff master...HEAD -- tests/git-hooks.test.ts tests/foreign-repository-hooks.test.ts is empty. work-item paths-check reports no finding."
     limitations:
-      - "Verification is recorded in the next commit."
+      - "The pre-push input is simulated: no remote was configured or contacted and nothing was pushed, so the tests prove the decision of the hook, not what a remote accepts."
+      - "A 0.x version is accepted as a plain 0.Y.Z version without leading zeros; a pre-release or build suffix is refused, as before."
+      - "The new finding names the version 1.0.0 and the lowest accepted 0.x version; its remediation leaves the choice of the version to the person who releases, so it gives the git tag command with <version>."
+      - "A repository bound to an installed bundle runs the hook of that bundle: the change reaches the llm repository, where the refusal was seen, only after a bundle with it is built and bound there."
+      - "WI-0218 has to apply the accepted range to each pushed tag when it lands (WI-0387_REQ_001 amends WI-0218_REQ_001)."
