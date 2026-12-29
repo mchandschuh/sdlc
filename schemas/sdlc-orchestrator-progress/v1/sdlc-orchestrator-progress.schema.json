@@ -1,0 +1,216 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.handschuh.dev/sdlc/orchestrator-progress/v1",
+  "title": "SDLC Orchestrator Progress Report v1",
+  "description": "Closed output of `sdlc-orchestrator-state.mjs progress --json`: the agent runs, re-reviews, stages and dispatcher intervals that produced no progress, and the state of the main checkout that holds integrations. It is a report only: the command changes nothing. A commit of a work item is dated by its author date. What the event log does not record is `unknown`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "thresholds", "workItemId", "findings"],
+  "properties": {
+    "schema": {"const": "https://schemas.handschuh.dev/sdlc/orchestrator-progress/v1", "description": "The schema identifier of this output.", "examples": ["https://schemas.handschuh.dev/sdlc/orchestrator-progress/v1"]},
+    "thresholds": {
+      "type": "object",
+      "description": "The thresholds the report used: the values of --repeat, --stage-age and --event-gap, or their defaults 2, 1440 and 3.",
+      "additionalProperties": false,
+      "required": ["repeat", "stageAgeMinutes", "eventGapMinutes"],
+      "properties": {
+        "repeat": {"$ref": "#/$defs/Threshold", "description": "Runs without progress, or re-review events, that make a finding.", "examples": [2]},
+        "stageAgeMinutes": {"$ref": "#/$defs/Threshold", "description": "Minutes without a commit or an event after which a work item's stage is a finding.", "examples": [1440]},
+        "eventGapMinutes": {"$ref": "#/$defs/Threshold", "description": "Minutes between two events of the log above which the interval is a finding.", "examples": [3]}
+      },
+      "examples": [{"repeat": 2, "stageAgeMinutes": 1440, "eventGapMinutes": 3}]
+    },
+    "workItemId": {"anyOf": [{"$ref": "#/$defs/WorkItemId"}, {"type": "null"}], "description": "The --work-item value the report is limited to; null for the whole repository.", "examples": ["WI-0001", null]},
+    "findings": {
+      "type": "array",
+      "description": "The findings, by kind and then by work item; none when the command exits 0.",
+      "items": {
+        "oneOf": [
+          {"$ref": "#/$defs/RunsWithoutProgress"},
+          {"$ref": "#/$defs/RepeatedReReviews"},
+          {"$ref": "#/$defs/StageAge"},
+          {"$ref": "#/$defs/EventGap"},
+          {"$ref": "#/$defs/MainCheckoutBranch"},
+          {"$ref": "#/$defs/MainCheckoutModifiedFiles"},
+          {"$ref": "#/$defs/MainCheckoutStaleLock"}
+        ]
+      },
+      "examples": [[]]
+    }
+  },
+  "$defs": {
+    "Threshold": {"type": "integer", "minimum": 1, "description": "A threshold of at least 1.", "examples": [2]},
+    "WorkItemId": {"type": "string", "pattern": "^[A-Z]{1,10}-[0-9]+$", "description": "A work-item identifier.", "examples": ["WI-0001"]},
+    "Time": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T", "description": "An ISO 8601 time.", "examples": ["2026-01-01T00:00:00.000Z"]},
+    "TimeOrUnknown": {"anyOf": [{"$ref": "#/$defs/Time"}, {"const": "unknown"}], "description": "A time, or `unknown` where the event log records none.", "examples": ["unknown"]},
+    "Commit": {"type": "string", "pattern": "^[0-9a-f]{40,64}$", "description": "A full commit id.", "examples": ["0123456789abcdef0123456789abcdef01234567"]},
+    "DatedCommit": {
+      "type": "object",
+      "description": "A commit and its author date.",
+      "additionalProperties": false,
+      "required": ["commit", "authoredAt"],
+      "properties": {
+        "commit": {"$ref": "#/$defs/Commit", "description": "The commit id.", "examples": ["0123456789abcdef0123456789abcdef01234567"]},
+        "authoredAt": {"$ref": "#/$defs/Time", "description": "Its author date.", "examples": ["2026-01-01T00:00:00.000Z"]}
+      },
+      "examples": [{"commit": "0123456789abcdef0123456789abcdef01234567", "authoredAt": "2026-01-01T00:00:00.000Z"}]
+    },
+    "Event": {
+      "type": "object",
+      "description": "An event of the log: its type, its time, and the work item when it names one.",
+      "additionalProperties": false,
+      "required": ["type", "at"],
+      "properties": {
+        "type": {"type": "string", "description": "The event type.", "examples": ["release"]},
+        "at": {"$ref": "#/$defs/Time", "description": "The time the log records.", "examples": ["2026-01-01T00:00:00.000Z"]},
+        "workItemId": {"type": "string", "description": "The work item the event names, `steward` and `stability-improver` included.", "examples": ["WI-0001"]}
+      },
+      "examples": [{"type": "release", "at": "2026-01-01T00:00:00.000Z", "workItemId": "WI-0001"}]
+    },
+    "RunsWithoutProgress": {
+      "type": "object",
+      "description": "Consecutive runs of one work item by one agent in one stage, none of which has a commit of the work item authored from its claim through its release.",
+      "additionalProperties": false,
+      "required": ["kind", "workItemId", "agent", "stage", "runs", "threshold"],
+      "properties": {
+        "kind": {"const": "runs-without-progress", "description": "The finding kind.", "examples": ["runs-without-progress"]},
+        "workItemId": {"$ref": "#/$defs/WorkItemId", "description": "The work item.", "examples": ["WI-0001"]},
+        "agent": {"type": "string", "description": "The agent of the runs, as their claims name it.", "examples": ["sdlc-implementer"]},
+        "stage": {"type": "string", "description": "The stage of the runs, as their claims name it.", "examples": ["implement"]},
+        "runs": {
+          "type": "array",
+          "description": "The runs, in the order of the log.",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "description": "One run: a claim and the next release of the work item.",
+            "additionalProperties": false,
+            "required": ["claimedAt", "releasedAt"],
+            "properties": {
+              "claimedAt": {"$ref": "#/$defs/Time", "description": "The time of the claim event.", "examples": ["2026-01-01T00:00:00.000Z"]},
+              "releasedAt": {"$ref": "#/$defs/Time", "description": "The time of the release or release-ended event.", "examples": ["2026-01-01T00:10:00.000Z"]}
+            },
+            "examples": [{"claimedAt": "2026-01-01T00:00:00.000Z", "releasedAt": "2026-01-01T00:10:00.000Z"}]
+          },
+          "examples": [[{"claimedAt": "2026-01-01T00:00:00.000Z", "releasedAt": "2026-01-01T00:10:00.000Z"}]]
+        },
+        "threshold": {"$ref": "#/$defs/Threshold", "description": "The --repeat value the number of runs reached.", "examples": [2]}
+      },
+      "examples": [{"kind": "runs-without-progress", "workItemId": "WI-0001", "agent": "sdlc-implementer", "stage": "implement", "runs": [{"claimedAt": "2026-01-01T00:00:00.000Z", "releasedAt": "2026-01-01T00:10:00.000Z"}, {"claimedAt": "2026-01-01T00:20:00.000Z", "releasedAt": "2026-01-01T00:30:00.000Z"}], "threshold": 2}]
+    },
+    "RepeatedReReviews": {
+      "type": "object",
+      "description": "The re-review events of one work item since its last review commit that is not itself a re-review.",
+      "additionalProperties": false,
+      "required": ["kind", "workItemId", "rereviews", "reviews", "reviewsWithFindings", "events", "lastReview", "commits", "threshold"],
+      "properties": {
+        "kind": {"const": "repeated-rereviews", "description": "The finding kind.", "examples": ["repeated-rereviews"]},
+        "workItemId": {"$ref": "#/$defs/WorkItemId", "description": "The work item.", "examples": ["WI-0001"]},
+        "rereviews": {"type": "integer", "minimum": 1, "description": "The number of rereview events since the last review commit.", "examples": [2]},
+        "reviews": {"type": "integer", "minimum": 0, "description": "The number of review commits that followed them.", "examples": [2]},
+        "reviewsWithFindings": {"type": "integer", "minimum": 0, "description": "How many of those reviews added a finding to the review result.", "examples": [1]},
+        "events": {"type": "array", "description": "The times of the rereview events.", "items": {"$ref": "#/$defs/Time"}, "examples": [["2026-01-01T00:00:00.000Z"]]},
+        "lastReview": {"$ref": "#/$defs/DatedCommit", "description": "The last review commit that is not a re-review.", "examples": [{"commit": "0123456789abcdef0123456789abcdef01234567", "authoredAt": "2026-01-01T00:00:00.000Z"}]},
+        "commits": {
+          "type": "array",
+          "description": "The review commits that followed, oldest author date first.",
+          "items": {
+            "type": "object",
+            "description": "One re-review commit.",
+            "additionalProperties": false,
+            "required": ["commit", "authoredAt", "addedFinding"],
+            "properties": {
+              "commit": {"$ref": "#/$defs/Commit", "description": "The commit id.", "examples": ["0123456789abcdef0123456789abcdef01234567"]},
+              "authoredAt": {"$ref": "#/$defs/Time", "description": "Its author date.", "examples": ["2026-01-01T00:00:00.000Z"]},
+              "addedFinding": {"type": "boolean", "description": "Whether it added a finding to the review result.", "examples": [false]}
+            },
+            "examples": [{"commit": "0123456789abcdef0123456789abcdef01234567", "authoredAt": "2026-01-01T00:00:00.000Z", "addedFinding": false}]
+          },
+          "examples": [[]]
+        },
+        "threshold": {"$ref": "#/$defs/Threshold", "description": "The --repeat value the number of events reached.", "examples": [2]}
+      },
+      "examples": [{"kind": "repeated-rereviews", "workItemId": "WI-0001", "rereviews": 2, "reviews": 0, "reviewsWithFindings": 0, "events": ["2026-01-01T00:00:00.000Z", "2026-01-01T01:00:00.000Z"], "lastReview": {"commit": "0123456789abcdef0123456789abcdef01234567", "authoredAt": "2025-12-31T23:00:00.000Z"}, "commits": [], "threshold": 2}]
+    },
+    "StageAge": {
+      "type": "object",
+      "description": "A work item in a stage other than `other` whose newest commit and newest event are both older than the stage age.",
+      "additionalProperties": false,
+      "required": ["kind", "workItemId", "stage", "commit", "event", "stageEnteredAt", "threshold"],
+      "properties": {
+        "kind": {"const": "stage-age", "description": "The finding kind.", "examples": ["stage-age"]},
+        "workItemId": {"$ref": "#/$defs/WorkItemId", "description": "The work item.", "examples": ["WI-0001"]},
+        "stage": {"type": "string", "description": "The stage the dispatch classification lists the work item in.", "examples": ["implement"]},
+        "commit": {"$ref": "#/$defs/DatedCommit", "description": "The newest commit of the work item.", "examples": [{"commit": "0123456789abcdef0123456789abcdef01234567", "authoredAt": "2026-01-01T00:00:00.000Z"}]},
+        "event": {"anyOf": [{"$ref": "#/$defs/Event"}, {"type": "null"}], "description": "The newest event of the log that names the work item; null when the log has none.", "examples": [null]},
+        "stageEnteredAt": {"const": "unknown", "description": "The log records no time at which a work item entered a stage.", "examples": ["unknown"]},
+        "threshold": {"$ref": "#/$defs/Threshold", "description": "The --stage-age value, in minutes.", "examples": [1440]}
+      },
+      "examples": [{"kind": "stage-age", "workItemId": "WI-0001", "stage": "implement", "commit": {"commit": "0123456789abcdef0123456789abcdef01234567", "authoredAt": "2026-01-01T00:00:00.000Z"}, "event": null, "stageEnteredAt": "unknown", "threshold": 1440}]
+    },
+    "EventGap": {
+      "type": "object",
+      "description": "Two consecutive events of the log further apart than the event gap, at least one of them a release, release-ended or agent-finished event.",
+      "additionalProperties": false,
+      "required": ["kind", "before", "after", "intervalSeconds", "agentEndedAt", "startAvailable", "threshold"],
+      "properties": {
+        "kind": {"const": "event-gap", "description": "The finding kind.", "examples": ["event-gap"]},
+        "before": {"$ref": "#/$defs/Event", "description": "The event that opens the interval.", "examples": [{"type": "release", "at": "2026-01-01T00:00:00.000Z", "workItemId": "WI-0001"}]},
+        "after": {"$ref": "#/$defs/Event", "description": "The event that closes the interval.", "examples": [{"type": "claim", "at": "2026-01-01T00:10:00.000Z", "workItemId": "WI-0002"}]},
+        "intervalSeconds": {"type": "integer", "minimum": 0, "description": "The length of the interval in seconds.", "examples": [600]},
+        "agentEndedAt": {"$ref": "#/$defs/TimeOrUnknown", "description": "The time of the opening event when it is one of the three; `unknown` when only the closing event is, because the log records no time at which an agent ended.", "examples": ["unknown"]},
+        "startAvailable": {"const": "unknown", "description": "The log does not record whether a start entry was available.", "examples": ["unknown"]},
+        "threshold": {"$ref": "#/$defs/Threshold", "description": "The --event-gap value, in minutes.", "examples": [3]}
+      },
+      "examples": [{"kind": "event-gap", "before": {"type": "release", "at": "2026-01-01T00:00:00.000Z", "workItemId": "WI-0001"}, "after": {"type": "claim", "at": "2026-01-01T00:10:00.000Z", "workItemId": "WI-0002"}, "intervalSeconds": 600, "agentEndedAt": "2026-01-01T00:00:00.000Z", "startAvailable": "unknown", "threshold": 3}]
+    },
+    "MainCheckoutBranch": {
+      "type": "object",
+      "description": "The main checkout does not have the primary branch checked out.",
+      "additionalProperties": false,
+      "required": ["kind", "problem", "checkout", "primaryBranch", "branch", "threshold"],
+      "properties": {
+        "kind": {"const": "main-checkout", "description": "The finding kind.", "examples": ["main-checkout"]},
+        "problem": {"const": "branch", "description": "What is wrong.", "examples": ["branch"]},
+        "checkout": {"type": "string", "description": "The path of the main checkout.", "examples": ["/path/to/project"]},
+        "primaryBranch": {"type": "string", "description": "The primary branch.", "examples": ["master"]},
+        "branch": {"type": ["string", "null"], "description": "The branch the main checkout has; null for a detached HEAD.", "examples": ["topic", null]},
+        "threshold": {"type": "null", "description": "A main-checkout finding crosses no threshold.", "examples": [null]}
+      },
+      "examples": [{"kind": "main-checkout", "problem": "branch", "checkout": "/path/to/project", "primaryBranch": "master", "branch": "topic", "threshold": null}]
+    },
+    "MainCheckoutModifiedFiles": {
+      "type": "object",
+      "description": "The main checkout has tracked files with staged or unstaged changes.",
+      "additionalProperties": false,
+      "required": ["kind", "problem", "checkout", "status", "threshold"],
+      "properties": {
+        "kind": {"const": "main-checkout", "description": "The finding kind.", "examples": ["main-checkout"]},
+        "problem": {"const": "modified-files", "description": "What is wrong.", "examples": ["modified-files"]},
+        "checkout": {"type": "string", "description": "The path of the main checkout.", "examples": ["/path/to/project"]},
+        "status": {"type": "array", "description": "The first lines of `git status --porcelain` for the tracked files.", "minItems": 1, "maxItems": 10, "items": {"type": "string"}, "examples": [[" M README.md"]]},
+        "threshold": {"type": "null", "description": "A main-checkout finding crosses no threshold.", "examples": [null]}
+      },
+      "examples": [{"kind": "main-checkout", "problem": "modified-files", "checkout": "/path/to/project", "status": [" M README.md"], "threshold": null}]
+    },
+    "MainCheckoutStaleLock": {
+      "type": "object",
+      "description": "A lock is held by a holder that is gone: the dispatch classification reports it as `stale-lock`.",
+      "additionalProperties": false,
+      "required": ["kind", "problem", "lock", "owner", "threshold"],
+      "properties": {
+        "kind": {"const": "main-checkout", "description": "The finding kind.", "examples": ["main-checkout"]},
+        "problem": {"const": "stale-lock", "description": "What is wrong.", "examples": ["stale-lock"]},
+        "lock": {"enum": ["integrator", "main-checkout", "steward", "branch"], "description": "The lock's name.", "examples": ["integrator"]},
+        "owner": {"type": "object", "description": "The lock's owner record, as it was written; empty when the lock has none.", "examples": [{"owner": "sdlc-integrator", "workItemId": "WI-0001"}]},
+        "target": {"type": "string", "description": "The merge target of an integrator lock.", "examples": ["master"]},
+        "workItemId": {"$ref": "#/$defs/WorkItemId", "description": "The work item of a branch lock.", "examples": ["WI-0001"]},
+        "threshold": {"type": "null", "description": "A main-checkout finding crosses no threshold.", "examples": [null]}
+      },
+      "examples": [{"kind": "main-checkout", "problem": "stale-lock", "lock": "branch", "owner": {"owner": "sdlc-branch-refresher"}, "workItemId": "WI-0001", "threshold": null}]
+    }
+  },
+  "examples": [
+    {"schema": "https://schemas.handschuh.dev/sdlc/orchestrator-progress/v1", "thresholds": {"repeat": 2, "stageAgeMinutes": 1440, "eventGapMinutes": 3}, "workItemId": null, "findings": []}
+  ]
+}

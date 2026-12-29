@@ -72,6 +72,13 @@ repository that uses sdlc:
   this first. It records every claim and release, agent outcome, lock, upgrade request, send-back,
   handoff, needs-user flag, and every tool call a guard blocked, with times. Count upgrade requests,
   strategy and review rounds per work item, stale claims and locks, and repeated blocks.
+- The progress report: for each repository you read, run `STATE progress --repository <path>`. It counts from the
+  event log and Git the agent runs without a commit (`runs-without-progress`), the re-reviews since a review
+  (`repeated-rereviews`), the work items that stayed in a stage without a commit (`stage-age`), the silent
+  intervals of the dispatcher (`event-gap`) and the state of the main checkout that holds integrations
+  (`main-checkout`), so take these counts from it instead of computing them by hand. Exit status 1 with a report
+  means that there are findings, not that the command failed; a refusal or a failure prints one line on standard
+  error and no report. It reads the whole log and changes nothing.
 - Strategy-review findings, committed under `.docs/work-items/<ID>/strategy-review/`: required findings
   that recur across work items point at a planner-definition defect.
 - Review results: findings, including lesser findings that were not pursued.
@@ -200,6 +207,11 @@ classifier reads to decide when you are next due:
   is outside every repository, and the script is its only writer. Steward state never holds a repository path.
 - The process review has one section per repository read, headed by the repository's directory name, which
   states its evidence window, the number of events read, and its issues, or that it had no events in the window.
+- Record in the section of each repository read the findings of `STATE progress --repository <path>`, each with its
+  kind, its work item or events and its evidence, or that it reported none: every `stage-age` and `main-checkout`
+  finding, which describe the present, and of the other kinds those whose times fall in the evidence window, with the
+  number of the older ones. A field it gives as `unknown` stays unknown. In mode `proposal-only` they go into the
+  process review in your report.
 - The process review reports each of the five kinds of issue (human input, rework, slowdown, wasted tokens and
   wasted time) for each repository read, with counts. Where a figure was joined by hand (for example the tokens of
   runs whose work was not kept, matched from `STATE usage --repository <path>` to the event log and the review
