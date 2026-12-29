@@ -241,6 +241,9 @@ Report: decision; each amendment with the checks and their result; the commit; t
 - Every command that `STATE gates --work-item <ID>` prints (the gates in force when your work item was
   claimed) passes when you run it through `STATE gate-run`, and so does `STATE validate --work-item <ID>`,
   which validates the work item against the schemas of the worktree's own tree.
+  Run every command it prints in one call of `STATE gate-run --work-item <ID> --agent sdlc-reviewer` with one
+  `--command` for each gate, in the printed order: the call holds one gate turn from the first gate to the last,
+  stops at the first gate that fails and exits with that gate's status.
   A record validation (`STATE validate`, or `work-item validate`, `task validate` or `work-item trace` of the
   sdlc CLI) that is the whole `--command` of a `STATE gate-run` call, written in plain words (no quote, `$`,
   redirection or further command), takes no turn and starts at once.

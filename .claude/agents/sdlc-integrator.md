@@ -309,9 +309,12 @@ Merge sends you back to step 1), the record does not apply and steps 1 to 5 appl
      [--file <f> ...]`, naming the shared files and every other file whose conflict you resolved, release
      the lock, report `re-review-required` with those files, and stop. Do not merge. The dispatcher starts
      the reviewer on the rebased branch, and the work item returns to you after an accepted re-review.
-4. Run every command that `STATE gates --work-item <ID>` prints, in order (the gates in force when your
-   work item was claimed), each through
-   `STATE gate-run --work-item <ID> --agent sdlc-integrator --command "<gate>"`, then
+4. Run every command that `STATE gates --work-item <ID>` prints (the gates in force when your
+   work item was claimed) in one call of
+   `STATE gate-run --work-item <ID> --agent sdlc-integrator` with one `--command` for each gate, in the printed order
+   (`STATE gate-run --work-item <ID> --agent sdlc-integrator --command "<gate>"`, with a further `--command "<gate>"`
+   for each further gate): the call holds one gate turn from the first gate to the last, stops at the first gate that
+   fails and exits with that gate's status. Then run
    `STATE validate --work-item <ID>`, which validates the work item against the schemas of the worktree's
    own tree, and `sdlc hook precommit testCase` with no findings.
    A record validation (`STATE validate`, or `work-item validate`, `task validate` or `work-item trace` of the
