@@ -37,19 +37,22 @@ intake work.
 this replaces the MIT decision recorded earlier the same day. Commercial use is not licensed: whoever wants it writes to
 mhandschuh@gmail.com first.
 
-**Proposed by the Claude Code session, not yet decided by the owner:**
+**Done on master on 2026-12-28, at the owner's request:** `LICENSE.md` holds the official plain text of version 1.0.0, unaltered
+(<https://polyformproject.org/licenses/noncommercial/1.0.0.txt>); `license` in `package.json` is the SPDX identifier
+`PolyForm-Noncommercial-1.0.0`; `NOTICE.md` holds a `Required Notice:` line with the address for commercial licenses; and the
+README has a "License" section. The license text has no clause about commercial permission, so the contact stands beside the
+text, not in it.
 
-- The version is 1.0.0, the text at <https://polyformproject.org/licenses/noncommercial/1.0.0>.
-- `license` in `package.json`, which says `UNLICENSED` today, becomes the SPDX identifier `PolyForm-Noncommercial-1.0.0`.
-  `"private": true` stays, because nothing is published to npm.
-- A `LICENSE` file holds the official plain text, unaltered (<https://polyformproject.org/licenses/noncommercial/1.0.0.txt>).
-- The license text has no clause about commercial permission, so the contact stands beside the text, not in it: a
-  `Required Notice:` line with the copyright holder and year, which the owner names, and the address for commercial licenses,
-  and a "License" section of the README that says the same. The license's "Notices" section obliges everyone who passes the
-  software on to pass on the terms and the `Required Notice:` lines.
-- The files published to GitHub carry the license terms and the `Required Notice:` lines.
-- The copyright holder's name and the contact address in `LICENSE`, the `Required Notice:` line and the README are intended, and
-  are the one exception to "Published files contain no home path, user name, or name of another repository of the user".
+**Left for this work item:**
+
+- The license's "Notices" section obliges everyone who passes the software on to pass on the terms and the `Required Notice:`
+  lines, so the files published to GitHub carry `LICENSE.md` and `NOTICE.md`. The installer files of WI-0364 and the bundle do
+  not hold them today.
+- The contact address in `NOTICE.md` and the README is intended, and is the one exception to "Published files contain no home
+  path, user name, or name of another repository of the user".
+- `"private": true` stays in `package.json`, because nothing is published to npm.
+
+**Not yet decided by the owner:** whether the `Required Notice:` line also names a copyright holder and year.
 
 - The configuration keeps the `post` invocation of WI-0368, which rebuilds the sdlc checkout after each release.
 
