@@ -1,6 +1,6 @@
 ---
 title: "Add sdlc install: set up a repository with one command, from a version tag, --latest or --latest-tag"
-priority: high
+priority: urgent
 authoredBy: Claude Code session (owner request)
 fromRepository: sdlc
 dependsOn:
