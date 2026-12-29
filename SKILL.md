@@ -3482,10 +3482,10 @@ layer file):
 ### Model policy
 
 A model policy selects the model of planner and implementer starts from a Markdown file with YAML front matter
-(WI-0332). This section describes the contract, its resolver and its evaluator (WI-0334): **no dispatch consults a
-policy yet**. The stage context (WI-0333) and the evaluator exist, but nothing in dispatch calls them, nothing runs a
-policy function (WI-0335) and the dispatch integration is WI-0336, so a policy changes the model of no start entry
-today and every start is selected as section 5 describes.
+(WI-0332). This section describes the contract, its resolver, its evaluator (WI-0334) and the trusted function
+(WI-0335): **no dispatch consults a policy yet**. The stage context (WI-0333), the evaluator and the function exist,
+but nothing in dispatch calls them and the dispatch integration is WI-0336, so a policy changes the model of no start
+entry today and every start is selected as section 5 describes.
 
 - **The file.** Its first line is `---` and the YAML front matter runs to the next `---` line; the Markdown body below
   is free text and is never read, so `---` blocks and YAML-like lines in it change nothing. The schema is
@@ -3641,6 +3641,76 @@ roles:
 ---
 
 The body of the file is free text for the team and is never read.
+```
+
+**The trusted function.** A policy with a `function` names an ES module whose export may replace the model that the
+rules selected. **No dispatch calls the function yet** (WI-0336); the three modules that will serve the call are
+`src/core/model-function-module.ts` (`resolveModelFunctionModule`), `src/core/model-function.ts` (`runModelFunction`)
+and `src/core/model-repository-read.ts` (`readRepositoryText`, the host side of `context.read`).
+
+- **Trusted code, not a sandbox.** A function module is trusted code of the owner's account and runs with that
+  account's rights. It runs in a worker thread so that it can be stopped, not to contain it: workers do not enforce
+  filesystem or network isolation, so arbitrary writes and network access are not prevented. The rules below decide
+  which bytes run and what `context.read` returns; they do not limit what a module does.
+- **Self-contained and pure.** A module is one file: no repository-relative, third-party or dynamic imports (Node
+  built-ins only as far as the purity rule allows). It is pure and deterministic, using the inputs it is given and
+  `context.read` only: no external I/O, no writes, no clock, no randomness and no spawned background work. These are
+  rules for the author. Nothing promises to stop a deliberate violation.
+- **Where a module may live.** For every policy, `function.module` may be a repository-relative path that ends in
+  `.mjs`. It is read from the trusted primary-branch commit the policy was resolved at (the tip of `master`, otherwise
+  `main`, when the caller gives none), never from a planning or context branch, the index or a working tree. A policy
+  of a user source (`user` or `user-repository`) may instead name an absolute `.mjs` file below the sdlc home
+  (`SDLC_HOME` when set and not empty, otherwise `~/.sdlc`) that the current user owns, with no symbolic link at it
+  or at any directory below the sdlc home.
+- **Pinning.** The result is an immutable snapshot: the module's bytes, their sha256, `committed` with its commit or
+  `user-owned`, the export name and the declared `timeoutMs`. Those bytes are what runs; a later change of the file
+  or the branch does not change a snapshot. Otherwise the result is a refusal with a code:
+  - `module-path-invalid`: not a `.mjs` path, a `..`, `.` or empty segment, a NUL, or a `:` in a repository-relative
+    path (the form that names a revision, `<rev>:<path>`);
+  - `module-location-unapproved`: an absolute path in a committed policy (a committed reference to a user-owned module
+    included), or a user policy's absolute path that is not below the sdlc home or is another user's file;
+  - `module-missing`: not tracked at the trusted commit (also when a planning branch or the working tree holds it),
+    or a user-owned file that does not exist;
+  - `module-not-regular`: a symbolic link or a path below one, a directory or a submodule entry.
+- **The call.** The export that `function.export` names, `selectModel` in the example below, is called once per run
+  as `selectModel(context, decision)`: `context` is the stage context (model-selection-context/v1) with `read` added,
+  `decision` is the declarative `{model, source, rule, reason}`, and both are deep-frozen. It may return a value or a
+  Promise. A valid return is `undefined`, which keeps the decision, or an object with exactly the properties `model`
+  (`sonnet`, `opus`, `haiku`, `fable` or `null`) and `reason`: a string without control characters that is, trimmed,
+  not empty and at most 512 characters. What the module writes to its console or standard streams is discarded.
+- **The budget.** One run has one budget: the policy's `function.timeoutMs`, else `modelFunction.timeoutMs` (2000),
+  an integer from 1 to `modelFunction.maxTimeoutMs` (10000). It starts before the worker does and covers its startup,
+  the loading of the module, the call and every pending read. When it ends, the worker is terminated. The worker and
+  its temporary directory are gone when the run returns. A module blocked in a synchronous system call (a child
+  process, a blocking read), which the purity rule forbids, ends only when that call returns, and the run with it.
+- **`context.read(path)`.** Asynchronous and read-only: the text of the regular file at the repository-relative `path`
+  in the stage's pinned commit (`context.source.commit`), or `undefined` when that commit has nothing there. It reads
+  Git objects, never a checkout, and runs no shell; no content is logged. It rejects with an error whose `code` is
+  `read-path-invalid` (empty, absolute, a backslash, a drive or UNC form, a NUL, a `..`, `.` or empty segment, a
+  trailing slash), `read-excluded` (below `.docs/work-items/` outside the current work item's directory),
+  `read-not-regular` (a symbolic link or a path below one, a directory or a submodule entry) or `read-not-text` (a
+  NUL byte or invalid UTF-8).
+- **Refusals of a run.** A run either gives the return above or a refusal with a stable code, a message built from
+  the code and the module's declared path (never exception text), no result and no fallback to any model:
+  - `timeout-invalid`: the budget is not an integer in its range; no worker is started;
+  - `module-init-failed`: the module does not load (a syntax error, a failing import, a throw at top level);
+  - `export-missing`: the named export is missing or not a function;
+  - `function-threw` and `function-rejected`: the function threw, or its Promise was rejected;
+  - `invalid-return`: any other return;
+  - `timeout`: the budget ended first;
+  - `worker-failed`: the module ended its own thread or failed outside the call, the worker could not be run, or the
+    host could not read for `context.read` (a Git failure), even when the function caught the rejection.
+
+An example of a module, named by `function: {module: .sdlc/model-policy.mjs, export: selectModel}`:
+
+```js
+export async function selectModel(context, decision) {
+  const listed = await context.read('.sdlc/high-care-items.txt');
+  if (listed?.split('\n').includes(context.workItem.id)) {
+    return { model: 'opus', reason: 'The work item is listed for high care.' };
+  }
+  return undefined; // keep the decision
+}
 ```
 
 ## 8. Validation and review

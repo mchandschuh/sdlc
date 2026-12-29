@@ -4,7 +4,7 @@ taskUid: WI-0335-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Add the module pinning, the worker runner and the repository reader of the trusted model function
 objective: Add `resolveModelFunctionModule`, `runModelFunction` with its budget and `readRepositoryText` as new modules of src/core, document the trusted function in SKILL.md, and add the WI-0335 tests, without changing dispatch, the policy resolver, the context builder, the configuration or any schema.
 references:
@@ -74,7 +74,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -158,4 +158,138 @@ task:
     - 'Add the new file tests/model-policy/WI-0335.test.ts with one test per executable case of WI-0335-10000000 (TC-MODULE-PINNED, TC-MODULE-REJECTED, TC-FUNCTION-VALID, TC-FUNCTION-INVALID-RETURN, TC-FUNCTION-FAILURES, TC-BUDGET-RESOLUTION, TC-TIMEOUT-ENFORCED, TC-READ-PINNED and TC-READ-REJECTED), using temporary Git repositories built with `git`, `write` and `commitAll` of tests/support/claude-entry-dispatch.ts, a temporary HOME and sdlc home as tests/claude-entry-dispatch/WI-0294.test.ts sets them, and pure fixture modules written into a temporary directory. Give each test that waits for a budget an explicit vitest timeout above its longest budget, and give the cases that expect a result (TC-FUNCTION-VALID, TC-FUNCTION-INVALID-RETURN, TC-FUNCTION-FAILURES, TC-MODULE-PINNED and the read cases) a declared `timeoutMs` of 10000, never the default 2000, so that host load cannot fail them; only TC-BUDGET-RESOLUTION asserts the value 2000. Precede each test with exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0335-10000000_TC-* id, and put that id in the test title. Keep helpers in the test file; change no shared support file. Remove every temporary directory in afterEach, restoring write permission first, and assert `liveModelFunctionWorkers()` is 0 after each test.'
     - Run TC-FUNCTION-VALID, TC-READ-PINNED and TC-MODULE-PINNED before the production change and record that they fail (fail-without-change evidence); then run every case after it.
     - Run the gates after the final edit through `STATE gate-run` and record, as verification entries of the result, the inspection of TC-DOCS-INSPECTION (each of DOC-1 to DOC-5 with the file and the quoted passage that shows it) and TC-SCOPE-AND-GATES (the diff scope against WI-0335_REQ_004_AC_001, the search for imports of the three new modules outside tests/ and outside the three new files themselves (src/core/model-function.ts importing src/core/model-repository-read.ts for the default read is allowed), yarn typecheck, yarn build, yarn test, the schema gate of SKILL.md section 8, and work-item validate for WI-0335). The request's `yarn test:integration` does not exist in this repository; do not add it.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`resolveModelFunctionModule` (synchronous, as the dispatch classification is), `runModelFunction` with `resolveModelFunctionBudget` and `liveModelFunctionWorkers`, and `readRepositoryText`, the host side of `context.read`, in three new modules of src/core; the trusted-function passage of SKILL.md; and tests/model-policy/WI-0335.test.ts. Nothing in dispatch changes and nothing outside the tests calls the new modules. The worker entry is embedded CommonJS source started with `eval: true` and no `execArgv`, so it is the same from the TypeScript sources, from dist/ and from a bundle; it talks to the host over a MessageChannel port of its own, whose listener also keeps the thread alive so that a Promise that never settles ends as `timeout`. The repository reader and the resolver list trees by object ID and match names in JavaScript, so no path reaches Git."
+      changes:
+      - id: WI-0335-20000000_CHANGE-001
+        type: production-code
+        summary: "src/core/model-function-module.ts (new): the location rules, the trusted-commit read, the refusal codes and the frozen snapshot, which hands out copies of its bytes (a Buffer cannot be frozen). A colon in a repository-relative module path is refused as a revision qualifier; a file below the sdlc home that another user owns is `module-location-unapproved`."
+        objectiveRefs:
+        - WI-0335-20000000_OBJ-001
+        paths:
+        - src/core/model-function-module.ts
+      - id: WI-0335-20000000_CHANGE-002
+        type: production-code
+        summary: "src/core/model-function.ts (new): the budget, the worker, the return validation in the host, the stable codes, the termination of the worker and the removal of the temporary directory. The module's console and standard streams are discarded. A host read that fails for another reason than a refused path ends the run with `worker-failed`, also when the function catches the rejection."
+        objectiveRefs:
+        - WI-0335-20000000_OBJ-002
+        paths:
+        - src/core/model-function.ts
+      - id: WI-0335-20000000_CHANGE-003
+        type: production-code
+        summary: "src/core/model-repository-read.ts (new): `readRepositoryText`, without replacement objects or lazy fetch; a tree listing or blob above 64 MiB rejects with an error that has no read code (not exercised by a test)."
+        objectiveRefs:
+        - WI-0335-20000000_OBJ-003
+        paths:
+        - src/core/model-repository-read.ts
+      - id: WI-0335-20000000_CHANGE-004
+        type: documentation
+        summary: "SKILL.md, section 'Model policy': the trusted-function passage with one example module, and the two sentences of the section's introduction that said the section describes the contract and resolver only and that the policy function is a later work item, corrected because work-item-request.md line 90 reads \"Any documentation of behaviour this request changes (SKILL.md, README, schemas' descriptions) is corrected in the same change.\" The task step says not to change the passages of other work items; only those two sentences of the WI-0332 passage changed."
+        objectiveRefs:
+        - WI-0335-20000000_OBJ-001
+        paths:
+        - SKILL.md
+      - id: WI-0335-20000000_CHANGE-005
+        type: test-code
+        summary: "tests/model-policy/WI-0335.test.ts (new): eleven marked tests, nine planned and TC-MODULE-OWNER and TC-READ-FAILURE added to the strategy during implementation."
+        objectiveRefs:
+        - WI-0335-20000000_OBJ-001
+        - WI-0335-20000000_OBJ-002
+        - WI-0335-20000000_OBJ-003
+        paths:
+        - tests/model-policy/WI-0335.test.ts
+      testImplementations:
+      - testCaseRef: WI-0335-10000000#test-case/WI-0335-10000000_TC-MODULE-PINNED
+        path: tests/model-policy/WI-0335.test.ts
+        selector: WI-0335-10000000_TC-MODULE-PINNED pins a committed module to the trusted commit and takes a user-owned module below the sdlc home
+        traceMarker: 'SDLC-TEST-CASE: WI-0335-10000000_TC-MODULE-PINNED'
+      - testCaseRef: WI-0335-10000000#test-case/WI-0335-10000000_TC-MODULE-REJECTED
+        path: tests/model-policy/WI-0335.test.ts
+        selector: WI-0335-10000000_TC-MODULE-REJECTED refuses traversal, revisions, unapproved locations and non-regular files with a stable code
+        traceMarker: 'SDLC-TEST-CASE: WI-0335-10000000_TC-MODULE-REJECTED'
+      - testCaseRef: WI-0335-10000000#test-case/WI-0335-10000000_TC-MODULE-OWNER
+        path: tests/model-policy/WI-0335.test.ts
+        selector: WI-0335-10000000_TC-MODULE-OWNER refuses a module below the sdlc home that another user owns
+        traceMarker: 'SDLC-TEST-CASE: WI-0335-10000000_TC-MODULE-OWNER'
+      - testCaseRef: WI-0335-10000000#test-case/WI-0335-10000000_TC-FUNCTION-VALID
+        path: tests/model-policy/WI-0335.test.ts
+        selector: WI-0335-10000000_TC-FUNCTION-VALID keeps or replaces the decision, gives frozen inputs and calls the function once
+        traceMarker: 'SDLC-TEST-CASE: WI-0335-10000000_TC-FUNCTION-VALID'
+      - testCaseRef: WI-0335-10000000#test-case/WI-0335-10000000_TC-FUNCTION-INVALID-RETURN
+        path: tests/model-policy/WI-0335.test.ts
+        selector: WI-0335-10000000_TC-FUNCTION-INVALID-RETURN refuses every other return with invalid-return and holds the reason limits
+        traceMarker: 'SDLC-TEST-CASE: WI-0335-10000000_TC-FUNCTION-INVALID-RETURN'
+      - testCaseRef: WI-0335-10000000#test-case/WI-0335-10000000_TC-FUNCTION-FAILURES
+        path: tests/model-policy/WI-0335.test.ts
+        selector: WI-0335-10000000_TC-FUNCTION-FAILURES gives a stable code and no decision for every failure and leaves nothing behind
+        traceMarker: 'SDLC-TEST-CASE: WI-0335-10000000_TC-FUNCTION-FAILURES'
+      - testCaseRef: WI-0335-10000000#test-case/WI-0335-10000000_TC-BUDGET-RESOLUTION
+        path: tests/model-policy/WI-0335.test.ts
+        selector: WI-0335-10000000_TC-BUDGET-RESOLUTION takes the declared or configured budget within the maximum and refuses any other
+        traceMarker: 'SDLC-TEST-CASE: WI-0335-10000000_TC-BUDGET-RESOLUTION'
+      - testCaseRef: WI-0335-10000000#test-case/WI-0335-10000000_TC-TIMEOUT-ENFORCED
+        path: tests/model-policy/WI-0335.test.ts
+        selector: WI-0335-10000000_TC-TIMEOUT-ENFORCED ends a hanging module, function, Promise or read in timeout within one budget
+        traceMarker: 'SDLC-TEST-CASE: WI-0335-10000000_TC-TIMEOUT-ENFORCED'
+      - testCaseRef: WI-0335-10000000#test-case/WI-0335-10000000_TC-READ-PINNED
+        path: tests/model-policy/WI-0335.test.ts
+        selector: WI-0335-10000000_TC-READ-PINNED returns the text of the pinned commit, undefined for a missing path, and logs nothing
+        traceMarker: 'SDLC-TEST-CASE: WI-0335-10000000_TC-READ-PINNED'
+      - testCaseRef: WI-0335-10000000#test-case/WI-0335-10000000_TC-READ-REJECTED
+        path: tests/model-policy/WI-0335.test.ts
+        selector: WI-0335-10000000_TC-READ-REJECTED rejects unsafe paths, other records, links, directories, submodules and non-text blobs
+        traceMarker: 'SDLC-TEST-CASE: WI-0335-10000000_TC-READ-REJECTED'
+      - testCaseRef: WI-0335-10000000#test-case/WI-0335-10000000_TC-READ-FAILURE
+        path: tests/model-policy/WI-0335.test.ts
+        selector: WI-0335-10000000_TC-READ-FAILURE fails the run when the host cannot read, even when the function catches the rejection
+        traceMarker: 'SDLC-TEST-CASE: WI-0335-10000000_TC-READ-FAILURE'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0335-20000000_OBJ-001
+      - WI-0335-20000000_OBJ-002
+      - WI-0335-20000000_OBJ-003
+      - WI-0335-20000000_OBJ-004
+      tests:
+      - id: WI-0335-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0335-10000000#test-case/WI-0335-10000000_TC-MODULE-PINNED
+        - WI-0335-10000000#test-case/WI-0335-10000000_TC-MODULE-REJECTED
+        - WI-0335-10000000#test-case/WI-0335-10000000_TC-MODULE-OWNER
+        - WI-0335-10000000#test-case/WI-0335-10000000_TC-FUNCTION-VALID
+        - WI-0335-10000000#test-case/WI-0335-10000000_TC-FUNCTION-INVALID-RETURN
+        - WI-0335-10000000#test-case/WI-0335-10000000_TC-FUNCTION-FAILURES
+        - WI-0335-10000000#test-case/WI-0335-10000000_TC-BUDGET-RESOLUTION
+        - WI-0335-10000000#test-case/WI-0335-10000000_TC-TIMEOUT-ENFORCED
+        - WI-0335-10000000#test-case/WI-0335-10000000_TC-READ-PINNED
+        - WI-0335-10000000#test-case/WI-0335-10000000_TC-READ-REJECTED
+        - WI-0335-10000000#test-case/WI-0335-10000000_TC-READ-FAILURE
+        command: yarn vitest run tests/model-policy/WI-0335.test.ts
+        status: passed
+        result: "`STATE gate-run`, exit 0: test files 1 passed (1), tests 11 passed (11) (.claude/.scratch/WI-0335/implementer-final-own.log). Fail-without-change: `sdlc work-item proof-check --work-item WI-0335 --json` at tip 1aac43c0d (merge base 94d25d09f) reports all 11 cases `fails`, none `passes-without-change` or `not-run`, and no removed test (.claude/.scratch/WI-0335/implementer-proof-check.json); the modules the file imports do not exist without the change. The commits after 1aac43c0d change only SKILL.md and records. Removing the discard of the module's output made TC-READ-PINNED fail (.claude/.scratch/WI-0335/implementer-mutation-output.log)."
+      - id: WI-0335-20000000_EXEC-002
+        type: inspection
+        testCaseRefs:
+        - WI-0335-10000000#test-case/WI-0335-10000000_TC-DOCS-INSPECTION
+        command: Read the trusted-function passage of SKILL.md against the checklist DOC-1 to DOC-4 and the fixtures of tests/model-policy/WI-0335.test.ts against DOC-5.
+        status: passed
+        result: "Inspected SKILL.md (section 'Model policy', the passage headed '**The trusted function.**') and the test file. DOC-1 holds: 'A function module is trusted code of the owner's account and runs with that account's rights. It runs in a worker thread so that it can be stopped, not to contain it: workers do not enforce filesystem or network isolation, so arbitrary writes and network access are not prevented.' No sentence of the passage claims a sandbox. DOC-2 holds: 'A module is one file: no repository-relative, third-party or dynamic imports (Node built-ins only as far as the purity rule allows). It is pure and deterministic, using the inputs it is given and `context.read` only: no external I/O, no writes, no clock, no randomness and no spawned background work. These are rules for the author. Nothing promises to stop a deliberate violation.' DOC-3 holds: 'Where a module may live' and 'Pinning' state the repository-relative .mjs path read from the trusted primary-branch commit for every policy, the absolute user-owned .mjs file below the sdlc home for a user source only, the immutable snapshot and the four refusal codes with traversal, revisions, symbolic links and ancestors, non-regular files, unapproved locations and 'a committed reference to a user-owned module included'. DOC-4 holds: 'The call' ('called once per run as `selectModel(context, decision)`', 'It may return a value or a Promise', the valid return and the reason limits), 'The budget' ('the policy's `function.timeoutMs`, else `modelFunction.timeoutMs` (2000), an integer from 1 to `modelFunction.maxTimeoutMs` (10000)', startup, loading, call and reads), '`context.read(path)`' (pinned commit, other work items' records, the four codes), 'Refusals of a run' (the eight codes with their meaning) and '**No dispatch calls the function yet** (WI-0336)'. DOC-5 holds: every fixture module of tests/model-policy/WI-0335.test.ts uses no file, network, clock or random function (they return, hash their own inputs with node:crypto createHash, read through `context.read`, write their read text to their own discarded console and stderr in TC-READ-PINNED, loop, wait or end their own worker with process.exit), and no test asserts that a worker isolates a module."
+      - id: WI-0335-20000000_EXEC-003
+        type: operational
+        testCaseRefs:
+        - WI-0335-10000000#test-case/WI-0335-10000000_TC-SCOPE-AND-GATES
+        command: git diff --name-only master...HEAD; git grep for imports of the three new modules outside tests/ and the three files; yarn typecheck; yarn build; yarn test; the schema gate of SKILL.md section 8; node ./bin/cli.js work-item validate --work-item WI-0335 --json
+        status: passed
+        result: "After the final edit of code, tests and SKILL.md, with only records changed since. `git diff --name-only` from the merge base 94d25d09f lists .docs/work-items/WI-0335/steps/WI-0335-10000000-test-strategy.yaml, .docs/work-items/WI-0335/steps/WI-0335-20000000-implementation.yaml, SKILL.md, src/core/model-function-module.ts, src/core/model-function.ts, src/core/model-repository-read.ts, tests/model-policy/WI-0335.test.ts: no path of WI-0335_REQ_004_AC_001. The search for imports of the three new modules outside tests/, .docs/ and the three files finds none (git grep exit 1). Through `STATE gate-run`: `yarn typecheck` exit 0; `yarn build` exit 0; `yarn test` exit 0, test files 173 passed (173), tests 2110 passed | 1 skipped (2111); the schema gate exit 0 with 133 PASS and 0 FAIL lines. `node ./bin/cli.js work-item validate --work-item WI-0335 --json` exit 0; `STATE validate --work-item WI-0335` exit 0; `sdlc hook precommit testCase` exit 0; `sdlc work-item trace --work-item WI-0335` exit 0. Logs: .claude/.scratch/WI-0335/implementer-final-*."
+    limitations:
+    - "The request names the gate `yarn test:integration` (work-item-request.md line 88). It was not run: package.json has no such script. `yarn test` runs every test file."
+    - "No dispatch calls the function: the call per candidate, `needs-user` with no launch, the recorded leaves and the decision evidence are WI-0336."
+    - "The worker is no sandbox. A module blocked in a synchronous system call (a child process, a blocking read) is terminated only when the call returns, so the run lasts that long although it ends as `timeout`; the purity rule forbids such calls and no test makes one."
+    - "The other owner of TC-MODULE-OWNER is simulated through process.getuid; no file of another account is created. Windows was not run."
+    - "Plan currency at the start: the landings touched SKILL.md, .claude/scripts/sdlc-configuration.mjs and the records of WI-0332 and WI-0333, both now complete. WI-0332 and WI-0333 landed the names the criteria use (`source`, `policy.function.module`, `export`, `timeoutMs`, `modelFunction`, `context.workItem.id`, `context.source.commit`), so no amendment was needed. The overlapping completed work items changed SKILL.md only; the passage was written into the section as it is on master."
+    - "WI-0336_REQ_001 (planned) declares that it amends WI-0335_REQ_002 to add the leaves a function read to the `ok: true` value; this work item keeps its own wording and WI-0336 resolves it."
+    - "The index entry of SKILL.md section 'Model policy' (index/, not owned by this task) keeps its one line, 'The contract of the policy file that selects planner and implementer models.'; the section now also covers the trusted function."
+    - "worktreePreparation is empty, so the dependencies were installed in the worktree with `yarn install --frozen-lockfile --offline` before the gates."

@@ -49,7 +49,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -311,6 +311,23 @@ task:
       - FIX-MODEL-REPOSITORY
       - FIX-PURE-MODULES
       limitations: []
+    - id: WI-0335-10000000_TC-MODULE-OWNER
+      title: A module below the sdlc home that another user owns is refused
+      type: component
+      requirementLevel: required
+      purpose: 'Added during implementation: WI-0335_REQ_001 and WI-0335_REQ_001_AC_001 approve only a user-owned file below the sdlc home, and no planned case varies the owner. Negative case.'
+      procedure:
+        executionMode: executable
+        target: '`resolveModelFunctionModule` of src/core/model-function-module.ts on a module in a temporary sdlc home (tests/model-policy/WI-0335.test.ts)'
+        steps:
+        - Write a module below the temporary sdlc home and resolve it for a `user` policy, then make the current user ID of the process differ from the owner of the file and resolve it again.
+      expectedOutcome: The first resolution is a snapshot; the second is a refusal.
+      passCriteria: 'The test passes when the second resolution returns `ok: false` with `module-location-unapproved` and the path. It fails on a resolver that takes any regular file below the sdlc home. It is skipped on a platform without user IDs.'
+      evidenceTier: component
+      fixtureRefs:
+      - FIX-PURE-MODULES
+      limitations:
+      - The other owner is simulated by the user ID of the process; no file of another account is created.
     - id: WI-0335-10000000_TC-DOCS-INSPECTION
       title: The documentation states that executable policies are trusted code and not a sandbox, and records the module, call and read rules
       type: inspection
@@ -467,6 +484,24 @@ task:
       - FIX-PURE-MODULES
       limitations:
       - Backslash, drive and UNC forms are refused as strings on every platform; the test does not need a Windows host.
+    - id: WI-0335-10000000_TC-READ-FAILURE
+      title: A read the host cannot perform fails the run, even when the function catches the rejection
+      type: integration
+      requirementLevel: required
+      purpose: 'Added during implementation: WI-0335_REQ_002 turns every failure into a refusal without a decision, and no planned case covers a host-side read that fails for another reason than a refused path (a commit Git cannot read, a failing read function). Negative case.'
+      procedure:
+        executionMode: executable
+        target: '`readRepositoryText` of src/core/model-repository-read.ts and `runModelFunction` of src/core/model-function.ts, in a temporary repository (tests/model-policy/WI-0335.test.ts)'
+        steps:
+        - Read with a commit ID that names no object and with a branch name, through `readRepositoryText`.
+        - Run a function that reads once through `context.read` and catches the rejection, with the default read at a commit ID that names no object, and with a host read that rejects, and one that throws, without a read code.
+      expectedOutcome: The reader rejects, and each run is a refusal with `worker-failed` and no result.
+      passCriteria: 'The test passes when both direct reads reject (and do not resolve to `undefined`) and each run returns `ok: false` with `worker-failed` and no `result`. It fails on a reader that reads a branch name or takes an unreadable commit for a missing path, or a runner that lets the function decide after a failed read.'
+      evidenceTier: integration
+      fixtureRefs:
+      - FIX-MODEL-REPOSITORY
+      - FIX-PURE-MODULES
+      limitations: []
     - id: WI-0335-10000000_TC-SCOPE-AND-GATES
       title: Diff scope, unchanged dispatch and siblings, no runtime caller, and the gates
       type: operational
@@ -524,6 +559,7 @@ task:
       testCaseRefs:
       - WI-0335-10000000_TC-MODULE-PINNED
       - WI-0335-10000000_TC-MODULE-REJECTED
+      - WI-0335-10000000_TC-MODULE-OWNER
       - WI-0335-10000000_TC-DOCS-INSPECTION
       rationale: The pinning case puts conflicting copies on every place a module could come from and checks immutability; the refusal case covers each rejected form with its code; the inspection names the documentation checklist.
     - id: COV-002
@@ -543,6 +579,7 @@ task:
       - WI-0335-10000000_TC-FUNCTION-FAILURES
       - WI-0335-10000000_TC-BUDGET-RESOLUTION
       - WI-0335-10000000_TC-TIMEOUT-ENFORCED
+      - WI-0335-10000000_TC-READ-FAILURE
       rationale: The valid case checks freezing and the single call; the return and failure cases cover each listed defect with its code and the absence of a fallback; the budget cases pin the value and the bounds, and the hang cases prove termination, cleanup, the shared budget and that runs are independent.
     - id: COV-003
       requirementRefs:
@@ -557,6 +594,7 @@ task:
       testCaseRefs:
       - WI-0335-10000000_TC-READ-PINNED
       - WI-0335-10000000_TC-READ-REJECTED
+      - WI-0335-10000000_TC-READ-FAILURE
       rationale: The pinned case puts other content in every mutable place and checks the boundary values; the rejection case covers every refused form with its code, the literal handling of odd names and the wiring into the worker.
     - id: COV-004
       requirementRefs:
@@ -582,6 +620,8 @@ task:
     - WI-0335-10000000_TC-READ-PINNED
     - WI-0335-10000000_TC-READ-REJECTED
     - WI-0335-10000000_TC-SCOPE-AND-GATES
+    - WI-0335-10000000_TC-MODULE-OWNER
+    - WI-0335-10000000_TC-READ-FAILURE
     recommendedTestCaseRefs: []
     evidenceLimitations:
     - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
