@@ -3590,8 +3590,7 @@ entry today and every start is selected as section 5 describes.
   policy**: `sdlc config show` only reads, and the files are edited by hand.
 - **Trust rule.** A policy, and so the module its `function` names, is never taken from a planning branch, a context
   branch, the index or a working tree: only from the primary-branch commit, or from a user-controlled absolute file.
-  The resolver neither reads nor loads the module (the trusted function below does, and decides where a module may
-  live).
+  The resolver neither reads nor loads the module (WI-0335 does, and decides where a module may live).
 - **Configuration keys.** `modelPolicy` (a path, or `null`, the default) is a team policy key, so the committed
   `.sdlc/config.json` may set it; `modelFunction` (`timeoutMs` 2000 and `maxTimeoutMs` 10000 by default, integers of
   at least 1 with `timeoutMs` not above `maxTimeoutMs`, no other member) is machine scope. An invalid value is refused
@@ -3700,8 +3699,7 @@ and `src/core/model-repository-read.ts` (`readRepositoryText`, the host side of 
   - `invalid-return`: any other return;
   - `timeout`: the budget ended first;
   - `worker-failed`: the module ended its own thread or failed outside the call, the worker could not be run, or the
-    host could not read for `context.read` (a Git failure or an object above 64 MiB), even when the function caught
-    the rejection.
+    host could not read for `context.read` (a Git failure), even when the function caught the rejection.
 
 An example of a module, named by `function: {module: .sdlc/model-policy.mjs, export: selectModel}`:
 
