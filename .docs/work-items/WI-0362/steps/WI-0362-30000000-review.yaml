@@ -1,0 +1,125 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0362
+taskUid: WI-0362-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0362-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the deploy stage, the environment settings, the environment lock and queue, and their delivery
+objective: Independently review the WI-0362 implementation before merge, against its requirements, non-goals and test strategy.
+references:
+  required:
+  - .docs/work-items/WI-0362/work-item.json
+  - .docs/work-items/WI-0362/steps/WI-0362-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0362/steps/WI-0362-20000000-implementation.yaml
+  - .docs/work-items/WI-0356/work-item.json
+  - .docs/work-items/WI-0357/work-item.json
+  - .docs/work-items/WI-0359/work-item.json
+  - .docs/release-stage-contract.md
+  - SKILL.md
+  informational:
+  - .docs/release-methodology.md
+  - .docs/work-items/WI-0360/work-item-request.md
+  - .docs/work-items/WI-0363/work-item-request.md
+dependsOn:
+- WI-0362-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  ownedPaths:
+  - .docs/work-items/WI-0362/steps/WI-0362-30000000-review.yaml
+  commitSubject: 'WI-0362: review(release): inspect the deploy stage and named environments'
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0362
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: 'Review the deploy stage against the landed contract of WI-0356, the landed runner of WI-0357 and the landed delivery of WI-0359: the environment settings, the file check, the receipts, the
+      configuration commit, the lock and the queue, the delivery states, the documents, the tests, scope and traceability.'
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0362-20000000
+      result:
+        ref: WI-0362-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: 'WI-0362_REQ_001 to WI-0362_REQ_004 hold: both schemas accept the four members of an environment and reject malformed ones; the variables of an environment are required and masked for its
+        deploy; a wrong `after` is refused; a deploy takes the files of the package receipt, checks their hashes before it starts, never builds and needs no publication; it runs `apply` and then `health`
+        through the runner; every run that ends has exactly one receipt that is valid against the stage receipt schema as it has landed and is never changed, and a run that ended is never continued; the
+        delivery continues, counts as delivered and writes a receipt for a run that a delivery started and for no run of `sdlc release run deploy`, and that command counts and continues no run of a delivery;
+        and the configuration, the commands and the scripts are those of the tip of the primary branch, run in a checkout outside the repository, with that commit in the receipt.'
+      purpose: Verify the environment settings and one deploy against the contract.
+      required: true
+      evidenceRefs:
+      - WI-0362-20000000#result/implementation
+    - id: CRIT-002
+      statement: 'WI-0362_REQ_005 and WI-0362_REQ_006 hold: no path through the code lets two deploys of one environment that the delivery started execute at once; a waiting delivery waits instead of exiting
+        with the status of a held lock; `queue` decides what is deployed next when the running deploy has ended; no delivery deploys an older version after a newer one that a delivery deployed or began
+        to deploy, also while the deploy of the newer one is interrupted, and the record of a started run outlives its process; superseded by a receipt is final, and superseded is no failure; a killed deploy
+        is continued with its commit and keys, and a killed command, running or waiting, blocks or supersedes nothing; `sdlc release deliver` deploys the automatic environments in the order `after` gives,
+        respects the minimum healthy time without sleeping, never deploys a `confirm` environment or the default `production`, and exits 1 only for a pending target.'
+      purpose: Verify the lock, the queue, the interruption and the delivery.
+      required: true
+      evidenceRefs:
+      - WI-0362-20000000#result/implementation
+    - id: CRIT-003
+      statement: 'WI-0362_REQ_007 holds and the evidence is sound: the documents describe what was added and agree with the implementation; no deploy target, promotion, rollback, confirmation, command or
+        option is added; the runner is changed only as the implementation task allows and `sdlc release run` behaves as before, apart from the variables of an environment in a `deploy` run; the tests of
+        WI-0359 changed only where WI-0362_REQ_006 changes what they assert, and keep their markers; every changed path is in ownedPaths and outside every forbiddenFileWrites entry; every executable test
+        case has exactly one marker on a test that fails without the change, asserts no measured duration and leaves no process behind; the gates pass; and `sdlc work-item trace --work-item WI-0362` exits
+        0.'
+      purpose: Verify the documents, scope, tests and traceability.
+      required: true
+      evidenceRefs:
+      - WI-0362-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0362-20000000#result/implementation
+      purpose: Inspect the stage, the lock and queue, the delivery, the schemas, the documents, the tests and the recorded runs.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: 'This review does not approve a release, a tag, a push, a publication or a deployment, and does not judge a `publish` stage, a promotion, a rollback or the confirmation of an environment:
+        none is part of this work item.'
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0362/steps/WI-0362-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
