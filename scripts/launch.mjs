@@ -31,7 +31,8 @@
 // (`sdlc-orchestrator/bin`) whose `sdlc` runs the checkout's bin/cli.js, and one warning line says when the build (`dist/`) is
 // older than the sources: a tracked file under `src/`, or `tsconfig.json`, modified after the newest file under `dist/`. Nothing
 // is written into the checkout's working tree, and a dry run writes nothing. A repository whose `.sdlc/binding.json` names this
-// checkout (WI-0367) is launched in the same way, as the checkout's own. A launch of any other repository is unchanged.
+// checkout (WI-0367) is launched in the same way, as the checkout's own, except that the warning line about the build is for the
+// checkout's own repository only. A launch of any other repository is unchanged.
 //
 // Trust (WI-0300): Claude Code skips the guard hooks of an agent whose definition comes from a folder it does not trust, and a
 // folder added with --add-dir is not trusted by default. A launch from a bundle therefore checks, before it starts claude, that
@@ -126,7 +127,8 @@ Options:
 A launch from an installed bundle (this script is <sdlc home>/<id>/scripts/launch.mjs) starts \`claude --add-dir <sdlc home>/<id>
 --agent sdlc-claude-entry\`, so the session uses that bundle's agent definitions; it writes nothing to ~/.claude/agents. A launch
 from a source checkout needs ~/.claude/agents linked to the checkout's definitions and passes no --add-dir, except the launch of the
-sdlc repository itself from its own checkout, which writes development copies when ~/.claude/agents is not a link.
+sdlc repository itself from its own checkout, and of a repository whose binding names that checkout, which write development
+copies when ~/.claude/agents is not a link.
 
 Configuration, from six layers merged lowest first (objects member by member; arrays and single values replaced, so a higher
 layer's gates replace the gates below, and --gate replaces them all):
@@ -677,7 +679,8 @@ function preflight(root, config, layers) {
   if (!existsSync(join(SDLC_ROOT, 'dist'))) errors.push(`${join(SDLC_ROOT, 'dist')} is missing; run \`yarn build\` in the sdlc repository (the shared Git hooks run it)`);
 
   const primary = ['master', 'main'].find((branch) => git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]) !== undefined);
-  if (OWN_REPOSITORY && primary && existsSync(join(SDLC_ROOT, 'dist')) && buildIsOlderThanSources()) {
+  // WI-0295, WI-0367: the stale-build line is for the checkout's own repository only, never for one that is only bound to it.
+  if (OWN_REPOSITORY && sharesCommonDirectory(root) && primary && existsSync(join(SDLC_ROOT, 'dist')) && buildIsOlderThanSources()) {
     warnings.push(`the build of ${SDLC_ROOT} (dist/) is older than its sources on ${primary}: a file of src/ or tsconfig.json was modified after the newest file of dist/; ` +
       'run `yarn build` there, because the CLI, the Git hooks and the scripts that read dist/ still run the old build');
   }
@@ -820,8 +823,8 @@ else if (JSON.parse(stabilityBaseline.stdout).created) console.error(`launch: re
 /**
  * WI-0287: the PATH of a session a bundle launch starts: `<home>/bin`, where `sdlc` runs the shim, is the first entry, once, so
  * the agents of the session and the commands they run find `sdlc` without a global PATH entry. WI-0295: the launch of a source
- * checkout's own repository does the same with the directory of the checkout's `sdlc` (`developmentBin`). Any other launch from
- * a source checkout leaves PATH as it was and writes nothing.
+ * checkout's own repository, and (WI-0367) of a repository bound to it, does the same with the directory of the checkout's `sdlc`
+ * (`developmentBin`). Any other launch from a source checkout leaves PATH as it was and writes nothing.
  */
 function sessionPath() {
   const current = process.env.PATH ?? '';

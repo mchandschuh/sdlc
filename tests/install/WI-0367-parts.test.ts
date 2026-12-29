@@ -148,6 +148,18 @@ describe('WI-0367 the parts that follow a checkout binding', { timeout: TIME_LIM
     const version = await run('sh', ['-c', 'sdlc version --json'], consumer, session);
     expect(version.code, version.stderr).toBe(0);
     expect(JSON.parse(version.stdout)).toMatchObject({ kind: 'checkout', directory: checkout.source });
+
+    // A tracked file of the checkout's src/ newer than its dist/: the stale-build line is for the checkout's own repository only.
+    await mkdir(join(checkout.source, 'src'), { recursive: true });
+    await writeFile(join(checkout.source, 'src', 'planted.ts'), 'export {};\n');
+    await git(world, checkout.source, ['add', '--', 'src/planted.ts']);
+    const later = new Date(Date.now() + 3_600_000);
+    await utimes(join(checkout.source, 'src', 'planted.ts'), later, later);
+    const own = await run(process.execPath, [join(checkout.source, 'scripts', 'launch.mjs'), '--dry-run'], checkout.source, shimEnvironment(world, env));
+    expect(own.stderr).toContain(`the build of ${checkout.source} (dist/) is older than its sources`);
+    const bound = await shimRun(world, consumer, ['launch', '--dry-run'], env);
+    expect(bound.code, bound.stderr).toBe(0);
+    expect(bound.stderr).not.toContain('older than its sources');
   });
 
   // SDLC-TEST-CASE: WI-0367-10000000_TC-LAUNCH-OTHER-REPOSITORIES-UNCHANGED

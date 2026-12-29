@@ -2902,7 +2902,7 @@ A launch from an installed bundle (`node <home>/<id>/scripts/launch.mjs`, WI-028
 bundle's agents. The scripts of a bundle are known to be a bundle's by its `bundle.json` in the sdlc root; a launch from a
 source checkout has none and is unchanged: it still requires `~/.claude/agents` to link to the checkout's agent
 definitions, passes no `--add-dir` or other agent-loading argument and exports no `SDLC_HOME`, except for the launch of the checkout's own
-repository (the development mode, below). A launch from a bundle starts
+repository, or of a repository bound to that checkout (the development mode, below). A launch from a bundle starts
 `claude --add-dir <home>/<id> --agent sdlc-claude-entry`: `--add-dir` names, once, the bundle's root, the directory that holds
 `.claude/agents` (not the agents directory itself), and the entry agent has its plain name; the launch never passes `--agents`
 and rewrites no definition, so every agent runs under its plain name with the bundle's own guard hook. It writes nothing to
@@ -2934,7 +2934,8 @@ The development mode (WI-0295). The sdlc repository runs from its own main check
 its own checkout (`sdlc bind --checkout`, WI-0367), and `install.mjs --bind` and `sdlc bind <id>` refuse it; to run a
 worktree's own code, run `node ./bin/cli.js` there. Every other repository on the machine runs what its own binding names.
 The development mode is what `scripts/launch.mjs` of a source checkout does for the
-repository that shares the checkout's Git common directory:
+repository that shares the checkout's Git common directory and, the stale-build line excepted, for a repository whose
+binding names that checkout (WI-0367):
 - **No link.** While `~/.claude/agents` is not a symbolic link, a launch that is not a dry run writes into it, as regular
   files and creating the directory, one copy of each of the checkout's agent definitions under the suffix
   `-dev-<8 hex characters of the sha256 of the checkout's path>` (the suffix goes on the `name:` value, the entry agent's `Agent(...)` list and the guard hook's `--agent` value, and
@@ -2944,14 +2945,14 @@ repository that shares the checkout's Git common directory:
   from a bundle writes nothing there, so the development copies never block a bundle launch of another repository. While
   `~/.claude/agents` is a link to the checkout's own `.claude/agents` the launch runs as before; a link to any other directory
   is the missing-link error and writes nothing. A dry run writes nothing, and no launch writes into the checkout's working
-  tree. A launch of any other repository from a source checkout still requires the link, writes no copy and leaves PATH as it
-  was.
+  tree. A launch from a source checkout of any other repository, one that is not bound to that checkout, still requires the
+  link, writes no copy and leaves PATH as it was.
 - **The session's `sdlc`.** The same launch, with or without the link, starts claude with a PATH whose first entry, held
   once, is `sdlc-orchestrator/bin` of the repository's Git common directory, where `sdlc` runs the checkout's `bin/cli.js`
   with its arguments; `git status` of the checkout never reports it.
 - **The stale-build line.** The launch (and `--dry-run`) prints one warning line, naming the primary branch and
   `yarn build`, when a file tracked under `src/`, or `tsconfig.json`, was modified after the newest file under `dist/`;
-  never for another repository.
+  never for another repository, one bound to the checkout included.
 - **The delay of each component.** The orchestrator scripts, the agent guard and the Git hooks' handler run the merged master
   at the merge, because the main checkout holds them and each run reads them there. The CLI, and what the scripts take from
   `dist/` (the repository identity, the hooks' CLI), run it after the post-merge `yarn build` that the merge train and the

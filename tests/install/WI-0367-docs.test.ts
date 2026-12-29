@@ -121,6 +121,7 @@ describe('WI-0367 documentation', () => {
     for (const part of ['.sdlc/binding.json', 'sdlc bind --checkout', 'sdlc use', 'node ./bin/cli.js']) expect(body, part).toContain(part);
     const sentence = joined(body).split(/(?<=\.) /u).find((candidate) => candidate.includes('node ./bin/cli.js'))!;
     expect(sentence).toMatch(/worktree's own code/u);
+    expect(sentence).toMatch(/\btests\b.*\bgates\b.*worktree's own code/u);
   });
 
   // SDLC-TEST-CASE: WI-0367-10000000_TC-DOCS-STATEMENTS-CORRECTED
@@ -136,6 +137,12 @@ describe('WI-0367 documentation', () => {
     }
     expect(section(readme, 'Developing sdlc itself')).toContain('sdlc bind --checkout');
     expect(skill).toContain('sdlc bind --checkout');
+    const behind = section(readme, 'Version-independent shim').split('\n- ').find((item) => /\bbehind\b/u.test(item));
+    expect(behind, 'README.md describes the branch-behind line').toBeDefined();
+    for (const part of [
+      'sdlc work-item validate', 'sdlc task validate', 'standard error', 'git rebase <primary>', 'git merge <primary>', '<ID>-planning',
+      'Standard output and the exit status do not change',
+    ]) expect(joined(behind!), part).toContain(part);
   });
 
   // SDLC-TEST-CASE: WI-0367-10000000_TC-DOCS-ORDER-OF-CHANGE
