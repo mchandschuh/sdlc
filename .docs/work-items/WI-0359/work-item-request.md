@@ -1,6 +1,6 @@
 ---
 title: "Package stage and sdlc release deliver: hashed artifacts, a local package store and resumable delivery"
-priority: high
+priority: urgent
 authoredBy: Claude Code session (owner request)
 fromRepository: sdlc
 dependsOn:
