@@ -1,0 +1,292 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0404",
+  "status": "planned",
+  "title": "Command first: behavior in the sdlc repository is an sdlc or sdlc-dev command; a new script needs a recorded exception and an existing script changes only after its migration",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "repository owner",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Make command first the rule of the sdlc repository and give every stage a place to apply it: a first `.docs/repository-guidelines.md` that holds the rule as the constraint clause `CONSTRAINT-1`; one SKILL.md section; planner, strategy-reviewer and reviewer definitions that read and apply the constraint clauses of the repository at hand; request drafts that name a command; a steward that creates no script file; and one test that holds the list of allowed script files and fails `yarn test` for any other file under `scripts/`, `.claude/scripts/` and `.claude/hooks/`. Only documents, agent definitions and tests change: no script, command, Git hook, guard rule or schema changes, no script is migrated, and no `sdlc-dev` CLI is created.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0404-command-first",
+      "created": false,
+      "rationale": "Isolates the guidelines file, the SKILL.md section, the agent definition text, the allowed-script test and the index entries from master until the gates and the review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nRepository: sdlc, master `41b391710`, checked 2026-12-29.\n\n- WI-0291 reviewed every script and recommended a command for ten of them. Its README says: \"They recommend only: no script,\n  command, schema, hook, agent definition or test was changed\". WI-0292 wrote 13 request drafts from it; none is filed. No\n  rule came out of either work item, and `SKILL.md`, the agent definitions and `.docs/` hold none.\n- Since WI-0291 (2026-12-03), two more scripts were merged, both on 2026-12-29:\n  - `.claude/scripts/sdlc-questions.mjs` (WI-0200). The request was titled \"Script to poll human-questions for human operator\n    to monitor\". The plan followed the word: its non-goal `no-command-or-schema-change` forbids writes to `src/`.\n  - `.claude/scripts/sdlc-orchestrator-progress.mjs` (WI-0349). The request, written by an agent, asked for \"An orchestrator\n    state command (the plan chooses the name, for example `STATE progress [--work-item <ID>] [--json]`)\".\n- In both cases the script was chosen in the request, and no later stage questioned it. The planner plans what the request\n  names, and the strategy reviewer and the reviewer have no rule to check it against.\n- Four open work items add further script files: WI-0342 (`.claude/scripts/sdlc-unattended-dispatcher.mjs`), WI-0344\n  (`scripts/prove-bundle.mjs`), WI-0346 (`.claude/scripts/sdlc-sandbox.mjs`) and WI-0364 (`scripts/build-release-files.mjs`).\n  About 20 more open work items change existing scripts; nine of them change the state script\n  (`.claude/scripts/sdlc-orchestrator-state.mjs`, 2797 lines). These work items complete as planned. The scripts they add\n  or change are moved by separate migration work items afterwards.\n- `sdlc-steward.md` lets the steward write under `.claude/scripts/` directly, so a new script can appear with no request,\n  plan or review.\n- The sdlc repository has no `.docs/repository-guidelines.md` on master, so no scope clause is named. `acceptance` is `off`\n  (`config/defaults.json`), so no request is checked against guidelines today.\n\n## Required behavior\n\n### The rule\n\n- New behavior in the sdlc repository is a command:\n  - an `sdlc` command, when it is used in any repository that sdlc is installed into;\n  - an `sdlc-dev` command, when it is only for developing the sdlc repository and has no use in a repository that sdlc is\n    installed into.\n- A new script file is allowed only with an exception that the plan records. The one accepted kind of reason is that the file\n  must run before or without the CLI, as the installer does. \"The request says script\", \"it is quicker\" and \"the neighboring\n  code is a script\" are not reasons.\n- An exception names the file, the reason, and why no command can do the job. It is recorded in the work item's plan and in\n  the list of allowed script files (below), in the same change.\n- A library module with no command-line entry is not a way around the rule: new logic goes into package code under `src/`.\n- Existing scripts are phased out by migration work items. Each script has exactly one migration work item,\n  and the migrations run one at a time.\n- A work item the rule binds (see \"Which work items the rule binds\") does not change an existing script that has no\n  exception. It depends on that script's migration work item and makes its change in the command. When no migration work\n  item exists for the script yet, the planner queues a request draft for one and makes its own work item depend on it.\n- A migration moves the code into package code under `src/`, reached as an `sdlc` or `sdlc-dev` command, and removes the\n  script's copy of that code. A script that only forwards to the command may remain while another script still calls it by\n  path; the plan names the migration that removes it. Agent definitions, the agent guard's rules, `SKILL.md` and tests that\n  name the old form change in the same work item. A migration changes no behavior.\n- The exceptions that exist when this work item is planned are the files that run before or without the CLI: the installer,\n  the bootstrap template, the init templates and `init.mjs`, the shim and the bundle builder. The plan lists them by path\n  with the reason for each. A change to a script that holds an exception needs no migration. The agent guard is decided by\n  its own migration work item: WI-0291 records that it runs before every tool call and that the cost of running it through\n  the shim \"has not been measured\".\n- Three files are neither exceptions nor moved to a command, and the plan lists them as awaiting removal with the work item\n  that removes each: the libraries `.claude/scripts/sdlc-configuration.mjs` and `.claude/scripts/sdlc-orchestrator-lib.mjs`\n  (their code moves into the package with the first migration; the files go when no script loads them) and\n  `scripts/repository-entry.mjs` (the legacy layout, WI-0291 row `no change`).\n\n### Which work items the rule binds\n\n- The rule binds a work item whose plan lands on the primary branch after this work item is complete. One event decides it:\n  the merge of the planning branch.\n- It does not bind a work item whose plan landed earlier, whether or not its implementation has begun. Such a work item\n  keeps its plan, including a script file it adds or changes, and no check of this work item fails it. On 2026-12-29 four\n  of them add script files: WI-0342 (`.claude/scripts/sdlc-unattended-dispatcher.mjs`), WI-0344 (`scripts/prove-bundle.mjs`),\n  WI-0346 (`.claude/scripts/sdlc-sandbox.mjs`) and WI-0364 (`scripts/build-release-files.mjs`, `scripts/release-files/`).\n- It does not bind the release series, whenever its plans land: WI-0366 and every work item it depends on, directly or\n  through others. On 2026-12-29 the ones not complete are WI-0217, WI-0218, WI-0338, WI-0340, WI-0341, WI-0343, WI-0353,\n  WI-0354, WI-0357, WI-0358, WI-0359, WI-0360, WI-0361, WI-0364 and WI-0366. The first migration depends on WI-0366, so a\n  release work item that had to wait for a migration could never start.\n- Script files that an unbound work item adds are migrated afterwards by their own migration work items.\n\n### Where the rule is stated and applied\n\n- **Repository guidelines.** `.docs/repository-guidelines.md` is created for the sdlc repository and holds the rule as a\n  constraint clause. It passes `sdlc guidelines validate`. The other sections may be minimal; the owner fills them later.\n- **`SKILL.md`.** One section states the rule, the test that separates `sdlc` from `sdlc-dev`, the exception and how it is\n  recorded. The statement that agents working in another repository read must not tell them to use `sdlc-dev`.\n- **Planner.** The planner reads the constraint clauses of the repository it plans in and carries them into the plan. A word\n  such as \"script\" in a request names an outcome, not a form. When a constraint decides the form, the plan follows the\n  constraint and says so in its decisions.\n- **Strategy reviewer.** For a work item the rule binds, a plan that adds a script file without a recorded exception, or\n  that changes an unmigrated script, gets the verdict `revise`, with a finding that names the constraint.\n- **Reviewer.** For a work item the rule binds, a change that adds a script file the plan did not record as an exception is\n  a high-priority finding. For any other work item it is no finding.\n- **Request drafts.** Every agent definition that writes request drafts for the sdlc repository says that a draft names the\n  command it needs, not a script and not a new subcommand of the state script.\n- **Steward.** The steward no longer creates files under `.claude/scripts/` or `.claude/hooks/`. It may still edit existing\n  ones. New behavior it wants becomes a request draft.\n- **A test.** One test holds the list of script files that are allowed to exist under `scripts/`, `.claude/scripts/` and\n  `.claude/hooks/`, each with its reason. A file that is not on the list fails `yarn test`, and the failure message names this\n  rule and how to record an exception. The list starts as the files on master when the\n  work item is planned, plus the script files that the unbound work items above add, each marked as awaiting migration.\n  After that an entry is added only with a recorded exception or for an unbound work item, and a migration removes its\n  entry. The test never fails a work item the rule does not bind.\n\nThe agent definitions ship in every bundle, so their wording is general (constraints of the repository at hand). The\ncommand-first clause itself is in the sdlc repository's guidelines only.\n\n## Scope limits and choices for the plan\n\n- Does not create the `sdlc-dev` CLI. A separate request does; this work item names `sdlc-dev` as the destination either way.\n- Does not itself move any script to a command. The migration work items are filed separately.\n- Does not change any other work item, its plan or its dependencies.\n- Does not turn `acceptance` on. When it is turned on later, the constraint clause applies at acceptance with no further work.\n- No Git hook is added. The test is the only automated check; a hook, if wanted, is a later work item after the test has run\n  across several merged work items.\n- The plan decides whether `.claude/hooks/` belongs in the test's list, and whether the planner reads constraints through\n  `sdlc guidelines show --all --json` or another way.\n- The plan decides whether to also declare `scripts/` and `.claude/scripts/` as an escalation area. Stated trade-off: about\n  23 open work items edit existing scripts, and each would then stop for the owner.\n",
+    "sha256": "ee395787dd01c99123f5c8c66d69cc35698aa29a5b845c7a5894fe4d0a08d0e4"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "guidelines-file",
+      "description": "Add `.docs/repository-guidelines.md` with the command-first rule, and which work items it binds, as the constraint clause `CONSTRAINT-1`; every other section stays empty and no escalation area is declared.",
+      "reason": "Required behavior, \"The rule\", \"Which work items the rule binds\" and \"Repository guidelines\"."
+    },
+    {
+      "name": "skill-section",
+      "description": "Add one level-two section to SKILL.md that states the rule, the test that separates `sdlc` from `sdlc-dev`, the exception and how it is recorded, as a rule of the sdlc repository only, without renumbering the existing sections.",
+      "reason": "Required behavior, \"`SKILL.md`\"."
+    },
+    {
+      "name": "agent-definitions",
+      "description": "Change the agent definitions: the planner reads and carries the constraint clauses, the strategy reviewer and the reviewer apply them, every definition that writes request drafts says that a draft names a command, and the steward creates no file under `.claude/scripts/` or `.claude/hooks/`. The files are .claude/agents/sdlc-claude-entry.md, .claude/agents/sdlc-implementer.md, .claude/agents/sdlc-integrator.md, .claude/agents/sdlc-planner.md, .claude/agents/sdlc-rebaser.md, .claude/agents/sdlc-reviewer.md, .claude/agents/sdlc-scope-request-reviewer.md, .claude/agents/sdlc-stability-improver.md, .claude/agents/sdlc-steward.md, .claude/agents/sdlc-strategy-reviewer.md, .claude/agents/sdlc-work-item-scorer.md.",
+      "reason": "Required behavior, \"Planner\", \"Strategy reviewer\", \"Reviewer\", \"Request drafts\" and \"Steward\"."
+    },
+    {
+      "name": "allowed-script-files-test",
+      "description": "Add tests/allowed-script-files.test.ts, which holds the list of allowed script files under `scripts/`, `.claude/scripts/` and `.claude/hooks/` with the status and reason of each, and fails for a file that is not listed.",
+      "reason": "Required behavior, \"A test\"."
+    },
+    {
+      "name": "definition-tests-and-index",
+      "description": "Add tests/agent-definitions/WI-0404.test.ts, which reads SKILL.md and the agent definitions as text, and add the index entries for the guidelines file and the new SKILL.md section.",
+      "reason": "The instruction criteria need tests that fail when a rule is missing; SKILL.md, \"Keeping the index current\": a new document that a reader would look for gets an entry."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-command-no-migration",
+      "description": "Do not create the `sdlc-dev` CLI or any command, and do not move, change, add or remove any script: the migrations are separate work items (WI-0405 to WI-0415 and the two request drafts this plan queued).",
+      "reason": "Scope limits: \"Does not create the `sdlc-dev` CLI. A separate request does\" and \"Does not itself move any script to a command. The migration work items are filed separately.\"",
+      "forbiddenFileWrites": [
+        "scripts/",
+        ".claude/scripts/",
+        "src/",
+        "bin/",
+        "schemas/",
+        "package.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-is-the-only-check",
+      "description": "Do not add a Git hook, an agent guard rule or any other automated check: the steward's limit is a sentence of its definition, and the guard keeps allowing the steward's writes under `.claude/scripts/` and `.claude/hooks/`.",
+      "reason": "Scope limits: \"No Git hook is added. The test is the only automated check; a hook, if wanted, is a later work item after the test has run across several merged work items.\"",
+      "forbiddenFileWrites": [
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-other-work-item",
+      "description": "Do not change any other work item, its plan, its task records or its dependencies, and do not change `.docs/work-item-dependents.json`. A work item whose plan landed before this one is complete keeps its plan, including a script file it adds or changes.",
+      "reason": "Scope limits: \"Does not change any other work item, its plan or its dependencies.\"; \"Which work items the rule binds\".",
+      "forbiddenFileWrites": [
+        ".docs/work-item-dependents.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "acceptance-stays-off",
+      "description": "Do not turn `acceptance` on and do not change any configuration.",
+      "reason": "Scope limits: \"Does not turn `acceptance` on. When it is turned on later, the constraint clause applies at acceptance with no further work.\"",
+      "forbiddenFileWrites": [
+        ".sdlc/config.json",
+        "config/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-escalation-area",
+      "description": "Do not declare `scripts/`, `.claude/scripts/` or any other area as an escalation area in the guidelines file.",
+      "reason": "Scope limits leave the choice to the plan and state the trade-off: \"about 23 open work items edit existing scripts, and each would then stop for the owner\". While the guidelines declare an escalation area the merge train also leaves every `integrate` item to the integrator agent (SKILL.md section 3.9).",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests read SKILL.md and the agent definitions of the checkout under test as text and list its three script directories; they never read the repository's own `.docs` data (the guidelines file included), `INDEX.md` or `index/`, the user's HOME or configuration, or the network.",
+      "reason": "Planning rule of the planner definition (step 4): tests use temporary repositories or fakes, never the repository's own `.docs` data; WI-0056 removed the tests' dependencies on live `.docs/work-items` data. The guidelines file is the owner's and changes without a work item.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0404_REQ_001",
+        "name": "guidelines-constraint",
+        "description": "The sdlc repository must have a guidelines file, `.docs/repository-guidelines.md`, that passes `sdlc guidelines validate` and holds the command-first rule as one constraint clause, `CONSTRAINT-1`. The clause itself says which work items it binds, because the agent definitions name no rule of one repository. The other sections stay empty: the owner fills them later.",
+        "reason": "Request, \"Where the rule is stated and applied\", first bullet: \"`.docs/repository-guidelines.md` is created for the sdlc repository and holds the rule as a constraint clause. It passes `sdlc guidelines validate`. The other sections may be minimal; the owner fills them later.\"; the sections \"The rule\" and \"Which work items the rule binds\" give the clause its content.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0404_REQ_001_AC_001",
+            "description": "`.docs/repository-guidelines.md` exists, and `sdlc guidelines validate --file .docs/repository-guidelines.md` exits 0 for it. Its front matter has `version: 1`. It holds exactly one clause, `CONSTRAINT-1` under `## Constraints`: no scope, bound or roadmap clause, no `## Escalation areas` section, and no vision text."
+          },
+          {
+            "id": "WI-0404_REQ_001_AC_002",
+            "description": "`CONSTRAINT-1` states the rule: (a) new behavior in the sdlc repository is a command, an `sdlc` command when it is used in any repository that sdlc is installed into, and an `sdlc-dev` command when it is only for developing the sdlc repository and has no use in a repository that sdlc is installed into; (b) a new script file under `scripts/`, `.claude/scripts/` or `.claude/hooks/` is allowed only with an exception, whose one accepted kind of reason is that the file must run before or without the CLI (that the request says script, that it is quicker, or that the neighboring code is a script is not a reason), and which names the file, the reason and why no command can do the job, recorded in the work item's plan and in the list of allowed script files in the same change; (c) a library module with no command-line entry is not a way around the rule: new logic goes into package code under `src/`; (d) a work item the rule binds does not change an existing script that has no exception: it depends on that script's migration work item and makes its change in the command, and when no migration work item exists for the script the planner queues a request draft for one and makes its own work item depend on it, while a change to a script that holds an exception needs no migration; (e) each script has exactly one migration work item, the migrations run one at a time, and a migration moves the code into package code under `src/` reached as an `sdlc` or `sdlc-dev` command, removes the script's copy of that code (a script that only forwards to the command may remain while another script still calls it by path, and the plan names the migration that removes it), changes the agent definitions, the agent guard's rules, `SKILL.md` and the tests that name the old form in the same work item, and changes no behavior."
+          },
+          {
+            "id": "WI-0404_REQ_001_AC_003",
+            "description": "`CONSTRAINT-1` states which work items it binds: (f) it binds a work item whose plan lands on the primary branch, by the merge of its planning branch, after WI-0404 is complete, and does not bind a work item whose plan landed earlier, whether or not its implementation has begun, which keeps its plan including a script file it adds or changes; (g) it does not bind WI-0366 and every work item WI-0366 depends on, directly or through others, whenever their plans land; (h) a script file that a work item the rule does not bind adds gets an entry in the list of allowed script files marked as awaiting migration and is migrated afterwards by its own migration work item."
+          }
+        ]
+      },
+      {
+        "id": "WI-0404_REQ_002",
+        "name": "skill-section",
+        "description": "SKILL.md must hold one section that states the rule, the test that separates `sdlc` from `sdlc-dev`, the exception and how it is recorded, worded so that an agent working in another repository is not told to use `sdlc-dev`.",
+        "reason": "Request, \"Where the rule is stated and applied\", second bullet: \"One section states the rule, the test that separates `sdlc` from `sdlc-dev`, the exception and how it is recorded. The statement that agents working in another repository read must not tell them to use `sdlc-dev`.\"; \"Scope limits\": \"Does not create the `sdlc-dev` CLI. A separate request does; this work item names `sdlc-dev` as the destination either way.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0404_REQ_002_AC_001",
+            "description": "SKILL.md has exactly one level-two section whose heading contains `Command first`. The section states: (1) that in the sdlc repository new behavior is a command, and that an existing script without an exception is changed only after its migration, by changing the command; (2) the test that separates the two CLIs: an `sdlc` command when it is used in any repository that sdlc is installed into, an `sdlc-dev` command when it is only for developing the sdlc repository and has no use in a repository that sdlc is installed into; (3) the exception: a new script file is allowed only when the file must run before or without the CLI; (4) how the exception is recorded: it names the file, the reason and why no command can do the job, in the work item's plan and in the list of allowed script files `tests/allowed-script-files.test.ts`, in the same change; (5) that the rule is `CONSTRAINT-1` of `.docs/repository-guidelines.md` of the sdlc repository, which says which work items it binds; (6) that no `sdlc-dev` CLI exists yet."
+          },
+          {
+            "id": "WI-0404_REQ_002_AC_002",
+            "description": "The section says that the rule applies only to work in the sdlc repository, that an agent working in another repository follows the constraint clauses of that repository's own guidelines instead, and that `sdlc-dev` is not for use in another repository. Outside this section SKILL.md does not name the command `sdlc-dev` (the whole word: a longer word such as `sdlc-development` is not the command)."
+          }
+        ]
+      },
+      {
+        "id": "WI-0404_REQ_003",
+        "name": "planner-constraints",
+        "description": "The planner definition must have the planner read the constraint clauses of the repository it plans in and carry them into the plan, and treat a word such as \"script\" in a request as an outcome, not a form.",
+        "reason": "Request, \"Where the rule is stated and applied\", third bullet: \"The planner reads the constraint clauses of the repository it plans in and carries them into the plan. A word such as \\\"script\\\" in a request names an outcome, not a form. When a constraint decides the form, the plan follows the constraint and says so in its decisions.\"; \"Scope limits\": \"The plan decides whether `.claude/hooks/` belongs in the test's list, and whether the planner reads constraints through `sdlc guidelines show --all --json` or another way.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0404_REQ_003_AC_001",
+            "description": "`.claude/agents/sdlc-planner.md` tells the planner to read, before it writes the requirements, the constraint clauses of the repository it plans in with `sdlc guidelines show --all --json` (`constraints`), says that a repository without a guidelines file has none, says that a clause that states which work items it binds is applied only to those, and tells the planner to carry every constraint that binds the work item into the plan and to name each one by its clause identifier in the Decisions section with how the plan follows it."
+          },
+          {
+            "id": "WI-0404_REQ_003_AC_002",
+            "description": "It says that a word such as \"script\" in a request names an outcome, not a form, and that when a constraint decides the form, the plan follows the constraint and says so in the Decisions section."
+          }
+        ]
+      },
+      {
+        "id": "WI-0404_REQ_004",
+        "name": "strategy-reviewer-constraints",
+        "description": "The strategy-reviewer definition must give a plan that breaks a constraint clause that binds its work item the verdict `revise`, with a finding that names the constraint. For the sdlc repository's `CONSTRAINT-1` that is a plan that adds a script file without a recorded exception or that changes an unmigrated script.",
+        "reason": "Request, \"Where the rule is stated and applied\", fourth bullet: \"For a work item the rule binds, a plan that adds a script file without a recorded exception, or that changes an unmigrated script, gets the verdict `revise`, with a finding that names the constraint.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0404_REQ_004_AC_001",
+            "description": "`.claude/agents/sdlc-strategy-reviewer.md` tells the strategy reviewer to read the constraint clauses of the repository with `sdlc guidelines show --all --json` (`constraints`) and to check the plan against each clause that binds the work item; it lists a plan that breaks such a clause, or that uses an exception the clause allows without recording it as the clause says, among the cases in which a finding is `required`, and says that the finding names the clause, so that the verdict is `revise`; and it says that a clause that does not bind the work item raises no finding. The sentence of SKILL.md section 3.3 that lists the cases in which the strategy reviewer marks a finding `required` names the same case."
+          }
+        ]
+      },
+      {
+        "id": "WI-0404_REQ_005",
+        "name": "reviewer-constraints",
+        "description": "The reviewer definition must make a change that breaks a constraint clause that binds its work item, without an exception the plan recorded, a high-priority finding, and no finding for any other work item. For the sdlc repository's `CONSTRAINT-1` that is a change that adds a script file the plan did not record as an exception.",
+        "reason": "Request, \"Where the rule is stated and applied\", fifth bullet: \"For a work item the rule binds, a change that adds a script file the plan did not record as an exception is a high-priority finding. For any other work item it is no finding.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0404_REQ_005_AC_001",
+            "description": "`.claude/agents/sdlc-reviewer.md` tells the reviewer to read the constraint clauses of the repository with `sdlc guidelines show --all --json` (`constraints`) and lists, among the `high` findings, a change that breaks a constraint clause that binds the work item where the plan records no exception that the clause allows, and says that the finding names the clause. It says that for a work item the clause does not bind the same change is no finding."
+          }
+        ]
+      },
+      {
+        "id": "WI-0404_REQ_006",
+        "name": "general-wording",
+        "description": "The agent definitions must state these rules for the constraints of the repository at hand; the command-first clause itself is only in the sdlc repository's guidelines.",
+        "reason": "Request, last paragraph of \"Where the rule is stated and applied\": \"The agent definitions ship in every bundle, so their wording is general (constraints of the repository at hand). The command-first clause itself is in the sdlc repository's guidelines only.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0404_REQ_006_AC_001",
+            "description": "No file under `.claude/agents/` names the command `sdlc-dev` (the whole word) or a numbered constraint clause (`CONSTRAINT-` followed by a digit)."
+          }
+        ]
+      },
+      {
+        "id": "WI-0404_REQ_007",
+        "name": "request-drafts",
+        "description": "Every agent definition that writes request drafts for the sdlc repository must say that a draft names the command it needs, not a script and not a new subcommand of the state script.",
+        "reason": "Request, \"Where the rule is stated and applied\", sixth bullet: \"Every agent definition that writes request drafts for the sdlc repository says that a draft names the command it needs, not a script and not a new subcommand of the state script.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0404_REQ_007_AC_001",
+            "description": "Every agent definition that tells its agent where to write a request draft for the sdlc repository, which is every definition whose body names `<draftDirectory>/<key>.md` (on master sdlc-claude-entry, sdlc-implementer, sdlc-integrator, sdlc-planner, sdlc-rebaser, sdlc-reviewer, sdlc-scope-request-reviewer, sdlc-stability-improver, sdlc-steward, sdlc-strategy-reviewer and sdlc-work-item-scorer), says in the section that names that path that a draft names the command it needs, not a script and not a new subcommand of the state script."
+          }
+        ]
+      },
+      {
+        "id": "WI-0404_REQ_008",
+        "name": "steward-creates-no-script",
+        "description": "The steward definition must say that the steward no longer creates files under `.claude/scripts/` or `.claude/hooks/`, may still edit existing ones, and turns new behavior it wants into a request draft. Only the definition changes: the agent guard keeps its rule.",
+        "reason": "Request, \"Where the rule is stated and applied\", seventh bullet: \"The steward no longer creates files under `.claude/scripts/` or `.claude/hooks/`. It may still edit existing ones. New behavior it wants becomes a request draft.\"; \"Scope limits\": \"The test is the only automated check\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0404_REQ_008_AC_001",
+            "description": "`.claude/agents/sdlc-steward.md` says that the steward creates no file under `.claude/scripts/` or `.claude/hooks/`, that it may still edit the files that exist there, and that new behavior it wants becomes a request draft."
+          }
+        ]
+      },
+      {
+        "id": "WI-0404_REQ_009",
+        "name": "allowed-script-files",
+        "description": "One test must hold the list of the script files that are allowed to exist under `scripts/`, `.claude/scripts/` and `.claude/hooks/`, each with its reason, and fail `yarn test` for a file that is not on the list, without ever failing a work item the rule does not bind. `.claude/hooks/` belongs to the list.",
+        "reason": "Request, \"Where the rule is stated and applied\", eighth bullet: \"One test holds the list of script files that are allowed to exist under `scripts/`, `.claude/scripts/` and `.claude/hooks/`, each with its reason. A file that is not on the list fails `yarn test`, and the failure message names this rule and how to record an exception. The list starts as the files on master when the work item is planned, plus the script files that the unbound work items above add, each marked as awaiting migration. After that an entry is added only with a recorded exception or for an unbound work item, and a migration removes its entry. The test never fails a work item the rule does not bind.\"; \"The rule\", last two bullets: \"The plan lists them by path with the reason for each.\" and \"the plan lists them as awaiting removal with the work item that removes each\"; \"Scope limits\": \"The plan decides whether `.claude/hooks/` belongs in the test's list, and whether the planner reads constraints through `sdlc guidelines show --all --json` or another way.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0404_REQ_009_AC_001",
+            "description": "`tests/allowed-script-files.test.ts` holds the list. Each entry has a path under one of the three directories (a file, or a directory that stands for every file below it), exactly one of the statuses `exception`, `awaiting-migration` and `awaiting-removal`, and a reason; no path is listed twice. An `awaiting-migration` entry names its one migration work item and an `awaiting-removal` entry the work item that removes the file; while the request draft for such a work item is not filed, the entry names the key of that draft instead."
+          },
+          {
+            "id": "WI-0404_REQ_009_AC_002",
+            "description": "When the implementation is finished, the list holds an entry for every file on disk under the three directories of the clean context worktree rebased onto the primary branch, and for every script path under them that the plan of a not yet complete work item on the primary branch adds and that does not exist yet, and no other entry. The entries for the paths known when this work item was planned are these 28. Exceptions (7), each because the file must run before or without the CLI: `scripts/install.mjs` (it installs sdlc on a machine, the bundle, the shim and the Git hooks, before any `sdlc` exists there); `scripts/bootstrap-template.mjs` (the setup script that `sdlc bootstrap` copies into a repository, which runs in a fresh clone before sdlc exists on the machine); `scripts/init-template.mjs` (the repository init script that a bind commits as `scripts/init.mjs`, which installs the pinned bundle in a clone before the bundle is installed); `scripts/init-sh-template.sh` (the `scripts/init.sh` that a bind commits, which the user's shell sources to put `sdlc` on PATH, as no child process can); `scripts/init.mjs` (it prints the shell code that puts `<home>/bin` on PATH, so it runs before `sdlc` can be found); `scripts/sdlc-shim.mjs` (it is what runs when a user types `sdlc`: it chooses and verifies the bundle and runs that bundle's CLI); `scripts/build-bundle.mjs` (it builds the bundle from a checkout before any CLI is built or installed, run by path by the installer and by a committed setup script). Awaiting migration (18), each with its one migration work item: `.claude/scripts/sdlc-dispatch-watch.mjs`, `.claude/scripts/sdlc-run-usage.mjs` and `.claude/scripts/sdlc-status.mjs` (WI-0406); `.claude/scripts/sdlc-orchestrator-state.mjs` and `.claude/scripts/sdlc-orchestrator-progress.mjs` (WI-0407); `.claude/scripts/sdlc-request-filer.mjs`, `.claude/scripts/sdlc-merge-train.mjs` and `.claude/scripts/sdlc-branch-refresher.mjs` (WI-0408); `.claude/hooks/sdlc-agent-guard.mjs` (WI-0409, which decides after measuring its cost per tool call whether the guard becomes a command or holds an exception); `scripts/git_hooks.mjs` (WI-0410); `scripts/launch.mjs` and `.claude/scripts/sdlc-dispatch-preview.mjs` (WI-0411); `.claude/scripts/sdlc-questions.mjs` (WI-0412); `.claude/scripts/sdlc-sandbox.mjs` (WI-0413; WI-0346 adds the file); `.claude/scripts/sdlc-unattended-dispatcher.mjs` (WI-0414; WI-0342 adds the file); `scripts/prove-bundle.mjs` (WI-0415; WI-0344 adds the file); `scripts/build-release-files.mjs` and the directory `scripts/release-files/` (WI-0415; WI-0364 adds them). Awaiting removal (3): `.claude/scripts/sdlc-configuration.mjs` and `.claude/scripts/sdlc-orchestrator-lib.mjs` (libraries with no command-line entry; WI-0406 moves their code into the package; removed by the work item filed from the request draft `WI-0404-planner-remove-script-libraries`); `scripts/repository-entry.mjs` (the entry script of the legacy `--link-source` layout; removed by the work item filed from the request draft `WI-0404-planner-remove-legacy-repository-entry`). A path that a plan landed since adds gets an `awaiting-migration` entry of its own."
+          },
+          {
+            "id": "WI-0404_REQ_009_AC_003",
+            "description": "A file on disk under one of the three directories of the checkout under test, tracked by Git or not, at any depth, that is neither a listed file nor below a listed directory fails the test, and so `yarn test`. The failure message names the file, names the rule as the command-first constraint `CONSTRAINT-1` of `.docs/repository-guidelines.md`, and says how an entry is added: by recording an exception (the file, the reason, why no command can do the job) in the work item's plan and in this list in the same change, or, for a work item the rule does not bind, by adding the file's entry marked `awaiting-migration`."
+          },
+          {
+            "id": "WI-0404_REQ_009_AC_004",
+            "description": "A listed path that does not exist does not fail the test, and neither does a file below a listed directory, so a work item the rule does not bind passes the test before and after it adds its listed script files."
+          }
+        ]
+      },
+      {
+        "id": "WI-0404_REQ_010",
+        "name": "nothing-else-changes",
+        "description": "Nothing else changes: no script is added, changed, moved or removed, no command, Git hook, guard rule, schema or configuration changes, and no other work item's record changes.",
+        "reason": "Request, \"Scope limits\": \"Does not create the `sdlc-dev` CLI.\", \"Does not itself move any script to a command.\", \"Does not change any other work item, its plan or its dependencies.\", \"Does not turn `acceptance` on.\", \"No Git hook is added. The test is the only automated check\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0404_REQ_010_AC_001",
+            "description": "The context branch changes only the owned paths of the implementation task: no file under `scripts/`, `.claude/scripts/`, `.claude/hooks/`, `src/`, `bin/`, `schemas/` or `config/`, no `.sdlc/config.json`, and no record of another work item. `sdlc work-item paths-check --work-item WI-0404` reports no finding, and `yarn typecheck`, `yarn build`, `yarn test` and `sdlc work-item validate --work-item WI-0404` pass after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0404/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a process rule that the planner, the strategy reviewer and the reviewer apply in every bound repository (constraint clauses of the repository guidelines) and a standing test of the sdlc repository; no command, option, schema, Git hook, guard rule or output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
