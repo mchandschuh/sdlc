@@ -1,0 +1,306 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0361",
+  "status": "planned",
+  "title": "GitHub Releases destination: publish a release's files to GitHub with the user's gh login",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "Claude Code session (owner request)",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Add the built-in destination `github-release` to the publish stage of WI-0360. A destination `{ \"type\": \"github-release\" }` publishes the files of a release as a GitHub release of the repository that the release remote names on `github.com`, through the program `gh` and the login the user already has there: it creates a draft release for the tag that exists on GitHub, uploads the files and a `SHA256SUMS`, reads the uploaded assets back and compares them, and only then makes the release public. A delivery that was interrupted continues the draft; a public release is never changed. The destination never creates or moves a tag and refuses when the tag is missing on GitHub or names another commit; it never reads, asks for or stores a credential and fails at once where a login prompt would appear. The release notes list the completed work items by default, and a template or a command of the repository can replace them. The question of the first publication also names the GitHub repository and says whether it is public or private. No other Git host is supported, and nothing is published from a real repository: the tests use a stand-in `gh`.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0361-github-release-destination",
+      "created": false,
+      "rationale": "Isolates the destination type, the schema addition, the text of the confirmation, the documents and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nThe owner wants a release published to GitHub with files a user can download and install. WI-0343 excludes GitHub Releases.\n\nPart of the release delivery design the owner approved on 2026-12-23. The owner requires this set for the ongoing Vector\nintake work.\n\n## Required behavior\n\n- Built-in destination `github-release`, usable with no settings when the release remote is on GitHub.\n- Creates a draft GitHub release for the existing pushed tag, uploads the files and a `SHA256SUMS`, checks the uploaded files, and\n  only then makes it public. An interrupted publication continues the draft.\n- Never creates or moves a tag, and refuses when the remote tag is missing or names another commit.\n- Uses the user's `gh` login. It never reads, asks for or stores a credential, and fails at once when a login prompt would appear.\n- Release notes list the completed work items by default; a template or command can replace them.\n- The first confirmation also states whether the repository is public or private.\n- Tests use a stand-in `gh` and cover an interruption at each step, a missing login and an existing release.\n\n## Scope limits\n\nNo other Git host. Nothing is published from a real repository by this work item.\n",
+    "sha256": "446da00a7d6a70c5ab5d9470ebaa1122a3d8e29e78ab332370bf5ad16cf87587"
+  },
+  "dependsOn": [
+    "WI-0356",
+    "WI-0357",
+    "WI-0359",
+    "WI-0360"
+  ],
+  "scope": [
+    {
+      "name": "destination-type-schema",
+      "description": "Add the value `github-release` to the `type` of `Destination` in schemas/sdlc-release-config/v1/sdlc-release-config.schema.json (the member is added by WI-0360), with its optional `settings` that hold at most `notes`, and an example.",
+      "reason": "Request: \"Built-in destination `github-release`, usable with no settings when the release remote is on GitHub.\""
+    },
+    {
+      "name": "github-release-destination",
+      "description": "Add the built-in destination under src/core/release-publish/ (created by WI-0360), beside `local-directory`: the GitHub repository of the release remote, the calls of `gh`, the built-in `check` and `upload` with the draft, the assets, `SHA256SUMS`, the check of the uploaded assets and the public release, the tag rule, and the release notes.",
+      "reason": "Request: \"Creates a draft GitHub release for the existing pushed tag, uploads the files and a `SHA256SUMS`, checks the uploaded files, and only then makes it public. An interrupted publication continues the draft.\", \"Never creates or moves a tag, and refuses when the remote tag is missing or names another commit.\", \"Uses the user's `gh` login. It never reads, asks for or stores a credential, and fails at once when a login prompt would appear.\" and \"Release notes list the completed work items by default; a template or command can replace them.\""
+    },
+    {
+      "name": "confirmation-text",
+      "description": "Extend the text of the first-publication question of WI-0360 for a `github-release` destination by the GitHub repository and its visibility, read through `gh` before the question is raised.",
+      "reason": "Request: \"The first confirmation also states whether the repository is public or private.\""
+    },
+    {
+      "name": "documentation",
+      "description": "Describe the destination in SKILL.md, .docs/release-stage-contract.md and .docs/release-methodology.md, and bring the index entry of the publish code area in line where its line names the built-in destinations.",
+      "reason": ".docs/release-methodology.md says \"A work item that changes the release process updates this document in the same change.\"; SKILL.md describes the publish stage and its built-in destinations (WI-0360_REQ_008_AC_001)."
+    },
+    {
+      "name": "tests",
+      "description": "Add the marked tests in tests/release/WI-0361.test.ts with the stand-in `gh` and their helpers under tests/support/release-github/, and change the tests of tests/release/WI-0360.test.ts that pin that `github-release` is rejected and that `local-directory` is the one built-in destination.",
+      "reason": "Request: \"Tests use a stand-in `gh` and cover an interruption at each step, a missing login and an existing release.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-other-git-host",
+      "description": "Support `github.com` only: no other Git host and no GitHub Enterprise host, no setting that names a repository or a host, and no key of the sdlc configuration. A destination is configured under `.sdlc/release/` only.",
+      "reason": "Scope limit: \"No other Git host.\"",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-config/",
+        "config/defaults.json",
+        ".claude/scripts/sdlc-configuration.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "nothing-from-a-real-repository",
+      "description": "Publish nothing from a real repository: commit no release configuration for this repository, run no `sdlc release deliver` in it, and create no release, tag or asset on GitHub. No test starts a real `gh`, reads the login or the configuration of `gh` of the user, the user's HOME, sdlc home or Git configuration, this repository's own work-item records and inbox under .docs, its tags or its `.sdlc/` directory, or the network.",
+      "reason": "Scope limit: \"Nothing is published from a real repository by this work item.\" Turning the destination on for sdlc is WI-0366.",
+      "forbiddenFileWrites": [
+        ".sdlc/",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "rest-of-the-publish-stage-unchanged",
+      "description": "Change the publish stage of WI-0360 only by the destination type and by the text of the first-publication question for that type. The files of a destination and their check, the runs, the receipts and their place, the five states, the key and the options of the confirmation, `local-directory`, custom destinations and `sdlc release status` stay as they are. Change the release configuration schema only in `Destination`, and no other schema of the contract, of the run record, of the release receipt or of the inbox.",
+      "reason": "The request asks for one destination type and one addition to the confirmation; everything else of the stage belongs to WI-0360.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-release-stage-config/",
+        "schemas/sdlc-release-environment/",
+        "schemas/sdlc-release-description/",
+        "schemas/sdlc-release-event/",
+        "schemas/sdlc-release-invocation-output/",
+        "schemas/sdlc-release-stage-receipt/",
+        "schemas/sdlc-release-run/",
+        "schemas/sdlc-release-receipt/",
+        "schemas/human-question/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-tag-push-or-release-making",
+      "description": "Create, move, delete or push no tag and no branch, locally or on GitHub, and change nothing of how a release is made or pushed: `sdlc release check`, `sdlc release create`, `sdlc release run`, the release program of WI-0343 and the pre-push hook are unchanged. The destination publishes for a tag that someone, or WI-0343, has pushed.",
+      "reason": "Request: \"Never creates or moves a tag\"; pushing a release is WI-0343, which excludes GitHub Releases.",
+      "forbiddenFileWrites": [
+        "src/core/release-check.ts",
+        "src/core/release-create.ts",
+        "src/core/release-receipt.ts",
+        "src/cli/commands/release/check.command.ts",
+        "src/cli/commands/release/create.command.ts",
+        "src/cli/commands/release/run.command.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-process-guard-or-installer-changes",
+      "description": "Do not change the agent guard, an agent definition, an orchestrator script, a Git hook, the installer, the shim or the launcher. The destination is reached only through `sdlc release deliver`, which the guard already refuses to every agent role (WI-0359); this work item adds no guard rule for `gh`.",
+      "reason": "The request names no guard rule and no agent.",
+      "forbiddenFileWrites": [
+        ".claude/hooks/",
+        ".claude/agents/",
+        ".claude/scripts/",
+        "scripts/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-installer-files-download-or-update",
+      "description": "Build nothing that is published and nothing that downloads a release: the installer files are WI-0364, `sdlc install` from a release archive and `sdlc update` are WI-0365, and the release configuration of sdlc itself with its first real publication is WI-0366. Add no `verify` action that downloads the public release, and no pre-release, latest or discussion setting.",
+      "reason": "The request asks for the destination; WI-0364, WI-0365 and WI-0366 are separate work items that use it.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0361_REQ_001",
+        "name": "built-in-destination",
+        "description": "`github-release` must be a built-in destination of the `publish` stage, beside `local-directory` (WI-0360_REQ_002): the `type` of a destination accepts the value `github-release`, and a destination that holds that type and nothing else, `{ \"type\": \"github-release\" }`, is complete. It publishes the files of the destination (WI-0360_REQ_001, WI-0360_REQ_003) as one GitHub release of the GitHub repository that the release remote names. The release remote is the one of WI-0172: the remote that `sdlc.releaseRemote` of the local Git configuration of the clone names, otherwise `origin`. Its URL must name a repository on `github.com`, in the https form or an ssh form, and gives the owner and the name of the repository. `settings` is optional for this type and holds at most `notes` (WI-0361_REQ_005); the schema rules of `local-directory`, of a destination without `type` and of `packages` stay as WI-0360_REQ_001 states them. The type has built-in actions for the steps `check` and `upload` and none for `verify`: the built-in `check` refuses what cannot be published before anything is written (WI-0361_REQ_001_AC_003, WI-0361_REQ_002 to WI-0361_REQ_004), and the built-in `upload` carries out the whole publication, up to the public release (WI-0361_REQ_002), so that an `upload` that runs again continues it. A command that the configuration gives a step runs in place of the built-in action of that step, as for `local-directory` (WI-0360_REQ_002). Everything else of a destination is as WI-0360 states it: its files and their check, its run, its states, its receipt and the confirmation of the first publication. No other Git host is supported: a destination whose release remote has no URL that names a repository on `github.com` is refused.",
+        "reason": "Request: \"Built-in destination `github-release`, usable with no settings when the release remote is on GitHub.\" and the scope limit \"No other Git host.\"",
+        "amends": [
+          {
+            "ref": "WI-0360_REQ_001",
+            "kind": "amends",
+            "reason": "`type` has two values, `local-directory` and `github-release`. `settings` is required for `local-directory` and holds exactly `directory` there, as WI-0360_REQ_001 states; for `github-release` it is optional and holds at most `notes` (WI-0361_REQ_005). Every other statement of WI-0360_REQ_001 holds as worded."
+          },
+          {
+            "ref": "WI-0360_REQ_001_AC_001",
+            "kind": "amends",
+            "reason": "The schemas no longer reject the `type` `github-release`: they accept it with the settings WI-0361_REQ_001_AC_001 states and reject every `type` that is neither `local-directory` nor `github-release`. Every other acceptance and rejection of WI-0360_REQ_001_AC_001 holds as worded."
+          },
+          {
+            "ref": "WI-0360_REQ_008",
+            "kind": "amends",
+            "reason": "`type` accepts `github-release` beside `local-directory`, and a delivery to a `github-release` destination reaches GitHub through the program `gh` (WI-0361_REQ_004). The publish stage itself, `local-directory` and custom destinations still contact no network of their own, and no registry, container or cloud destination and no `deploy` stage is built."
+          },
+          {
+            "ref": "WI-0360_REQ_008_AC_001",
+            "kind": "amends",
+            "reason": "SKILL.md names two built-in destinations, `local-directory` and `github-release`, and no longer says that `local-directory` is the one built-in destination. Every other statement of WI-0360_REQ_008_AC_001 holds as worded."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0361_REQ_001_AC_001",
+            "description": "The release configuration schema and the stage file schema accept a `publish` stage with a destination that holds only the `type` `github-release`, with one whose `settings` hold `notes.template`, and with one whose `settings` hold `notes.command`. Both reject, for a `github-release` destination, a member of `settings` other than `notes` and a `notes` that holds both `template` and `command`, and both still reject a `type` that is neither `local-directory` nor `github-release`. A configuration with a `local-directory` destination and a destination without `type` validates as before, and the examples of the release configuration schema include a `github-release` destination."
+          },
+          {
+            "id": "WI-0361_REQ_001_AC_002",
+            "description": "In a temporary repository whose `origin` has the URL `https://github.com/<owner>/<name>.git` and whose configuration holds the destination `{ \"type\": \"github-release\" }`, a delivery with a stand-in `gh` that is logged in exits 0 and publishes the release of WI-0361_REQ_002_AC_001 in the repository `<owner>/<name>`: every call the stand-in recorded that names a repository names that one. In a clone whose `sdlc.releaseRemote` names a second remote with the URL `git@github.com:<owner>/<name>.git` of another repository, while `origin` names a repository on another host, the release is published in the repository of the named remote."
+          },
+          {
+            "id": "WI-0361_REQ_001_AC_003",
+            "description": "When `sdlc.releaseRemote` names a remote whose URL is on another host than `github.com`, while `origin` is on `github.com`, the run of a confirmed `github-release` destination fails in its `check` step: the command exits with status 1, its output shows the destination as pending and names the remote, the stand-in `gh` recorded no call, and no receipt is written for the destination."
+          }
+        ]
+      },
+      {
+        "id": "WI-0361_REQ_002",
+        "name": "draft-then-public",
+        "description": "The built-in `upload` of a `github-release` destination must publish in this order, each part through `gh`: (1) it creates a draft release for the tag of the release, whose name the release description gives (`tag.name`, the version), in the GitHub repository, with the release notes of WI-0361_REQ_005; (2) it uploads each file of the destination as an asset under its `name`, and then the asset `SHA256SUMS`; (3) it reads every asset of the draft back and compares the SHA-256 of what it read with the file given, and for `SHA256SUMS` with the bytes it made; (4) only when every asset agrees, it makes the release public. `SHA256SUMS` holds one line for each file of the destination, in the order of the names: the `sha256` of the package receipt, two spaces, the name and a line feed, which is the form that `sha256sum -c` reads. `SHA256SUMS` is made by the destination and is not one of its files: the publish report and the receipt name exactly the files given (WI-0360_REQ_002), each with the address of its asset in the public release as its `location`. An interrupted publication continues the draft: when a draft release of the tag exists, the `upload` creates no second release and removes none; it keeps each asset that has the bytes of its file, replaces an asset of a file that has other bytes (an upload that did not finish), uploads what is missing, and goes on with (3) and (4). A release that is public is never changed (WI-0360_REQ_005): when the public release of the tag holds exactly the files of the destination and `SHA256SUMS`, with the same bytes, the version counts as published, nothing is written, and the run succeeds with its receipt; when it holds anything else, the destination is refused in `check` and the release keeps what it holds.",
+        "reason": "Request: \"Creates a draft GitHub release for the existing pushed tag, uploads the files and a `SHA256SUMS`, checks the uploaded files, and only then makes it public. An interrupted publication continues the draft.\" The rule for a public release applies \"A version that is already published with the same content counts as done; with other content it is refused.\" of WI-0360 to \"an existing release\", which the request names for the tests.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0361_REQ_002_AC_001",
+            "description": "After a delivery to a confirmed `github-release` destination that takes two package files, with a stand-in `gh` that holds no release, the command exits 0 and the stand-in holds exactly one release of the tag `<version>`. It is public and has exactly three assets: the two files under their names, each with the bytes of the package file, and `SHA256SUMS`, whose bytes are exactly the two lines `<sha256>  <name>`, in the order of the names, each ended by a line feed. The record of the stand-in shows that the release was created as a draft, that every asset was uploaded and read back while it was a draft, and that it was made public only after that. The receipt of the destination names exactly the two files and not `SHA256SUMS`, each with the `sha256` and the `size` of the package receipt and, as `location`, the address the stand-in gives its asset; its attempts hold the built-in `check` and `upload` with the layer `built-in` and no built-in `verify`. `git status --porcelain` of the repository prints what it printed before. A second delivery makes no call of the stand-in that writes and exits 0."
+          },
+          {
+            "id": "WI-0361_REQ_002_AC_002",
+            "description": "When the stand-in stores other bytes for an asset than it was sent, once for a file of the destination and once for `SHA256SUMS`, the delivery fails: the stand-in recorded no call that makes the release public and holds the release as a draft, the command exits with status 1, the output shows the destination as pending with the `id` of the built-in `upload`, and no receipt is written."
+          },
+          {
+            "id": "WI-0361_REQ_002_AC_003",
+            "description": "A publication that is interrupted at each of these points is completed by the next delivery: (a) after the draft was created and before an asset was uploaded; (b) during the uploads, when one file is uploaded and the next is stored with only a part of its bytes; (c) after every asset was uploaded and before the release is public; (d) after the release was made public and before the run of the destination has ended. After the interruption the destination has no receipt, and at (a), (b) and (c) the release is a draft. The next delivery exits 0. Afterwards the stand-in holds exactly one release of the tag, public, with exactly the files of the destination and `SHA256SUMS` and their bytes; over both deliveries it recorded one creation of a release and no removal of a release; an asset that was complete before the interruption was uploaded once; at (d) the second delivery made no call that writes; and the destination has exactly one receipt."
+          },
+          {
+            "id": "WI-0361_REQ_002_AC_004",
+            "description": "For an existing release of the tag: (i) when a public release already holds exactly the files of the destination and `SHA256SUMS` with the same bytes and the destination has no receipt, a delivery exits 0, the stand-in recorded no call that writes, and the receipt is written with the addresses of the assets; (ii) when the public release holds a file of the same name with other bytes, when it holds a further asset, and when it lacks one of the files, the run of the destination fails in its `check` step: the command exits with status 1, the destination is pending, no receipt is written, and the stand-in recorded no call that writes."
+          }
+        ]
+      },
+      {
+        "id": "WI-0361_REQ_003",
+        "name": "tag-never-created-or-moved",
+        "description": "A `github-release` destination must never create or move a tag, on GitHub or in the repository: it publishes for the tag that the release already has and that was pushed. The tag of the GitHub repository with the name that the release description gives (`tag.name`, the version) must be the annotated tag of the release: the tag object that the release description names (`tag.object`), which names the release commit. The destination reads that tag through `gh` in `check`, and again in `upload` each time before it creates a draft, before it continues a draft and directly before it makes the release public. When the tag is missing there or is another object, it refuses: nothing is created, a draft that exists stays a draft, and the destination is pending. It makes no call that creates, moves or removes a tag or a branch, and it creates the draft and makes it public only with calls that cannot create a tag.",
+        "reason": "Request: \"Never creates or moves a tag, and refuses when the remote tag is missing or names another commit.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0361_REQ_003_AC_001",
+            "description": "When the GitHub repository has no tag `<version>`, and when its tag `<version>` names another commit than the release commit, the run of a confirmed `github-release` destination fails in its `check` step: the command exits with status 1, the output shows the destination as pending and names the tag, the stand-in holds no release and recorded no call that writes, and no receipt is written."
+          },
+          {
+            "id": "WI-0361_REQ_003_AC_002",
+            "description": "When the tag is removed from the GitHub repository after a draft was created by a publication that was interrupted, the next delivery does not make the release public; and when the tag is changed to name another commit during one run, after the last asset was uploaded, that run does not make the release public. In each case the stand-in still holds the release as a draft and recorded no call that makes it public, the destination is pending, and no receipt is written. In these cases, in those of WI-0361_REQ_003_AC_001 and in a publication that succeeds (WI-0361_REQ_002_AC_001), the stand-in, which creates a tag whenever a release is created or made public for a tag it does not hold, holds afterwards exactly the tags the test left it with, each with its object, and the refs of the local repository are what they were before the delivery."
+          }
+        ]
+      },
+      {
+        "id": "WI-0361_REQ_004",
+        "name": "gh-login-only",
+        "description": "Every access of the destination to GitHub must go through the program `gh` that is found on `PATH`, with the login `gh` already has: sdlc itself opens no connection to GitHub and runs no Git command against the remote for this destination. sdlc never reads, asks for or stores a credential: it calls no `gh` command that prints, sets, refreshes or asks for a login, gives `gh` no credential, reads no credential from a variable or a file, and writes none to its output, its logs, its run records, its receipts or the inbox. It runs every `gh` command so that no prompt can appear: with the setting by which `gh` turns its prompts off, and without a terminal as standard input. When `gh` is not logged in to `github.com`, or no `gh` is found, the destination fails at once in `check`, with one line that names the cause and how the user logs in; it does not wait for input and tries no other way to reach GitHub.",
+        "reason": "Request: \"Uses the user's `gh` login. It never reads, asks for or stores a credential, and fails at once when a login prompt would appear.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0361_REQ_004_AC_001",
+            "description": "With a stand-in `gh` that has no login, the run of a confirmed `github-release` destination fails in its `check` step: the command exits with status 1, the output shows the destination as pending and names the missing login and how to log in, the stand-in holds no release, and it recorded no call that writes and no call that asks for a login. Every call the stand-in recorded, in this delivery and in a delivery that succeeds, carried the setting that turns the prompts of `gh` off and had no terminal as standard input, and the stand-in, which records a prompt whenever it lacks a login and that setting is not given, recorded none. When no `gh` is found on `PATH`, the run fails in the same way with a line that names `gh`, and nothing is created."
+          },
+          {
+            "id": "WI-0361_REQ_004_AC_002",
+            "description": "With a stand-in that is logged in and holds a token that appears nowhere else, a delivery that succeeds and a delivery that fails leave that token in no file below the sdlc home (the run records, logs and receipts), in no entry of the inbox and not in the output of the command. The stand-in recorded no call of a command that prints, sets, refreshes or asks for a login, and no argument of a recorded call holds the token."
+          }
+        ]
+      },
+      {
+        "id": "WI-0361_REQ_005",
+        "name": "release-notes",
+        "description": "The release notes of the draft must list the completed work items of the release by default: one line for each entry of `completedWorkItems` of the release description, in its order, with the id of the work item and, where `.docs/work-items/<id>/work-item.json` of the release commit gives one, its title. `settings.notes` replaces them, with exactly one of two members. `template` is the path of a file of the release commit, relative to the root of the repository: the notes are its text, in which `{{version}}` is replaced by the version and `{{workItems}}` by the default list. `command` is a command as the `run` of an invocation (a shell line, or a program with its arguments): it runs in the temporary checkout of the release commit, with the release description of the run on standard input, and its standard output is the notes. The notes are made when the draft is created; a draft that is continued keeps its notes. When the template does not exist at the release commit, or the command does not exit with status 0, the `upload` fails before a draft is created.",
+        "reason": "Request: \"Release notes list the completed work items by default; a template or command can replace them.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0361_REQ_005_AC_001",
+            "description": "For a release whose description names two completed work items, each with a `work-item.json` at the release commit that gives its title, the notes of the release that a destination without `settings` creates hold one line for each of them, in the order of the description, each with the id and the title, and name no other work item of the repository."
+          },
+          {
+            "id": "WI-0361_REQ_005_AC_002",
+            "description": "With `settings.notes.template` that names a committed file which holds a text, `{{version}}` and `{{workItems}}`, the notes of the created release are that text with the version and the default list in their places. With `settings.notes.command`, the notes are exactly the standard output of the command, which ran once, in a directory outside the directory of the repository that holds the files of the release commit, and received on standard input a document that is valid against schemas/sdlc-release-description/v1/sdlc-release-description.schema.json and holds the version of the release. When the template file does not exist at the release commit, and when the command exits with a non-zero status, the run of the destination fails, the stand-in holds no release, and no receipt is written."
+          }
+        ]
+      },
+      {
+        "id": "WI-0361_REQ_006",
+        "name": "confirmation-states-visibility",
+        "description": "The question of the first publication to a `github-release` destination (WI-0360_REQ_006) must also name the GitHub repository and state whether it is public or private. Before the delivery raises that question, it asks `gh` for the visibility of the repository; the text of the question then holds, beside what WI-0360_REQ_006 names, the repository as `<owner>/<name>` and its visibility as `gh` reports it. When the visibility cannot be read, for example because `gh` has no login, the delivery raises no question: the destination is shown as pending with a line that names the cause, and the command exits with status 1. The key, the options, the states and everything else of the confirmation are as WI-0360_REQ_006 states them.",
+        "reason": "Request: \"The first confirmation also states whether the repository is public or private.\"",
+        "amends": [
+          {
+            "ref": "WI-0360_REQ_006",
+            "kind": "amends",
+            "reason": "For a `github-release` destination that is not published and not confirmed, the delivery asks `gh` for the visibility of the GitHub repository before it raises the question, the text of the question also names that repository and says whether it is public or private, and no question is raised while the visibility cannot be read: the destination is then pending. It still starts no invocation of the destination. For every other destination WI-0360_REQ_006 holds as worded."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0361_REQ_006_AC_001",
+            "description": "For a `github-release` destination that is not confirmed, with a stand-in `gh` that reports the repository as private, a delivery adds exactly one `open` entry with the key `release-first-publication:<destination>` to the inbox. Its text names `<owner>/<name>` and says that the repository is private, beside the version and each file of the destination with its name and its `sha256`. The stand-in recorded no call that writes and holds no release, and the command exits with status 1. In a second repository whose stand-in reports the repository as public, the text says that the repository is public. After the user has answered the question with `A`, the next delivery publishes the release."
+          },
+          {
+            "id": "WI-0361_REQ_006_AC_002",
+            "description": "For a `github-release` destination that is not confirmed, with a stand-in `gh` that has no login, a delivery adds no entry to the inbox, shows the destination as pending with a line that names the missing login, and exits with status 1."
+          }
+        ]
+      },
+      {
+        "id": "WI-0361_REQ_007",
+        "name": "documents-and-scope",
+        "description": "The documents that describe releasing must describe the destination. No other Git host is supported, and this work item publishes nothing from a real repository: it commits no release configuration for this repository, runs no delivery in it, and its tests reach GitHub through a stand-in `gh` only. Apart from the destination type `github-release` with its settings, the text of the first-publication question for that type, and what the requirements of this work item declare in `amends`, existing behavior is unchanged and the gates pass.",
+        "reason": "Scope limits: \"No other Git host. Nothing is published from a real repository by this work item.\", with the one criterion that existing behavior is otherwise unchanged; .docs/release-methodology.md says \"A work item that changes the release process updates this document in the same change.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0361_REQ_007_AC_001",
+            "description": "SKILL.md says that `github-release` is a built-in destination beside `local-directory`; that it needs no settings when the release remote is on `github.com`; that it creates a draft, uploads the files and `SHA256SUMS`, checks them and only then makes the release public; that a later delivery continues a draft; that it never creates or moves a tag and refuses a tag that is missing on GitHub or names another commit; that it uses the login of `gh` and never a credential of its own; what `settings.notes` does; and that the first confirmation states whether the repository is public or private. .docs/release-stage-contract.md describes the type with an example that the release configuration schema accepts, its built-in `check` and `upload` and that it has no built-in `verify`, `SHA256SUMS` and its form, the rule for a draft and for a public release, the tag rule, and `settings.notes` with the two placeholders of a template and what a command receives and returns. .docs/release-methodology.md names the destination under \"Packaging, publishing and deploying\" and its row of \"Path forward\" agrees with this work item."
+          },
+          {
+            "id": "WI-0361_REQ_007_AC_002",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only the ownedPaths of the implementation task and paths under .docs/work-items/WI-0361/, none under a forbiddenFileWrites entry; existing tests keep their assertions apart from the changes that the implementation task names for tests/release/WI-0360.test.ts and the re-pins that the implementation result names; and `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 and `node ./bin/cli.js work-item validate --work-item WI-0361 --json` exit 0 on the final tip."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0361/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the built-in destination `github-release` and its settings to the release configuration, and the GitHub repository with its visibility to the text of the first-publication question for that type. Every release configuration that validated before still validates, and a release whose configuration holds no `github-release` destination is delivered as before.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
