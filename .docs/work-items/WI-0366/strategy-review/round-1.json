@@ -1,0 +1,60 @@
+{
+  "workItemId": "WI-0366",
+  "round": 1,
+  "commit": "c34ba63ea17b34bff192eb19a349e50bea9c0f38",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0366_REQ_005 (WI-0366_REQ_005_AC_001, WI-0366_REQ_005_AC_002, TC-SCAN-FINDS-MACHINE-DATA)",
+      "problem": "The request says: \"Published files contain no home path, user name, or name of another repository of the user.\" The scan searches only for the root paths of registered repositories, and REQ_005 says a bare directory name is not searched for because such names are ordinary words that the tracked files of sdlc hold. A published file that names another repository therefore passes the check and every criterion, and a public release is never changed. The reason given holds for few names: on the planning machine the registry holds 17 directory names other than that of sdlc; 4 of them stand as a whole word (case ignored) in files that go into the bundle or its production dependencies, and 13 stand in none.",
+      "fix": "In REQ_005 replace the sentence on bare directory names by: the scan also searches for the last path segment of every registered repository root as a whole word, by the rule used for the login name; a name is not searched for only when it is a single word of letters that a tracked file of the release commit already holds (computed when the check runs; where the check runs outside a checkout, no name is skipped). Do not put a list of names in the script or in any published file. Add to AC_005_001 and TC-SCAN-FINDS-MACHINE-DATA one run in which a file inside the archive holds the directory name of the registered root without its path, give that fixture root a name that no file of the build holds, update the implementation step for the scan, remove the limitation in the strategy that says bare names are not searched, and state in Decisions what is still not detected (a single-word name that the tracked files of sdlc hold)."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 8,
+      "subject": "TC-RELEASE-TO-PUBLICATION, TC-FAILED-CHECK-BLOCKS-PUBLICATION, TC-DOWNLOADED-FILES-FAIL, TC-FIRST-PUBLICATION-WAITS (FIX-SELF-RELEASE-REPOSITORY)",
+      "problem": "These four cases run the real check inside a delivery, and their fixtures are FIX-SELF-RELEASE-REPOSITORY and FIX-STAND-IN-GH only. The first sets only HOME and SDLC_HOME. The cases therefore depend on the machine and the account that run them: the scan reads the real USER or LOGNAME as a whole word (a login named root, user or runner stands in SKILL.md, which is in the bundle, on 51, 75 and 4 lines), and sdlc launch --dry-run needs a claude on the real PATH (AC_003_002 relies on that). The test setup files set neither USER nor LOGNAME.",
+      "fix": "In the setup of FIX-SELF-RELEASE-REPOSITORY, or by adding FIX-CHECK-ENVIRONMENT to the fixtureRefs of the four cases, run every pass and every delivery with USER and LOGNAME set to a value the test chooses that no file of the fixture build holds, and with the stand-in claude of FIX-CHECK-ENVIRONMENT first on the PATH. The runner on the unmerged WI-0357 branch hands the caller's environment to an invocation (src/core/release-runner/runner.ts:367 at 69d74e3ad), so these values reach the check."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "TC-CHECK-FAILS (WI-0366_REQ_003_AC_002)",
+      "problem": "The two runs fail install.sh and, for lack of claude, a later command. A check that prints a command as passed without comparing what sdlc --version prints with the released version, or that ignores the exit status of sdlc doctor or sdlc install, passes every case, although the request says that a failure of these commands blocks the publication.",
+      "fix": "Add one run to TC-CHECK-FAILS in which the released version given to the check differs from the one the installed sdlc prints, expecting a non-zero exit and a line on standard error that names sdlc --version."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "FIX-RELEASE-FILES, TC-CHECK-PASSES and the implementation step for the check script",
+      "problem": "The source check of sdlc doctor fails when the binding lists no archive and no source URL (src/core/doctor.ts:164-170), and scripts/install.mjs records source.url only when the origin of the built checkout has an accepted URL form. The plan says nothing about the origin of the fixture checkout or of the temporary checkout in which the package stage builds. Whether a binding made from a release install lists an archive was not established. If neither route exists, the check before publication fails every real release, and a fixture that simply adds an origin would hide it.",
+      "fix": "In the implementation step for the check script, say to confirm with the landed WI-0359 and WI-0364 that sdlc doctor passes for files built in the temporary checkout of the package stage, and give the fixture checkout of FIX-RELEASE-FILES the same remote layout as that checkout."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1"],
+    "2": ["SR-3"],
+    "3": "pass",
+    "4": ["SR-4"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": ["SR-2"],
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "The seven dependencies (WI-0343, WI-0354, WI-0358, WI-0359, WI-0360, WI-0361, WI-0364) are planned and not implemented: the commands, configuration members and stand-ins they add were checked against their requirements only.",
+    "Which environment the stage runner gives an invocation was read only on the unmerged WI-0357 branch.",
+    "Whether sdlc release create will read the release settings from settings of .sdlc/release/release.json: the WI-0340 and WI-0341 records still name the release member of .sdlc/config.json. The implementation step provides for this with an amendment request.",
+    "Whether the build of a real release passes the scan and sdlc doctor: no release was built. Names and the login name were searched only in the tracked sources, the built dist and the production dependencies present on the planning machine.",
+    "No build and no test was run, and the planner's guidelines validation of the proposed section was not repeated."
+  ]
+}
