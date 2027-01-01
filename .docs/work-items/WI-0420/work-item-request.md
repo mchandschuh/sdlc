@@ -1,6 +1,6 @@
 ---
 title: Move .docs/human-questions to .docs/questions
-priority: medium
+priority: high
 authoredBy: michael
 fromRepository: sdlc
 ---
