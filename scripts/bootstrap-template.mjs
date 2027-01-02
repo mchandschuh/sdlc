@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Copyright 2026-2027 Michael Handschuh. Licensed under the Repository Files permission of https://github.com/mchandschuh/sdlc/blob/master/LICENSE
 
 // The setup script of this repository, written by `sdlc bootstrap`. It holds no sdlc code and uses Node.js built-in
 // modules only. Run it once in a fresh clone: it reads .sdlc/binding.json, makes sure the sdlc bundle the binding pins is

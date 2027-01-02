@@ -203,6 +203,6 @@ describe('WI-0287 init.mjs, the session PATH and a clone without the checkout', 
     expect(await filesContaining(world.home, checkoutPath, [`.sdlc/${id}`])).toEqual([]);
     expect(await filesContaining(join(clone, '.git', 'hooks'), checkoutPath)).toEqual([]);
     expect(await filesContaining(join(clone, '.git', 'info'), checkoutPath)).toEqual([]);
-    expect(await readdir(join(clone, '.sdlc'))).toEqual(['binding.json']);
+    expect((await readdir(join(clone, '.sdlc'))).sort()).toEqual(['NOTICE.md', 'binding.json']);
   });
 });

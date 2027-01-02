@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SDLC-REPOSITORY-INIT-SH v1: written and refreshed by `sdlc bind`; do not edit it, a bind replaces it.
+# Copyright 2026-2027 Michael Handschuh. Licensed under the Repository Files permission of https://github.com/mchandschuh/sdlc/blob/master/LICENSE
 # Source it in a terminal at the root of this repository: `. scripts/init.sh [options]` runs `node scripts/init.mjs` with the same
 # options and evaluates the shell code that prints, so `sdlc` is on PATH. It holds no sdlc code. See README.md, section "Quick start".
 __sdlc_src=0

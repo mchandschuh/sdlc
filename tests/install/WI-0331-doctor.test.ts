@@ -76,8 +76,8 @@ describe('WI-0331 sdlc doctor', { timeout: 300_000 }, () => {
     const healthy = await doctor('healthy');
     expect(healthy.code, healthy.stdout + healthy.stderr).toBe(0);
     const base = parse(healthy.stdout);
-    expect(base.map((line) => line.name)).toEqual([...NINE, 'launch', skillName]);
-    expect(base.map((line) => line.status)).toEqual(Array(11).fill('ok'));
+    expect(base.map((line) => line.name)).toEqual([...NINE, 'launch', 'notice', skillName]);
+    expect(base.map((line) => line.status)).toEqual(Array(12).fill('ok'));
 
     for (const [change, code] of STATES.slice(1)) {
       await apply(change);

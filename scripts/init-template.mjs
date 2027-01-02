@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // SDLC-REPOSITORY-INIT-SCRIPT v1: written and refreshed by `sdlc bind`; do not edit it, a bind replaces it.
+// Copyright 2026-2027 Michael Handschuh. Licensed under the Repository Files permission of https://github.com/mchandschuh/sdlc/blob/master/LICENSE
 
 // The init script of this repository, committed by `sdlc bind` (and `install.mjs --bind`). It holds no sdlc code and uses
 // Node.js built-in modules only. Evaluate it in a terminal of a clone, in a POSIX shell: it makes sure the sdlc bundle the

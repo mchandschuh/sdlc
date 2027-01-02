@@ -127,7 +127,7 @@ describe('WI-0331 the bind commits scripts/init.sh', { timeout: 300_000 }, () =>
     const cli = await bundleCli(world, id, ['bind', id], viaCommand);
     expect(cli.code, cli.stderr).toBe(0);
 
-    const expected = ['A .sdlc/binding.json', 'A scripts/init.mjs', 'A scripts/init.sh', ...LEGACY_FILES.map((path) => `D ${path}`)].sort();
+    const expected = ['A .sdlc/NOTICE.md', 'A .sdlc/binding.json', 'A scripts/init.mjs', 'A scripts/init.sh', ...LEGACY_FILES.map((path) => `D ${path}`)].sort();
     const installed = await readFile(join(world.home, '.sdlc', id, 'scripts', 'init-sh-template.sh'), 'utf8');
     for (const [root, count] of [[viaInstaller, counts[0]!], [viaCommand, counts[1]!]] as const) {
       expect(await commitCount(world, root)).toBe(count + 1);

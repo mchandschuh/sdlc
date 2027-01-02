@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { BUNDLE_MANIFEST, resolveBundleHome, verifyBundleDirectory } from './bundle-install.js';
 import { DiscoveryError } from './discovery.js';
 import { findLegacyLinks } from './legacy-migration.js';
-import { INIT_SCRIPT_PATH, INIT_SH_PATH } from './repository-bind.js';
+import { INIT_SCRIPT_PATH, INIT_SH_PATH, NOTICE_PATH, NOTICE_TEMPLATE_PATH } from './repository-bind.js';
 import { checkoutRefusal, mainCheckoutOf, namedCheckout, type NamedCheckout } from './checkout-binding.js';
 import { BINDING_PATH, isCheckoutSdlc, parseBinding, type BundleBinding, type RepositoryBinding } from './repository-binding.js';
 import { repositoryIdentity } from './repository-identity.js';
@@ -23,7 +23,7 @@ const execFileAsync = promisify(execFile);
 export const DOCTOR_CHECKS = ['binding', 'init', 'source', 'bundle', 'hooks', 'agents', 'registry', 'PATH', 'node'] as const;
 export type DoctorCheckName = (typeof DOCTOR_CHECKS)[number];
 
-/** WI-0331: after the nine checks come `launch` and one `skill:<dir>` check for each remembered skill directory. */
+/** WI-0331: after the nine checks come `launch`, `notice` and one `skill:<dir>` check for each remembered skill directory. */
 export type DoctorStatus = 'ok' | 'warn' | 'fail';
 
 export interface DoctorCheck {
@@ -346,6 +346,19 @@ async function checkLaunch(home: string, homeDirectory: string): Promise<DoctorC
   return warn('launch', `${agents} is a link into the sdlc source checkout ${resolved}, which a launch from the bound bundle does not use`, 'sdlc migrate');
 }
 
+/** `notice`: the repository tracks the sdlc notice of the bound bundle. A problem never stops sdlc, so it is a warning. Reads the index only. */
+async function checkNotice(root: string, state: BindingState, home: string): Promise<DoctorCheck> {
+  if ('problem' in state) return warn('notice', `there is no valid binding, so ${NOTICE_PATH} cannot be checked`, 'bind the repository first (see the binding line)');
+  const { id } = state.binding.sdlc;
+  const template = await readFile(join(home, id, NOTICE_TEMPLATE_PATH), 'utf8').catch(() => undefined);
+  if (template === undefined) return pass('notice', `no notice template can be read from the bound bundle ${id}, so ${NOTICE_PATH} is not checked`);
+  const tracked = await gitOutput(root, ['show', `:${NOTICE_PATH}`]);
+  if (tracked === template) return pass('notice', `${NOTICE_PATH} is the notice of the bound bundle ${id}`);
+  return warn('notice', tracked === undefined
+    ? `${NOTICE_PATH} is not tracked, so the repository does not state the terms of the files sdlc wrote into it`
+    : `${NOTICE_PATH} is not the notice of the bound bundle ${id}`, `sdlc bind ${id}`);
+}
+
 /** One `skill:<dir>` check for each remembered skill directory (WI-0331), in the order of `<home>/skills.json`. */
 async function checkSkills(home: string): Promise<DoctorCheck[]> {
   try {
@@ -360,7 +373,7 @@ function isOwnCheckout(root: string, checkout: string): boolean {
   return mainCheckoutOf(root) === mainCheckoutOf(checkout);
 }
 
-/** The nine checks and `launch` of a repository bound to a checkout (WI-0367): no bundle is read, the checkout is what runs. */
+/** The nine checks, `launch` and `notice` of a repository bound to a checkout (WI-0367): no bundle is read, the checkout is what runs. */
 async function checkoutChecks(root: string, named: NamedCheckout, home: string, homeDirectory: string, options: DoctorOptions): Promise<DoctorCheck[]> {
   let refusal: string | undefined;
   try {
@@ -414,10 +427,11 @@ async function checkoutChecks(root: string, named: NamedCheckout, home: string, 
     await checkPath(home, options.path ?? process.env.PATH ?? ''),
     node,
     launch,
+    pass('notice', 'a checkout binding writes no sdlc notice'),
   ];
 }
 
-/** Run the nine checks, then `launch` and the `skill:<dir>` checks, in order. Nothing is written and no network is used. */
+/** Run the nine checks, then `launch`, `notice` and the `skill:<dir>` checks, in order. Nothing is written and no network is used. */
 export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorCheck[]> {
   const home = options.home ?? resolveBundleHome();
   const homeDirectory = options.homeDirectory ?? homedir();
@@ -441,6 +455,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorChec
     await checkPath(home, options.path ?? process.env.PATH ?? ''),
     checkNode(state, options.nodeVersion ?? process.versions.node),
     await checkLaunch(home, homeDirectory),
+    await checkNotice(root, state, home),
     ...await checkSkills(home),
   ];
 }

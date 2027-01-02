@@ -60,10 +60,17 @@ export const INIT_SH_TEMPLATE_PATH = 'scripts/init-sh-template.sh';
 /** The one line that identifies an sdlc `scripts/init.sh`: a file without it is never replaced by a bind. */
 export const INIT_SH_MARKER = '# SDLC-REPOSITORY-INIT-SH v1: written and refreshed by `sdlc bind`; do not edit it, a bind replaces it.';
 
+/** The sdlc notice: a byte copy of `scripts/notice-template.md`, which states the terms of the files sdlc writes into the repository. */
+export const NOTICE_PATH = '.sdlc/NOTICE.md';
+/** The template of the notice, relative to the sdlc root that runs the command. */
+export const NOTICE_TEMPLATE_PATH = 'scripts/notice-template.md';
+/** The one line that identifies an sdlc notice: a file without it is never replaced by a bind. */
+export const NOTICE_MARKER = '<!-- SDLC-REPOSITORY-NOTICE v1: written and refreshed by `sdlc bind`; do not edit it, a bind replaces it. -->';
+
 /** Every path an unbind commit may change. */
 const CHANGED_PATHS: readonly string[] = [BINDING_PATH, ...LEGACY_PATHS];
-/** Every path a bind commit may change: the binding, the legacy pin and entry scripts, and the two init scripts. */
-const BIND_PATHS: readonly string[] = [...CHANGED_PATHS, INIT_SCRIPT_PATH, INIT_SH_PATH];
+/** Every path a bind commit may change: the binding, the legacy pin and entry scripts, the two init scripts and the notice. */
+const BIND_PATHS: readonly string[] = [...CHANGED_PATHS, INIT_SCRIPT_PATH, INIT_SH_PATH, NOTICE_PATH];
 
 const PRIMARY_BRANCHES = ['main', 'master'];
 
@@ -279,6 +286,18 @@ async function readInitShTemplate(): Promise<string> {
   return template;
 }
 
+/** The template of the notice of the sdlc installation that runs the bind. */
+async function readNoticeTemplate(): Promise<string> {
+  let template: string;
+  try {
+    template = await readFile(join(sdlcRoot(), NOTICE_TEMPLATE_PATH), 'utf8');
+  } catch {
+    throw new DiscoveryError(`the template ${NOTICE_TEMPLATE_PATH} is missing from the sdlc installation that runs this command, so ${NOTICE_PATH} cannot be committed`);
+  }
+  if (!template.split('\n').includes(NOTICE_MARKER)) throw new DiscoveryError(`the template ${NOTICE_TEMPLATE_PATH} of this sdlc installation lacks the marker line of ${NOTICE_PATH}, so it cannot be committed`);
+  return template;
+}
+
 /** The `name` of the package this bundle (or checkout) was built from. */
 async function ownPackageName(): Promise<string | undefined> {
   try {
@@ -386,8 +405,8 @@ export async function registerRoot(id: string, root: string, homeDirectory?: str
 /**
  * Bind the repository that holds `directory` to the installed bundle `id`, as `install.mjs --bind` binds it: the binding takes
  * `sdlc` from the bundle's manifest and `source` from its source record, keeps the `repositoryId` of the binding it replaces (or
- * generates one), and one commit on main or master adds it and removes the legacy pin and entry scripts where they are committed.
- * A repository already bound to that bundle, with no legacy path committed, gets no commit. Every refusal throws one line before
+ * generates one), and one commit on main or master adds it, the init scripts and the notice and removes the legacy pin and entry scripts where they are committed.
+ * A repository already bound to that bundle, with no legacy path committed and current init scripts and notice, gets no commit. Every refusal throws one line before
  * anything is written; a commit that fails restores the paths.
  */
 export async function bindRepository(directory: string, id: string, options: BindOptions = {}): Promise<BindResult> {
@@ -400,6 +419,7 @@ export async function bindRepository(directory: string, id: string, options: Bin
   await readRegistryFile(options.homeDirectory === undefined ? {} : { homeDirectory: options.homeDirectory });
   const template = await readInitTemplate();
   const shTemplate = await readInitShTemplate();
+  const noticeTemplate = await readNoticeTemplate();
   const committedInit = await committedBytes(root, INIT_SCRIPT_PATH);
   if (committedInit !== undefined && !isInitScript(committedInit)) {
     throw new DiscoveryError(`${INIT_SCRIPT_PATH} at HEAD of ${root} is not an sdlc init script (it lacks the marker line of the template ${INIT_TEMPLATE_PATH}), so a bind never replaces it; move or remove it, commit that, and bind again`);
@@ -407,6 +427,10 @@ export async function bindRepository(directory: string, id: string, options: Bin
   const committedSh = await committedBytes(root, INIT_SH_PATH);
   if (committedSh !== undefined && !committedSh.split('\n').includes(INIT_SH_MARKER)) {
     throw new DiscoveryError(`${INIT_SH_PATH} at HEAD of ${root} is not an sdlc init script (it lacks the marker line of the template ${INIT_SH_TEMPLATE_PATH}), so a bind never replaces it; fix: move or remove it, commit that, and bind again`);
+  }
+  const committedNotice = await committedBytes(root, NOTICE_PATH);
+  if (committedNotice !== undefined && !committedNotice.split('\n').includes(NOTICE_MARKER)) {
+    throw new DiscoveryError(`${NOTICE_PATH} at HEAD of ${root} is not an sdlc notice (it lacks the marker line of the template ${NOTICE_TEMPLATE_PATH}), so a bind never replaces it; fix: move or remove it, commit that, and bind again`);
   }
 
   const committed = await committedBytes(root, BINDING_PATH);
@@ -422,8 +446,9 @@ export async function bindRepository(directory: string, id: string, options: Bin
   const mjsCurrent = committedInit === template && (await committedMode(root, INIT_SCRIPT_PATH)) === '100755';
   const shCurrent = committedSh === shTemplate && (await committedMode(root, INIT_SH_PATH)) === '100755';
   const initCurrent = mjsCurrent && shCurrent;
+  const noticeCurrent = committedNotice === noticeTemplate;
   const repositoryId = existing?.repositoryId ?? generateRepositoryId();
-  if (current && legacy.length === 0 && initCurrent) {
+  if (current && legacy.length === 0 && initCurrent && noticeCurrent) {
     await registerRoot(repositoryId, identity.root, options.homeDirectory);
     return { status: 'unchanged', id: bundle.id, version: bundle.version, repositoryId };
   }
@@ -448,6 +473,13 @@ export async function bindRepository(directory: string, id: string, options: Bin
       const added = await git(root, ['add', '--chmod=+x', '--', path]);
       if (!added.ok) throw new DiscoveryError(`git add failed: ${oneLine(added.stderr)}`);
     }
+    if (!noticeCurrent) {
+      changed.push(NOTICE_PATH);
+      await mkdir(join(root, '.sdlc'), { recursive: true });
+      await writeFile(join(root, NOTICE_PATH), noticeTemplate, 'utf8');
+      const added = await git(root, ['add', '--', NOTICE_PATH]);
+      if (!added.ok) throw new DiscoveryError(`git add failed: ${oneLine(added.stderr)}`);
+    }
     if (legacy.length > 0) {
       const removed = await git(root, ['rm', '--quiet', '--', ...legacy]);
       if (!removed.ok) throw new DiscoveryError(`git rm failed: ${oneLine(removed.stderr)}`);
@@ -460,8 +492,12 @@ export async function bindRepository(directory: string, id: string, options: Bin
   if (!current) parts.push(`${BINDING_PATH} names the bundle ${bundle.id}`);
   if (!mjsCurrent) parts.push(`${INIT_SCRIPT_PATH} is the repository's init script (a copy of ${INIT_TEMPLATE_PATH} of that bundle)`);
   if (!shCurrent) parts.push(`${INIT_SH_PATH} is the repository's sourceable init script (a copy of ${INIT_SH_TEMPLATE_PATH} of that bundle)`);
+  if (!noticeCurrent) parts.push(`${NOTICE_PATH} states the terms of the files sdlc writes (a copy of ${NOTICE_TEMPLATE_PATH} of that bundle)`);
   if (legacy.length > 0) parts.push('the legacy version pin and entry scripts are removed');
-  const subject = current ? `chore(sdlc): ${committedInit === undefined && committedSh === undefined ? 'add' : 'update'} the repository init scripts for sdlc ${bundle.version}` : `chore(sdlc): bind this repository to sdlc ${bundle.version}`;
+  const refreshed = initCurrent && !noticeCurrent
+    ? `${committedNotice === undefined ? 'add' : 'update'} the sdlc notice`
+    : `${committedInit === undefined && committedSh === undefined ? 'add' : 'update'} the repository init scripts${noticeCurrent ? '' : ' and the sdlc notice'}`;
+  const subject = current ? `chore(sdlc): ${refreshed} for sdlc ${bundle.version}` : `chore(sdlc): bind this repository to sdlc ${bundle.version}`;
   const message = `${subject}\n\nWritten by sdlc bind (or scripts/install.mjs --bind): ${parts.join('; ')}.\n`;
   const commit = await commitPaths(root, tip, changed, message, created);
   await registerRoot(repositoryId, identity.root, options.homeDirectory);
