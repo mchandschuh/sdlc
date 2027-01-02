@@ -1248,5 +1248,7 @@ directory name of the repository's main checkout and `<id8>` the first 8 charact
 ## License
 
 sdlc is under the PolyForm Noncommercial License 1.0.0; the terms are in `LICENSE.md`. Any noncommercial purpose is
-permitted. Commercial use is not licensed: write to mhandschuh@gmail.com first. `NOTICE.md` holds the
+permitted. Commercial use, including a company's internal commercial development, needs a separate written license first:
+contact Michael Handschuh at mchandschuh@gmail.com or (215) 783-8519. To build something that has no sales yet, please
+get in touch too: such a license is almost always free of charge until the first sales. `NOTICE.md` holds the
 `Required Notice:` line that the license obliges everyone who passes sdlc on to pass on with the terms.

@@ -129,3 +129,37 @@ software under these terms.
 
 **Use** means anything you do with the software requiring one
 of your licenses.
+
+---
+
+# Commercial Licensing and Pre-Revenue Use
+
+This section is from the licensor, Michael Handschuh. It is not
+part of the PolyForm Noncommercial License 1.0.0, whose complete
+and unaltered text is above. It does not limit any permission
+which that text gives for noncommercial purposes.
+
+## Commercial Use
+
+The terms above do not license commercial use. Any commercial
+use of the software, including a company's internal commercial
+development, needs a separate written license from the licensor
+before that use begins. To discuss one, contact Michael
+Handschuh directly:
+
+- Email: <mchandschuh@gmail.com>
+- Phone: (215) 783-8519
+
+Contacting the licensor does not by itself grant a license.
+
+## Building Something Before It Has Sales
+
+If you want to use the software to build a product or venture
+that does not have sales yet, please contact the licensor at the
+address or number above before you start. In such cases the
+licensor almost always grants a written license free of charge,
+which lasts until the product or venture receives its first
+sales. Use after that needs a commercial license.
+
+This describes the licensor's usual practice. It is not itself
+a license or a promise to grant one.
