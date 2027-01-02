@@ -15,7 +15,7 @@
 //                             with the id this build computes (the id does not depend on the final path), so one
 //                             build yields a bundle for `<home>/<id>`. Another form of --final-path; give one of the two.
 //
-// The bundle holds bin, dist (a production compile of the commit), scripts, schemas, SKILL.md, a package.json
+// The bundle holds bin, dist (a production compile of the commit), scripts, schemas, SKILL.md, LICENSE, NOTICE.md, a package.json
 // without devDependencies, .claude/agents, .claude/hooks, .claude/scripts, config/defaults.json, a production
 // node_modules and the manifest bundle.json, which is written last. Nothing else of the checkout is copied. Both
 // installs run `yarn install --frozen-lockfile` in a temporary directory outside the checkout, from the commit's
@@ -44,7 +44,7 @@ const HOME_DERIVATION = ['$(cd "$HOME/', '.claude/agents" && pwd -P)'].join('');
 const SOURCE_ROOT = resolve(import.meta.dirname, '..');
 /** Tracked directories copied as they are, and tracked files copied as they are. */
 const COPIED_DIRECTORIES = ['bin', 'scripts', 'schemas', '.claude/agents', '.claude/hooks', '.claude/scripts'];
-const COPIED_FILES = ['SKILL.md', 'config/defaults.json'];
+const COPIED_FILES = ['SKILL.md', 'LICENSE', 'NOTICE.md', 'config/defaults.json'];
 /** The directories whose text files carry the placeholder, and the one whose files carry the derivation. */
 const PLACEHOLDER_DIRECTORIES = ['.claude/agents', '.claude/hooks', '.claude/scripts', 'scripts'];
 const DERIVATION_DIRECTORIES = ['.claude/agents'];

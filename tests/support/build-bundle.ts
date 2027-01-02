@@ -15,9 +15,9 @@ export const packageRoot = process.cwd();
 /** The placeholder, written from parts. */
 export const PLACEHOLDER = ['{{', 'SDLC_HOME', '}}'].join('');
 /** The bundle's top-level entries, and the directories and files its sdlc-owned part copies from the source. */
-export const TOP_LEVEL = ['.claude', 'SKILL.md', 'bin', 'bundle.json', 'config', 'dist', 'node_modules', 'package.json', 'schemas', 'scripts'];
+export const TOP_LEVEL = ['.claude', 'LICENSE', 'NOTICE.md', 'SKILL.md', 'bin', 'bundle.json', 'config', 'dist', 'node_modules', 'package.json', 'schemas', 'scripts'];
 export const COPIED_DIRECTORIES = ['bin', 'scripts', 'schemas', '.claude/agents', '.claude/hooks', '.claude/scripts'];
-export const COPIED_FILES = ['SKILL.md', 'config/defaults.json'];
+export const COPIED_FILES = ['SKILL.md', 'LICENSE', 'NOTICE.md', 'config/defaults.json'];
 export const SCRIPT_WITH_PLACEHOLDER = 'scripts/planted-script.mjs';
 export const HOOK_WITH_PLACEHOLDER = '.claude/hooks/planted-hook.mjs';
 export const LIBRARY_WITH_PLACEHOLDER = '.claude/scripts/planted-library.mjs';

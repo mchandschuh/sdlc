@@ -136,7 +136,7 @@ In a source worktree, `node ./bin/cli.js`, tests, and gates run that worktree's 
 
 ## The installed model
 
-A **bundle** packages the CLI, schemas, hooks, agents, and dependencies. A **binding** pins a bundle by ID and hash or selects a live checkout. Each project can run its own version.
+A **bundle** packages the CLI, schemas, hooks, agents, dependencies, `LICENSE`, and `NOTICE.md`. A **binding** pins a bundle by ID and hash or selects a live checkout. Each project can run its own version.
 
 `<home>` means `$SDLC_HOME` or, by default, `~/.sdlc`. The repository registry stays at `~/.sdlc/registry.json`. List registered projects with `sdlc repository list`.
 
@@ -327,4 +327,9 @@ From the same shell, run `node bin/cli.js bundle install --bundle "$out"`, then 
 
 ## License
 
-See the [copyright and permission notice](LICENSE), [PolyForm Noncommercial terms](LICENSE.md), and [required notice](NOTICE.md). For permission questions or a commercial license, [email Michael Handschuh](mailto:mchandschuh@gmail.com) with the version, intended use, and who will have access.
+This repository is public for review. Its [copyright and permission notice](LICENSE) grants no general license.
+
+- **Noncommercial use** needs express written permission. Qualifying requests are generally granted free of charge.
+- **Commercial use** needs a signed license agreement. This includes internal business use and evaluation for business.
+
+Before you start, [email Michael Handschuh](mailto:mhandschuh@gmail.com) with your name or organization, the version or commit, the intended use, and who will have access. Then wait for approval: a request alone grants no permission. See the [licensing summary](README-licensing.md) and [notice](NOTICE.md).

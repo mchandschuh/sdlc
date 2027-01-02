@@ -2856,7 +2856,7 @@ with a `reason`; the entry also gives the `path` of the `.gitignore`.
 `node scripts/build-bundle.mjs --out <directory> [--final-path <absolute path>]` builds the bundle, a relocatable,
 content-addressed copy of everything sdlc needs at runtime, from the tracked files of the checkout's HEAD commit,
 without writing into the checkout (`--final-home <directory>` gives the final path `<directory>/<id>`, as `install.mjs` uses it); only `sdlc bundle install`, the shim and the installed commands read it. The bundle holds `bin`, `dist` (a production
-compile), `scripts`, `schemas`, `SKILL.md`, a `package.json` without `devDependencies`, `.claude/agents`,
+compile), `scripts`, `schemas`, `SKILL.md`, `LICENSE`, `NOTICE.md`, a `package.json` without `devDependencies`, `.claude/agents`,
 `.claude/hooks`, `.claude/scripts`, `config/defaults.json`, a production `node_modules` from `yarn install
 --frozen-lockfile --production`, and the manifest `bundle.json` (schema `sdlc-bundle/v1`), written last. Its id is
 `<semVer>-<hash12>`: the package version and the first 12 hex characters of a content hash that no directory, clock or

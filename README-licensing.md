@@ -4,7 +4,7 @@ This repository is public for review. The [copyright notice](./LICENSE)
 grants no general license. You can view and fork the repository as GitHub
 allows. Rights under applicable law and existing licenses are unaffected.
 
-For uses that need my permission, please email [LICENSING_EMAIL] **before
+For uses that need my permission, please email mhandschuh@gmail.com **before
 you start**. Include your name or organization, the version or commit,
 what you plan to do, and who will have access.
 

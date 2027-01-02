@@ -1,3 +1,7 @@
 # Notice
 
-Required Notice: Licensed under the PolyForm Noncommercial License 1.0.0 (see LICENSE.md). Commercial use needs a separate license from the licensor: contact Michael Handschuh at mchandschuh@gmail.com or (215) 783-8519.
+Copyright © 2027 Michael Handschuh. All rights reserved.
+
+sdlc is under the custom terms in [LICENSE](LICENSE), which grant no general license. Noncommercial use needs express
+written permission, and commercial use needs a signed license agreement, before the use begins. Contact Michael Handschuh
+at mhandschuh@gmail.com or (215) 783-8519.

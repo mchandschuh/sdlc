@@ -3,4 +3,4 @@
 - Section: License
 - Kind: user documentation
 
-The license sdlc is under, where its terms and the required notice are, and whom to write to for commercial use.
+The custom terms sdlc is under, where they and the notice are, and whom to ask for permission before any use that needs it.
