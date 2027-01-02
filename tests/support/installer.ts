@@ -170,7 +170,8 @@ export async function createCheckout(world: World, version: string, options: { r
     paths.push(path);
   }
   await git(world, fixture.source, ['add', '--', ...paths]);
-  await git(world, fixture.source, ['commit', '--quiet', '--no-verify', '-m', `version ${version}`]);
+  // The commit is empty when this checkout already has the version, as it does at the release of that version.
+  await git(world, fixture.source, ['commit', '--quiet', '--no-verify', '--allow-empty', '-m', `version ${version}`]);
   if (options.origin !== undefined) await git(world, fixture.source, ['remote', 'add', 'origin', options.origin]);
   if (options.tag !== undefined) await git(world, fixture.source, ['tag', options.tag]);
   return { source: fixture.source, version };
