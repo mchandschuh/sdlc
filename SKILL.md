@@ -76,6 +76,13 @@ you start it.
 8. Validate after the final relevant edit. A failed check, blocker, stale
    reference, or scope finding remains visible; do not silently repair evidence
    or claim completion to make a run pass.
+9. Before adding or upgrading a dependency, or copying in third-party code,
+   including snippets, read its license text and that of any transitive
+   dependency it adds. Follow the repository's own license policy where it has
+   one. Keep the required copyright and license notices with copied code and in
+   whatever the repository distributes. If a license is missing, unclear, or
+   neither permissive nor allowed by that policy, ask the user before using it.
+   Report what you checked, not that the repository is compliant.
 
 Initialize every non-trivial run with:
 
