@@ -66,7 +66,7 @@ async function version(world: World, cwd: string): Promise<Record<string, unknow
 
 describe('WI-0367 sdlc bind --checkout', { timeout: TIME_LIMIT_MS }, () => {
   // SDLC-TEST-CASE: WI-0367-10000000_TC-BIND-CHECKOUT-COMMIT
-  it('WI-0367-10000000_TC-BIND-CHECKOUT-COMMIT bind --checkout commits only the binding, keeps the repository identity and registers it', async () => {
+  it('WI-0367-10000000_TC-BIND-CHECKOUT-COMMIT bind --checkout commits only the binding and the notice, keeps the repository identity and registers it', async () => {
     const { world, checkout, home } = await box();
     const unbound = await createConsumer(world, 'unbound');
     const identity = await repositoryIdentity(unbound);
@@ -78,7 +78,7 @@ describe('WI-0367 sdlc bind --checkout', { timeout: TIME_LIMIT_MS }, () => {
     const first = await shimRun(world, unbound, ['bind', '--checkout', '../sdlc']);
     expect(first.code, first.stderr).toBe(0);
     expect(await commitCount(world, unbound)).toBe(before + 1);
-    expect(await commitChanges(world, unbound)).toEqual([`A ${BINDING_PATH}`]);
+    expect(await commitChanges(world, unbound)).toEqual([`A ${BINDING_PATH}`, 'A SDLC-NOTICE.md']);
     const written = await binding(unbound);
     expect(await validateAgainstSchema('sdlc-binding/v1/sdlc-binding.schema.json', written)).toEqual([]);
     expect(written.repositoryId).toBe(identity.id);
@@ -106,7 +106,7 @@ describe('WI-0367 sdlc bind --checkout', { timeout: TIME_LIMIT_MS }, () => {
     expect(rebound.code, rebound.stderr).toBe(0);
     expect(existsSync(marker)).toBe(false);
     expect(await commitCount(world, bound)).toBe(count + 1);
-    expect(await commitChanges(world, bound)).toEqual([`M ${BINDING_PATH}`]);
+    expect(await commitChanges(world, bound)).toEqual(['A SDLC-NOTICE.md', `M ${BINDING_PATH}`]);
     const replaced = await binding(bound);
     expect(replaced.repositoryId).toBe('e'.repeat(32));
     expect(replaced.sdlc).toEqual({ kind: 'checkout', directory: '../sdlc' });

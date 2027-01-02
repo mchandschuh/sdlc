@@ -283,7 +283,7 @@ describe('WI-0290 migrate and its rollback', { timeout: 300_000 }, () => {
       const bound = await install(world, legacy, { cwd: consumer, args: ['--bind'] });
       expect(bound.code, bound.stderr).toBe(0);
       expect(await commitCount(world, consumer)).toBe(commitsBefore + 1);
-      expect(await commitChanges(world, consumer)).toEqual(['A .sdlc/NOTICE.md', 'A .sdlc/binding.json', 'A scripts/init.mjs', 'A scripts/init.sh', ...LEGACY_FILES.map((path) => `D ${path}`)].sort());
+      expect(await commitChanges(world, consumer)).toEqual(['A SDLC-NOTICE.md', 'A .sdlc/binding.json', 'A scripts/init.mjs', 'A scripts/init.sh', ...LEGACY_FILES.map((path) => `D ${path}`)].sort());
 
       const migrated = await terminal(world, consumer, `${shimLine(world)} migrate`, { path: machine.path });
       expect(migrated.code, migrated.stderr).toBe(0);

@@ -118,7 +118,7 @@ async function createLayout(options: { readonly version?: string | null; readonl
   createdParents.push(parent);
   const sdlc = join(parent, 'sdlc');
   await mkdir(join(sdlc, 'scripts'), { recursive: true });
-  const sources = ['install.mjs', 'git_hooks.mjs', ...(options.entry === false ? [] : ['repository-entry.mjs'])];
+  const sources = ['install.mjs', 'git_hooks.mjs', 'notice-template.md', ...(options.entry === false ? [] : ['repository-entry.mjs'])];
   for (const name of sources) await writeFile(join(sdlc, 'scripts', name), await readFile(join(process.cwd(), 'scripts', name)));
   await writePackage(sdlc, options.version === undefined ? VERSION : options.version);
   await mkdir(join(sdlc, '.claude/agents'), { recursive: true });
@@ -158,7 +158,8 @@ async function createConsumer(layout: Layout, name: string, options: { readonly 
 
 async function install(layout: Layout, cwd: string, args: readonly string[] = [], installer = layout.installer): Promise<Report> {
   const result = await run(process.execPath, [installer, '--link-source', ...args], cwd, { HOME: layout.home });
-  expect(result.stderr).toBe('');
+  // The one line a run without a binding commit prints: the notice it left in the working tree has to be committed.
+  expect(result.stderr.replace(/^sdlc: commit SDLC-NOTICE\.md, .*\n$/u, '')).toBe('');
   expect(result.code).toBe(0);
   return JSON.parse(result.stdout) as Report;
 }
@@ -193,6 +194,11 @@ async function snapshot(root: string): Promise<{ head: string | null; branches: 
   };
 }
 
+/** The porcelain status with the notice, which every run leaves in the working tree also when it cannot commit. */
+function withNotice(status: string): string {
+  return [...status.split('\n').filter(Boolean), '?? SDLC-NOTICE.md'].sort().join('\n');
+}
+
 function oneLine(stderr: string): string {
   const lines = stderr.split('\n').filter((line) => line !== '');
   expect(lines).toHaveLength(1);
@@ -202,7 +208,7 @@ function oneLine(stderr: string): string {
 
 describe('WI-0169 install.mjs binds a repository to an sdlc version', { timeout: 120_000 }, () => {
   // SDLC-TEST-CASE: WI-0169-10000000_TC-BIND-COMMIT
-  it('WI-0169-10000000_TC-BIND-COMMIT commits the version pin and the six entry scripts, and only them, on main', async () => {
+  it('WI-0169-10000000_TC-BIND-COMMIT commits the version pin, the six entry scripts and the notice, and only them, on main', async () => {
     const layout = await createLayout();
     const consumer = await createConsumer(layout, 'consumer');
     const previous = await git(consumer, ['rev-parse', 'main']);
@@ -216,7 +222,7 @@ describe('WI-0169 install.mjs binds a repository to an sdlc version', { timeout:
     expect(report.binding).toEqual({ status: 'committed', version: VERSION, commit: tip });
     expect(await git(consumer, ['rev-parse', `${tip}^`])).toBe(previous);
     expect((await git(consumer, ['diff-tree', '--no-commit-id', '--name-status', '-r', tip])).split('\n').sort())
-      .toEqual(BINDING_PATHS.map((path) => `A\t${path}`).sort());
+      .toEqual([...BINDING_PATHS, 'SDLC-NOTICE.md'].map((path) => `A\t${path}`).sort());
     expect(JSON.parse(await git(consumer, ['show', `${tip}:${PIN}`]))).toEqual({ version: VERSION });
     const entry = await readFile(join(process.cwd(), 'scripts/repository-entry.mjs'), 'utf8');
     for (const name of ENTRY_NAMES) {
@@ -363,7 +369,7 @@ describe('WI-0169 install.mjs binds a repository to an sdlc version', { timeout:
     const hooksDirectory = join(feature, await git(feature, ['rev-parse', '--git-path', 'hooks']));
     expect([...hooked.hooks].sort()).toEqual(['pre-commit', 'pre-push', 'post-merge', 'post-checkout'].map((name) => join(hooksDirectory, name)).sort());
     expect(await readFile(join(hooksDirectory, 'pre-commit'), 'utf8')).toContain('# >>> sdlc managed hook >>>');
-    expect(await snapshot(feature)).toEqual(featureBefore);
+    expect(await snapshot(feature)).toEqual({ ...featureBefore, status: withNotice(featureBefore.status) });
 
     const unstaged = await createConsumer(layout, 'unstaged');
     const staged = await createConsumer(layout, 'staged');
@@ -408,7 +414,7 @@ describe('WI-0169 install.mjs binds a repository to an sdlc version', { timeout:
       expect(report.binding.status, root).toBe('refused');
       expect(typeof report.binding.reason, root).toBe('string');
       expect(report.binding.reason!.length, root).toBeGreaterThan(0);
-      expect(await snapshot(root), root).toEqual(before);
+      expect(await snapshot(root), root).toEqual({ ...before, status: withNotice(before.status) });
       for (const path of BINDING_PATHS) expect(existsSync(join(root, path)), `${root} ${path}`).toBe(false);
       expect(existsSync(join(root, '.sdlc')), root).toBe(false);
     }

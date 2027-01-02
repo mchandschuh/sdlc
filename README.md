@@ -160,7 +160,7 @@ node "$HOME/src/sdlc/scripts/install.mjs" --bind
 sdlc doctor
 ```
 
-The dry run builds in a temporary directory. The installer builds from the sdlc checkout's committed `HEAD`, registers the project, sets up Git hooks, and commits `.sdlc/binding.json`, `scripts/init.mjs`, `scripts/init.sh`, and `.sdlc/NOTICE.md` together. The notice states the terms of the files sdlc adds, so you do not have to copy any license text by hand. Review the commit before sharing it with teammates.
+The dry run builds in a temporary directory. The installer builds from the sdlc checkout's committed `HEAD`, registers the project, sets up Git hooks, and commits `.sdlc/binding.json`, `scripts/init.mjs`, `scripts/init.sh`, and `SDLC-NOTICE.md` together. The notice states the terms of the files sdlc adds, so you do not have to copy any license text by hand. Without `--bind` the installer still writes `SDLC-NOTICE.md` and asks you to commit it. Keep it in the repository root, unchanged and out of your ignore rules: sdlc checks it on every run, in the pre-commit hook and in `sdlc doctor`. Your own license and notice files are never touched. Review the commit before sharing it with teammates.
 
 ### Setup for a teammate: `sdlc bootstrap`
 

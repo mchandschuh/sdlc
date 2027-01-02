@@ -22,6 +22,7 @@ import {
   type BindingSource,
   type RepositoryBinding,
 } from './repository-binding.js';
+import { checkNoticePath, isNotice, NOTICE_MARKER, NOTICE_PATH, NOTICE_TEMPLATE_PATH, writeNotice } from './repository-notice.js';
 import { repositoryIdentity } from './repository-identity.js';
 import { REGISTRY_SCHEMA, readRegistryFile, registryPath } from './repository-registry.js';
 import { validateAgainstSchema } from './work-item-validation.js';
@@ -59,13 +60,6 @@ export const INIT_SH_PATH = 'scripts/init.sh';
 export const INIT_SH_TEMPLATE_PATH = 'scripts/init-sh-template.sh';
 /** The one line that identifies an sdlc `scripts/init.sh`: a file without it is never replaced by a bind. */
 export const INIT_SH_MARKER = '# SDLC-REPOSITORY-INIT-SH v1: written and refreshed by `sdlc bind`; do not edit it, a bind replaces it.';
-
-/** The sdlc notice: a byte copy of `scripts/notice-template.md`, which states the terms of the files sdlc writes into the repository. */
-export const NOTICE_PATH = '.sdlc/NOTICE.md';
-/** The template of the notice, relative to the sdlc root that runs the command. */
-export const NOTICE_TEMPLATE_PATH = 'scripts/notice-template.md';
-/** The one line that identifies an sdlc notice: a file without it is never replaced by a bind. */
-export const NOTICE_MARKER = '<!-- SDLC-REPOSITORY-NOTICE v1: written and refreshed by `sdlc bind`; do not edit it, a bind replaces it. -->';
 
 /** Every path an unbind commit may change. */
 const CHANGED_PATHS: readonly string[] = [BINDING_PATH, ...LEGACY_PATHS];
@@ -286,16 +280,15 @@ async function readInitShTemplate(): Promise<string> {
   return template;
 }
 
-/** The template of the notice of the sdlc installation that runs the bind. */
-async function readNoticeTemplate(): Promise<string> {
-  let template: string;
-  try {
-    template = await readFile(join(sdlcRoot(), NOTICE_TEMPLATE_PATH), 'utf8');
-  } catch {
-    throw new DiscoveryError(`the template ${NOTICE_TEMPLATE_PATH} is missing from the sdlc installation that runs this command, so ${NOTICE_PATH} cannot be committed`);
+/** The notice template of the bundle in `directory`, or of the sdlc installation that runs the bind when that bundle predates the notice. */
+async function readNoticeTemplate(directory: string): Promise<string> {
+  for (const root of [directory, sdlcRoot()]) {
+    const template = await readFile(join(root, NOTICE_TEMPLATE_PATH), 'utf8').catch(() => undefined);
+    if (template === undefined) continue;
+    if (!isNotice(template)) throw new DiscoveryError(`the template ${NOTICE_TEMPLATE_PATH} in ${root} lacks the marker line of ${NOTICE_PATH}, so it cannot be committed`);
+    return template;
   }
-  if (!template.split('\n').includes(NOTICE_MARKER)) throw new DiscoveryError(`the template ${NOTICE_TEMPLATE_PATH} of this sdlc installation lacks the marker line of ${NOTICE_PATH}, so it cannot be committed`);
-  return template;
+  throw new DiscoveryError(`the template ${NOTICE_TEMPLATE_PATH} is missing from the sdlc installation that runs this command, so ${NOTICE_PATH} cannot be committed`);
 }
 
 /** The `name` of the package this bundle (or checkout) was built from. */
@@ -340,9 +333,25 @@ async function checkRepository(directory: string, action: string, paths: readonl
   if (!head.ok) throw new DiscoveryError(`the branch ${name} has no commit yet; commit once before you ${action} this repository`);
   const status = await git(root, ['status', '--porcelain=v1', '--untracked-files=all', '--ignored=matching', '--', ...paths]);
   if (!status.ok) throw new DiscoveryError(`git status failed: ${oneLine(status.stderr)}`);
-  const dirty = status.stdout.split('\n').filter(Boolean).map((line) => line.slice(3));
+  const dirty: string[] = [];
+  for (const path of status.stdout.split('\n').filter(Boolean).map((line) => line.slice(3))) {
+    // An uncommitted sdlc notice (an install without --bind writes one) or a deleted one is no work to lose: the bind writes it again.
+    if (path === NOTICE_PATH && isNotice(await readFile(join(root, NOTICE_PATH), 'utf8').catch(() => NOTICE_MARKER))) continue;
+    dirty.push(path);
+  }
   if (dirty.length > 0) throw new DiscoveryError(`uncommitted changes to ${dirty.join(', ')}; commit or discard them before you ${action} this repository`);
   return { root, tip: head.stdout.trim() };
+}
+
+/** Run `step`; when it fails, put back the notice the working tree held before, which the restore of a bind removes when HEAD lacks it. */
+async function keepingNotice<T>(root: string, step: () => Promise<T>): Promise<T> {
+  const before = await readFile(join(root, NOTICE_PATH)).catch(() => undefined);
+  try {
+    return await step();
+  } catch (error) {
+    if (before !== undefined) await writeFile(join(root, NOTICE_PATH), before);
+    throw error;
+  }
 }
 
 /** Put the paths of a commit that failed back as HEAD found them, and remove the directories this run created. */
@@ -410,6 +419,10 @@ export async function registerRoot(id: string, root: string, homeDirectory?: str
  * anything is written; a commit that fails restores the paths.
  */
 export async function bindRepository(directory: string, id: string, options: BindOptions = {}): Promise<BindResult> {
+  return keepingNotice(await workingTreeRoot(directory), () => bindToBundle(directory, id, options));
+}
+
+async function bindToBundle(directory: string, id: string, options: BindOptions): Promise<BindResult> {
   const home = options.home ?? resolveBundleHome();
   const bundle = await readInstalledBundle(home, id);
   const top = await workingTreeRoot(directory);
@@ -419,7 +432,7 @@ export async function bindRepository(directory: string, id: string, options: Bin
   await readRegistryFile(options.homeDirectory === undefined ? {} : { homeDirectory: options.homeDirectory });
   const template = await readInitTemplate();
   const shTemplate = await readInitShTemplate();
-  const noticeTemplate = await readNoticeTemplate();
+  const noticeTemplate = await readNoticeTemplate(join(home, bundle.id));
   const committedInit = await committedBytes(root, INIT_SCRIPT_PATH);
   if (committedInit !== undefined && !isInitScript(committedInit)) {
     throw new DiscoveryError(`${INIT_SCRIPT_PATH} at HEAD of ${root} is not an sdlc init script (it lacks the marker line of the template ${INIT_TEMPLATE_PATH}), so a bind never replaces it; move or remove it, commit that, and bind again`);
@@ -429,9 +442,10 @@ export async function bindRepository(directory: string, id: string, options: Bin
     throw new DiscoveryError(`${INIT_SH_PATH} at HEAD of ${root} is not an sdlc init script (it lacks the marker line of the template ${INIT_SH_TEMPLATE_PATH}), so a bind never replaces it; fix: move or remove it, commit that, and bind again`);
   }
   const committedNotice = await committedBytes(root, NOTICE_PATH);
-  if (committedNotice !== undefined && !committedNotice.split('\n').includes(NOTICE_MARKER)) {
+  if (committedNotice !== undefined && !isNotice(committedNotice)) {
     throw new DiscoveryError(`${NOTICE_PATH} at HEAD of ${root} is not an sdlc notice (it lacks the marker line of the template ${NOTICE_TEMPLATE_PATH}), so a bind never replaces it; fix: move or remove it, commit that, and bind again`);
   }
+  await checkNoticePath(root);
 
   const committed = await committedBytes(root, BINDING_PATH);
   const existing: RepositoryBinding | undefined = committed === undefined ? undefined : parseBinding(committed, `${BINDING_PATH} at HEAD of ${root}`);
@@ -449,6 +463,7 @@ export async function bindRepository(directory: string, id: string, options: Bin
   const noticeCurrent = committedNotice === noticeTemplate;
   const repositoryId = existing?.repositoryId ?? generateRepositoryId();
   if (current && legacy.length === 0 && initCurrent && noticeCurrent) {
+    if (await writeNotice(root, noticeTemplate)) await git(root, ['add', '--', NOTICE_PATH]);
     await registerRoot(repositoryId, identity.root, options.homeDirectory);
     return { status: 'unchanged', id: bundle.id, version: bundle.version, repositoryId };
   }
@@ -475,7 +490,6 @@ export async function bindRepository(directory: string, id: string, options: Bin
     }
     if (!noticeCurrent) {
       changed.push(NOTICE_PATH);
-      await mkdir(join(root, '.sdlc'), { recursive: true });
       await writeFile(join(root, NOTICE_PATH), noticeTemplate, 'utf8');
       const added = await git(root, ['add', '--', NOTICE_PATH]);
       if (!added.ok) throw new DiscoveryError(`git add failed: ${oneLine(added.stderr)}`);
@@ -511,6 +525,10 @@ export async function bindRepository(directory: string, id: string, options: Bin
  * is false, committed alone on main or master with the refusals of a bind. Every refusal throws one line before anything is written.
  */
 export async function bindCheckout(directory: string, options: BindCheckoutOptions): Promise<BindCheckoutResult> {
+  return keepingNotice(await workingTreeRoot(directory), () => bindToCheckout(directory, options));
+}
+
+async function bindToCheckout(directory: string, options: BindCheckoutOptions): Promise<BindCheckoutResult> {
   const home = options.home ?? resolveBundleHome();
   const asGiven = options.checkoutDirectory;
   const top = await workingTreeRoot(directory);
@@ -529,7 +547,13 @@ export async function bindCheckout(directory: string, options: BindCheckoutOptio
     return { status: 'approved', directory: checkout };
   }
 
-  const tip = options.commit ? (await checkRepository(directory, 'bind', [BINDING_PATH])).tip : undefined;
+  const tip = options.commit ? (await checkRepository(directory, 'bind', [BINDING_PATH, NOTICE_PATH])).tip : undefined;
+  // The sdlc repository itself needs no notice: it holds the license.
+  const notice = await isSdlcRepository(repository) ? undefined : await readNoticeTemplate(checkout);
+  const committedNotice = notice === undefined ? undefined : await committedBytes(top, NOTICE_PATH);
+  if (committedNotice !== undefined && !isNotice(committedNotice)) throw new DiscoveryError(`${NOTICE_PATH} at HEAD of ${top} is not an sdlc notice, so a bind never replaces it; fix: move or remove it, commit that, and bind again`);
+  if (notice !== undefined) await checkNoticePath(top);
+  const paths = notice === undefined || committedNotice === notice ? [BINDING_PATH] : [BINDING_PATH, NOTICE_PATH];
   await readRegistryFile(options.homeDirectory === undefined ? {} : { homeDirectory: options.homeDirectory });
   const identity = await repositoryIdentity(top);
   const binding: RepositoryBinding = {
@@ -538,23 +562,27 @@ export async function bindCheckout(directory: string, options: BindCheckoutOptio
     sdlc: { kind: 'checkout', ...(asGiven === undefined ? {} : { directory: asGiven }) },
   };
   let commit: string | undefined;
-  if (tip === undefined) await writeBinding(top, binding);
+  if (tip === undefined) {
+    await writeBinding(top, binding);
+    if (notice !== undefined) await writeNotice(top, notice);
+  }
   else {
     const created = (await pathExists(join(top, '.sdlc'))) ? [] : [join(top, '.sdlc')];
-    const message = `chore(sdlc): bind this repository to a local sdlc checkout\n\nWritten by sdlc bind --checkout: ${BINDING_PATH} names ${asGiven === undefined ? 'the repository itself' : `the checkout ${asGiven}`}.\n`;
+    const message = `chore(sdlc): bind this repository to a local sdlc checkout\n\nWritten by sdlc bind --checkout: ${BINDING_PATH} names ${asGiven === undefined ? 'the repository itself' : `the checkout ${asGiven}`}${paths.length === 1 ? '' : `; ${NOTICE_PATH} states the terms of the files sdlc writes`}.\n`;
     // The commit runs the repository's hooks, and they run the checkout the written binding names: approve it before, and take
     // the approval back when the commit is not made.
     const revoke = await approveCheckout(home, repository, checkout);
     try {
       try {
         await writeBinding(top, binding);
-        const added = await git(top, ['add', '--', BINDING_PATH]);
+        if (notice !== undefined) await writeNotice(top, notice);
+        const added = await git(top, ['add', '--', ...paths]);
         if (!added.ok) throw new DiscoveryError(`git add failed: ${oneLine(added.stderr)}`);
       } catch (error) {
-        await restore(top, [BINDING_PATH], created);
+        await restore(top, paths, created);
         throw error;
       }
-      commit = await commitPaths(top, tip, [BINDING_PATH], message, created);
+      commit = await commitPaths(top, tip, paths, message, created);
     } catch (error) {
       await revoke?.();
       throw error;

@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ALL_GIT_HOOKS, DISPATCHING_GIT_HOOKS, SHIM_GIT_HOOKS } from './git_hooks.mjs';
+import { ALL_GIT_HOOKS, DISPATCHING_GIT_HOOKS, SHIM_GIT_HOOKS, NOTICE_MARKER, NOTICE_PATH, noticeHiddenBy } from './git_hooks.mjs';
 
 const START = '# >>> sdlc managed hook >>>';
 const END = '# <<< sdlc managed hook <<<';
@@ -379,12 +379,16 @@ The developer setup step. <sdlc> is the sdlc checkout this installer belongs to:
 A run builds the bundle of the checkout's HEAD commit, installs it into the sdlc home (SDLC_HOME when that is set
 and not empty, otherwise ~/.sdlc) and sets up the Git repository that contains the current directory. Nothing it
 writes refers to the checkout, so the checkout can be renamed or removed afterwards.
+Every run, with or without --bind, leaves the sdlc notice SDLC-NOTICE.md in the repository root, and is refused when a
+file of that name is not an sdlc notice or a Git ignore rule or the export-ignore attribute hides it (--link-source
+reports that instead). Without --bind the run commits nothing and says so when the notice is not committed yet.
+The repository's own LICENSE, NOTICE and README are never touched. The sdlc repository itself gets no notice.
 
 Options:
   -h, --help         Print this help and exit. Changes nothing.
   --bind             Also bind the repository: write .sdlc/binding.json for the bundle and the repository's init script
                      scripts/init.mjs and scripts/init.sh, byte copies of scripts/init-template.mjs and
-                     scripts/init-sh-template.sh of the bundle (executable), and the sdlc notice .sdlc/NOTICE.md, a byte
+                     scripts/init-sh-template.sh of the bundle (executable), and the sdlc notice SDLC-NOTICE.md, a byte
                      copy of scripts/notice-template.md of the bundle that states the terms of the files sdlc writes
                      into a repository (its own LICENSE, NOTICE and README are never touched), and commit them
                      on main or master in one commit that also removes the legacy pin .sdlc/version.json and the six
@@ -393,7 +397,8 @@ Options:
                      the scripts are executable, and otherwise one commit that adds or updates only those files. Refused, changing
                      nothing, on another branch, on a detached HEAD, with uncommitted changes to a path the commit
                      would change, when HEAD holds a scripts/init.mjs or scripts/init.sh that is not an sdlc init script
-                     or a .sdlc/NOTICE.md that is not an sdlc notice (it lacks the marker line of the template), in the sdlc repository itself, and for a bundle of a lower version
+                     or a SDLC-NOTICE.md that is not an sdlc notice (it lacks the marker line of the template), in the sdlc
+                     repository itself, and for a bundle of a lower version
                      than the bound one without --allow-downgrade. After a bind it prints one warning line on standard
                      error when no remote-tracking branch of this checkout's origin contains the bound commit (or
                      there is no origin): a clone on a machine without an sdlc checkout that holds the commit cannot
@@ -408,7 +413,7 @@ Options:
                      home; link ~/.claude/agents to <sdlc>/.claude/agents; and otherwise run the installer as it
                      was before the bundle layout: the Git hooks with --hooks, the --skill link to
                      <sdlc>/SKILL.md, the commit of the pin .sdlc/version.json and the entry scripts
-                     .sdlc/scripts/*.mjs, and the .gitignore step. Cannot be combined with --bind.
+                     .sdlc/scripts/*.mjs and the notice, and the .gitignore step. Cannot be combined with --bind.
   --hooks            Install the Git hooks (accepted for compatibility: a default run always installs them). In a
                      repository other than the sdlc repository they are pre-commit, pre-push, post-merge and
                      post-checkout, each running \`\${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook <name>\` when
@@ -609,7 +614,7 @@ function commonDirectory(directory) {
   }
 }
 
-/** The seven files the binding commits, or the reason they cannot be built from this checkout. */
+/** The seven files the binding commits and the sdlc notice, or the reason they cannot be built from this checkout. */
 async function expectedBinding() {
   const checkout = resolve(import.meta.dirname, '..');
   let version;
@@ -624,6 +629,9 @@ async function expectedBinding() {
   const entry = await readFile(entryPath);
   const files = new Map([[PIN_PATH, Buffer.from(`${JSON.stringify({ version }, null, 2)}\n`, 'utf8')]]);
   for (const name of ENTRY_SCRIPT_NAMES) files.set(`.sdlc/scripts/${name}`, entry);
+  const noticePath = resolve(import.meta.dirname, 'notice-template.md');
+  if (!existsSync(noticePath)) return { reason: `The sdlc checkout ${checkout} has no scripts/notice-template.md to commit as ${NOTICE_PATH}.` };
+  files.set(NOTICE_PATH, await readFile(noticePath));
   return { version, files };
 }
 
@@ -635,7 +643,7 @@ function committedBytes(root, path) {
 /** Put the binding paths, and the directories this run created, back as HEAD and the run found them. */
 async function restoreBinding(root, createdDirectories) {
   const problems = [];
-  for (const path of BINDING_PATHS) {
+  for (const path of [...BINDING_PATHS, NOTICE_PATH]) {
     const inHead = runGit(root, ['cat-file', '-e', `HEAD:${path}`]).ok;
     if (inHead) {
       const restored = runGit(root, ['checkout', 'HEAD', '--', path]);
@@ -663,11 +671,16 @@ async function installBinding(root, dryRun = false) {
   if (!expected.files) return { status: 'refused', reason: expected.reason };
   const { version, files } = expected;
 
-  const differing = BINDING_PATHS.filter((path) => {
+  const paths = [...BINDING_PATHS, NOTICE_PATH];
+  const differing = paths.filter((path) => {
     const committed = committedBytes(root, path);
     return committed === null || !committed.equals(files.get(path));
   });
   if (differing.length === 0) return { status: 'unchanged', version };
+  const notice = committedBytes(root, NOTICE_PATH);
+  if (notice !== null && !notice.toString('utf8').split('\n').includes(NOTICE_MARKER)) return { status: 'refused', reason: `${NOTICE_PATH} at HEAD is not an sdlc notice, so it is never replaced; move or remove it, commit that, and rerun.` };
+  const refusal = noticeRefusal(root);
+  if (refusal !== null) return { status: 'refused', reason: `${refusal}.` };
 
   const branchResult = runGit(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
   if (!branchResult.ok) return { status: 'refused', reason: 'HEAD is detached; check out main or master to bind this repository.' };
@@ -679,9 +692,9 @@ async function installBinding(root, dryRun = false) {
   if (!head.ok) return { status: 'refused', reason: `The branch ${branch} has no commit yet; commit once before binding this repository.` };
   const previous = head.stdout.trim();
 
-  const status = runGit(root, ['status', '--porcelain=v1', '--untracked-files=all', '--ignored=matching', '--', ...BINDING_PATHS]);
+  const status = runGit(root, ['status', '--porcelain=v1', '--untracked-files=all', '--ignored=matching', '--', ...paths]);
   if (!status.ok) return { status: 'refused', reason: `git status failed: ${oneLine(status.stderr)}` };
-  const dirty = status.stdout.split('\n').filter(Boolean).map((line) => line.slice(3));
+  const dirty = status.stdout.split('\n').filter(Boolean).map((line) => line.slice(3)).filter((path) => path !== NOTICE_PATH);
   if (dirty.length > 0) {
     return { status: 'refused', reason: `Uncommitted changes to ${dirty.join(', ')}; commit or discard them before binding this repository.` };
   }
@@ -699,7 +712,7 @@ async function installBinding(root, dryRun = false) {
     const added = runGit(root, ['add', '--', ...differing]);
     if (!added.ok) failure = `git add failed: ${oneLine(added.stderr)}`;
     else {
-      const message = `chore(sdlc): bind this repository to sdlc ${version}\n\nWritten by the sdlc installer (scripts/install.mjs): the version pin ${PIN_PATH} and the entry scripts in .sdlc/scripts/.\n`;
+      const message = `chore(sdlc): bind this repository to sdlc ${version}\n\nWritten by the sdlc installer (scripts/install.mjs): the version pin ${PIN_PATH}, the entry scripts in .sdlc/scripts/ and the notice ${NOTICE_PATH}.\n`;
       const committed = runGit(root, ['commit', '--quiet', '--only', '-m', message, '--', ...differing]);
       if (!committed.ok) failure = `git commit failed: ${oneLine(committed.stderr) || 'no reason given'}`;
     }
@@ -804,9 +817,6 @@ const INIT_MARKER = '// SDLC-REPOSITORY-INIT-SCRIPT v1: written and refreshed by
 // WI-0331: the sourceable init script, committed beside it: a byte copy of the bundle's scripts/init-sh-template.sh.
 const INIT_SH_PATH = 'scripts/init.sh';
 const INIT_SH_MARKER = '# SDLC-REPOSITORY-INIT-SH v1: written and refreshed by `sdlc bind`; do not edit it, a bind replaces it.';
-// The sdlc notice, committed by every bind: a byte copy of the bundle's scripts/notice-template.md.
-const NOTICE_PATH = '.sdlc/NOTICE.md';
-const NOTICE_MARKER = '<!-- SDLC-REPOSITORY-NOTICE v1: written and refreshed by `sdlc bind`; do not edit it, a bind replaces it. -->';
 const BIND_CHANGED_PATHS = [BINDING_FILE, ...BINDING_PATHS, INIT_SCRIPT_PATH, INIT_SH_PATH, NOTICE_PATH];
 
 /** The sdlc home: SDLC_HOME when it is set and not empty, otherwise ~/.sdlc. */
@@ -968,6 +978,40 @@ async function installExclude(root, dryRun) {
   return { path, status: 'added' };
 }
 
+/** The text of the notice in the working tree of `root` with LF line ends, or null. */
+function workingNotice(root) {
+  const path = resolve(root, NOTICE_PATH);
+  return existsSync(path) ? readFileSync(path, 'utf8').replaceAll('\r\n', '\n') : null;
+}
+
+/** Whether the notice may be written in the working tree: it is missing, or an sdlc notice. A file of the repository's own is never replaced. */
+function replaceableNotice(root) {
+  const text = workingNotice(root);
+  return text === null || text.split('\n').includes(NOTICE_MARKER);
+}
+
+/** Why the notice cannot be written into `root`, with the fix, or null. */
+function noticeRefusal(root) {
+  if (!replaceableNotice(root)) return `${NOTICE_PATH} in ${root} is not an sdlc notice (it lacks the marker line of scripts/notice-template.md), so it is never replaced; fix: move or remove it, and rerun`;
+  const hidden = noticeHiddenBy(root);
+  return hidden === null ? null : `${hidden.problem}, but it must stay visible in the repository; fix: ${hidden.fix}, and rerun`;
+}
+
+/** Every mode of the installer leaves the notice in the repository root. It makes no commit; only --bind and --link-source commit. */
+async function installNotice(root, template, dryRun) {
+  const path = resolve(root, NOTICE_PATH);
+  const text = workingNotice(root);
+  if (text === template.toString('utf8')) return { path, status: 'unchanged' };
+  if (!dryRun) await writeFile(path, template);
+  const created = text === null;
+  return { path, status: dryRun ? (created ? 'would-create' : 'would-replace') : (created ? 'created' : 'replaced') };
+}
+
+/** Say that the notice is not committed, when it is not. */
+function uncommittedNotice(root, template) {
+  if (committedBytes(root, NOTICE_PATH)?.equals(template) !== true) console.error(`sdlc: commit ${NOTICE_PATH}, which states the terms of the files sdlc writes: git add -- ${NOTICE_PATH}`);
+}
+
 /** Every refusal that needs only Git, decided before the build: the sdlc repository itself, the branch, a commit to build on, and uncommitted changes to the paths a binding commit changes. */
 function checkBindRepository(root, self) {
   if (self) throw new Error(`--bind is refused in the sdlc repository itself (${root} shares its Git directory with the checkout this installer belongs to): it is never bound to a bundle; run install.mjs without --bind. Nothing was changed.`);
@@ -978,7 +1022,7 @@ function checkBindRepository(root, self) {
   if (!runGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD']).ok) throw new Error(`--bind is refused: the branch ${branch} has no commit yet; commit once and rerun. Nothing was changed.`);
   const status = runGit(root, ['status', '--porcelain=v1', '--untracked-files=all', '--ignored=matching', '--', ...BIND_CHANGED_PATHS]);
   if (!status.ok) throw new Error(`--bind is refused: git status failed: ${oneLine(status.stderr)}. Nothing was changed.`);
-  const dirty = status.stdout.split('\n').filter(Boolean).map((line) => line.slice(3));
+  const dirty = status.stdout.split('\n').filter(Boolean).map((line) => line.slice(3)).filter((path) => path !== NOTICE_PATH || !replaceableNotice(root));
   if (dirty.length > 0) throw new Error(`--bind is refused: uncommitted changes to ${dirty.join(', ')}; commit or discard them and rerun. Nothing was changed.`);
   const init = committedBytes(root, INIT_SCRIPT_PATH);
   if (init !== null && !init.toString('utf8').split('\n').includes(INIT_MARKER)) {
@@ -1105,6 +1149,10 @@ async function runBundleInstall(options) {
   if (self) checkHookPrerequisites();
   await installRegistration(root, { dryRun: true });
   if (options.skill) await installSkill(options.skill, resolve(home, 'SKILL.md'), true);
+  if (!self) {
+    const refusal = noticeRefusal(root);
+    if (refusal !== null) throw new Error(`${options.bind ? '--bind is refused: ' : ''}${refusal}. Nothing was changed.`);
+  }
   const checkout = checkoutSource();
   const existing = committedBinding(root);
   if (options.bind) {
@@ -1192,6 +1240,9 @@ async function runBundleInstall(options) {
       }
       if (!dryRun) repositoryId = JSON.parse(await readFile(resolve(root, BINDING_FILE), 'utf8')).repositoryId;
     }
+    const noticeTemplate = await readFile(join(out, 'scripts', 'notice-template.md'));
+    const notice = self ? null : await installNotice(root, noticeTemplate, dryRun);
+    if (notice) steps.push(`write the sdlc notice ${notice.path} (${notice.status})`);
     const registry = await installRegistration(root, { idOverride: repositoryId, dryRun });
     steps.push(`register ${registry.root} under ${registry.id} (${registry.status})`);
     if (registry.migrated) steps.push(`migrate the repositories map of ${registry.migrated.path} (${registry.migrated.repositories.length} entr${registry.migrated.repositories.length === 1 ? 'y' : 'ies'}) into ${registry.path}`);
@@ -1200,7 +1251,9 @@ async function runBundleInstall(options) {
     const report = {
       schema: REPORT_SCHEMA, mode: 'bundle', dryRun, repositoryRoot: root, registry, hooks, skill, binding,
       home, bundle: { id, version: manifest.version, path: bundlePath, status: bundleStatus }, source, shim, init, current, exclude,
+      ...(notice ? { notice } : {}),
     };
+    if (!dryRun && notice) uncommittedNotice(root, noticeTemplate);
     if (dryRun) report.steps = steps;
     else if (options.bind) {
       // WI-0367: the CLI that bound said so on a stream this run does not show.
@@ -1244,6 +1297,10 @@ async function runFromBundle() {
     if (!existsSync(join(bundlePath, 'scripts', name))) throw new Error(`The bundle ${id} has no scripts/${name}. Nothing was changed.`);
   }
   const root = repositoryRoot();
+  const noticePath = join(bundlePath, 'scripts', 'notice-template.md');
+  const noticeTemplate = existsSync(noticePath) ? readFileSync(noticePath) : null;
+  const refusal = noticeTemplate === null ? null : noticeRefusal(root);
+  if (refusal !== null) throw new Error(`${refusal}. Nothing was changed.`);
   await installRegistration(root, { dryRun: true });
 
   const shimPath = join(home, 'bin', 'sdlc.mjs');
@@ -1255,6 +1312,10 @@ async function runFromBundle() {
   await placeFile(initPath, await readFile(join(bundlePath, 'scripts', 'init.mjs')), 0o755, false);
   if (!existsSync(currentPath)) await placeFile(currentPath, Buffer.from(`${JSON.stringify({ schema: CURRENT_SCHEMA, id }, null, 2)}\n`, 'utf8'), 0o644, false);
   const hooks = await installHooks(root, false);
+  if (noticeTemplate !== null) {
+    await installNotice(root, noticeTemplate, false);
+    uncommittedNotice(root, noticeTemplate);
+  }
   await installExclude(root, false);
   const registry = await installRegistration(root, { dryRun: false });
   await installUserRepositoryFile(registry, home);
@@ -1276,13 +1337,22 @@ async function runLinkSource(options) {
   } catch (error) {
     binding = { status: 'refused', reason: error instanceof Error ? error.message : String(error) };
   }
+  // A binding that was refused (another branch, no commit yet) still leaves the notice in the working tree.
+  let notice = null;
+  const noticeTemplate = resolve(import.meta.dirname, 'notice-template.md');
+  if (binding.status !== 'self' && existsSync(noticeTemplate)) {
+    const refusal = noticeRefusal(root);
+    const template = await readFile(noticeTemplate);
+    notice = refusal === null ? await installNotice(root, template, dryRun) : { path: resolve(root, NOTICE_PATH), status: 'refused', reason: refusal };
+    if (!dryRun && refusal === null) uncommittedNotice(root, template);
+  }
   let gitignore;
   try {
     gitignore = await installGitignore(root, dryRun);
   } catch (error) {
     gitignore = { path: resolve(root, GITIGNORE), status: 'refused', reason: error instanceof Error ? error.message : String(error) };
   }
-  const report = { schema: REPORT_SCHEMA, mode: 'link-source', dryRun, repositoryRoot: root, registry, hooks, skill, agents, binding, gitignore };
+  const report = { schema: REPORT_SCHEMA, mode: 'link-source', dryRun, repositoryRoot: root, registry, hooks, skill, agents, binding, gitignore, ...(notice ? { notice } : {}) };
   if (dryRun) {
     report.steps = [
       `register ${registry.root} under ${registry.id} (${registry.status})`,
@@ -1291,6 +1361,7 @@ async function runLinkSource(options) {
       ...(skill ? [`link ${skill.path} to ${skill.target} (${skill.status})`] : []),
       `link ~/.claude/agents (${agents.status})`,
       `bind the repository to the pin and entry scripts (${binding.status})`,
+      ...(notice ? [`write the sdlc notice ${notice.path} (${notice.status})`] : []),
       `commit the .gitignore rule (${gitignore.status})`,
     ];
   }

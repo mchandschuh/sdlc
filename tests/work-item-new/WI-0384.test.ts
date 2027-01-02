@@ -60,6 +60,8 @@ async function repositories(): Promise<Fixture> {
   const home = await temporaryDirectory('sdlc-wi0384-home-');
   const a = await createRepository(parent, 'A', { origin: `https://${A}.git`, workItems: { 'WI-0001': { status: 'planned' } } });
   const b = await createRepository(parent, 'B', { origin: `https://${B}.git`, workItems: { 'WI-0003': { status: 'planned' } } });
+  const notice = await readFile(new URL('../../scripts/notice-template.md', import.meta.url), 'utf8');
+  for (const root of [a, b]) await commitFiles(root, { 'SDLC-NOTICE.md': notice }, 'notice');
   await commitFiles(b, { [requestPathOf('WI-0002')]: '---\ntitle: B request\npriority: medium\n---\n\nB.\n' }, 'request');
   const registry: Record<string, string[]> = { [A_REGISTRY_ID]: [a], [B_REGISTRY_ID]: [b] };
   await writeRegistry(home, registry);

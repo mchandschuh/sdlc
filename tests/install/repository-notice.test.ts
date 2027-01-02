@@ -1,15 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
+import { validateAgainstSchema } from '../../src/core/work-item-validation.js';
 import {
-  bundleCli, cleanupWorlds, commitChanges, commitCount, createCheckout, createConsumer, createWorld, git, install, packageRoot, parseReport, refusalLine,
-  snapshotHome, snapshotRepository, type Checkout, type World,
+  bundleCli, cleanupWorlds, commitChanges, commitCount, createCheckout, createConsumer, createWorld, environment, git, install, packageRoot, parseReport, refusalLine,
+  run, shimRun, snapshotHome, snapshotRepository, type Checkout, type World,
 } from '../support/installer.js';
 
-// Tests of the sdlc notice: `.sdlc/NOTICE.md`, which every bind to a bundle commits, the doctor line about it, the license lines
-// of the files sdlc writes into a repository, and the text the notice shares with LICENSE.
+// Tests of the sdlc notice: `SDLC-NOTICE.md`, which every setup leaves in the repository root, the checks of it (each command,
+// pre-commit and doctor), the license lines of the files sdlc writes into a repository, and the text the notice shares with LICENSE.
 
-const NOTICE = '.sdlc/NOTICE.md';
+const NOTICE = 'SDLC-NOTICE.md';
 const MARKER = '<!-- SDLC-REPOSITORY-NOTICE v1: written and refreshed by `sdlc bind`; do not edit it, a bind replaces it. -->';
 const OWN_FILES = { LICENSE: 'the license of the repository\n', NOTICE: 'the notice of the repository\n', 'README.md': '# the repository\n' };
 
@@ -58,7 +59,7 @@ describe('the sdlc notice of a bound repository', { timeout: 300_000 }, () => {
     const cli = await bundleCli(world, id, ['bind', id], viaCommand);
     expect(cli.code, cli.stderr).toBe(0);
     for (const root of [viaInstaller, viaCommand]) {
-      expect(await commitChanges(world, root)).toEqual([`A ${NOTICE}`, 'A .sdlc/binding.json', 'A scripts/init.mjs', 'A scripts/init.sh']);
+      expect(await commitChanges(world, root)).toEqual([`A ${NOTICE}`, 'A .sdlc/binding.json', 'A scripts/init.mjs', 'A scripts/init.sh'].sort());
       expect(await committed(world, root, NOTICE)).toBe(template);
     }
 
@@ -68,7 +69,7 @@ describe('the sdlc notice of a bound repository', { timeout: 300_000 }, () => {
 
     await bind(world, two, viaInstaller);
     expect(await commitCount(world, viaInstaller)).toBe(count + 1);
-    expect(await commitChanges(world, viaInstaller)).toEqual([`M ${NOTICE}`, 'M .sdlc/binding.json']);
+    expect(await commitChanges(world, viaInstaller)).toEqual(['M .sdlc/binding.json', `M ${NOTICE}`]);
     expect(await committed(world, viaInstaller, NOTICE)).toContain('A second template.');
     for (const root of [viaInstaller, viaCommand]) {
       for (const [path, text] of Object.entries(OWN_FILES)) expect(await readFile(join(root, path), 'utf8'), path).toBe(text);
@@ -116,32 +117,165 @@ describe('the sdlc notice of a bound repository', { timeout: 300_000 }, () => {
     }
   });
 
-  it('doctor warns about a missing or outdated notice without failing, and unbind leaves the notice', async () => {
+  it('doctor fails for a notice that is not tracked, outdated, hidden or changed, and unbind leaves the notice', async () => {
     const world = await createWorld();
     const root = await createConsumer(world, 'consumer');
     const id = (await bind(world, one, root)).bundle!.id;
     const PATH = `${join(world.home, '.sdlc', 'bin')}${delimiter}${world.path}`;
     const noticeLine = async (): Promise<string> => {
       const result = await bundleCli(world, id, ['doctor'], root, { PATH });
-      const lines = result.stdout.trim().split('\n');
-      expect(lines.filter((line) => !/^[^ ]+: (ok \(|warn: )/u.test(line) && !line.startsWith('source: '))).toEqual([]);
-      return lines.find((line) => line.startsWith('notice: '))!;
+      const line = result.stdout.trim().split('\n').find((entry) => entry.startsWith('notice: '))!;
+      if (!line.startsWith('notice: ok (')) expect(result.code).toBe(1);
+      return line;
     };
-    expect(await noticeLine()).toMatch(/^notice: ok \(/u);
-    await writeFile(join(root, NOTICE), `${MARKER}\nan older notice\n`);
-    await git(world, root, ['add', '--', NOTICE]);
-    await git(world, root, ['commit', '--quiet', '--no-verify', '-m', 'an older notice']);
-    expect(await noticeLine()).toBe(`notice: warn: ${NOTICE} is not the notice of the bound bundle ${id}; fix: sdlc bind ${id}`);
-    await dropNotice(world, root);
-    expect(await noticeLine()).toMatch(new RegExp(`^notice: warn: .* is not tracked, .*; fix: sdlc bind ${id}$`, 'u'));
+    const ok = /^notice: ok \(/u;
+    expect(await noticeLine()).toMatch(ok);
 
+    const globalIgnore = join(world.parent, 'global-ignore');
+    await writeFile(globalIgnore, 'SDLC-*\n');
+    const write = (path: string, text: string) => (): Promise<void> => writeFile(join(root, path), text);
+    const hidden: [string, () => Promise<unknown>, () => Promise<unknown>][] = [
+      ['.gitignore', write('.gitignore', '*.md\n'), () => rm(join(root, '.gitignore'))],
+      ['.git/info/exclude', write('.git/info/exclude', '/SDLC-NOTICE.md\n'), write('.git/info/exclude', '')],
+      ['global-ignore', () => git(world, root, ['config', 'core.excludesFile', globalIgnore]), () => git(world, root, ['config', '--unset', 'core.excludesFile'])],
+      ['export-ignore', write('.gitattributes', '*.md export-ignore\n'), () => rm(join(root, '.gitattributes'))],
+      ['skip-worktree', () => git(world, root, ['update-index', '--skip-worktree', NOTICE]), () => git(world, root, ['update-index', '--no-skip-worktree', NOTICE])],
+      ['assume-unchanged', () => git(world, root, ['update-index', '--assume-unchanged', NOTICE]), () => git(world, root, ['update-index', '--no-assume-unchanged', NOTICE])],
+      ['missing from the working tree', () => rm(join(root, NOTICE)), () => git(world, root, ['restore', '--', NOTICE])],
+      ['changed in the working tree', write(NOTICE, `${MARKER}\nother terms\n`), () => git(world, root, ['restore', '--', NOTICE])],
+    ];
+    for (const [named, hide, show] of hidden) {
+      await hide();
+      expect(await noticeLine(), named).toContain(named);
+      await show();
+      expect(await noticeLine(), named).toMatch(ok);
+    }
+
+    await commitFiles(world, root, { [NOTICE]: `${MARKER}\nan older notice\n` });
+    expect(await noticeLine()).toBe(`notice: ${NOTICE} is not the notice of the bound bundle ${id}; fix: sdlc bind ${id}`);
+    await dropNotice(world, root);
+    expect(await noticeLine()).toMatch(new RegExp(`^notice: .* is not tracked in the repository root, .*; fix: sdlc bind ${id}$`, 'u'));
     const fixed = await bundleCli(world, id, ['bind', id], root);
     expect(fixed.code, fixed.stderr).toBe(0);
-    expect(await noticeLine()).toMatch(/^notice: ok \(/u);
+    expect(await noticeLine()).toMatch(ok);
     const unbound = await bundleCli(world, id, ['unbind'], root);
     expect(unbound.code, unbound.stderr).toBe(0);
     expect(await commitChanges(world, root)).toEqual(['D .sdlc/binding.json']);
     expect(await committed(world, root, NOTICE)).toContain(MARKER);
+  });
+
+  it('every mode of the installer leaves the notice in the repository root and never replaces a foreign or writes a hidden one', async () => {
+    const world = await createWorld();
+    const template = await readFile(join(one.source, 'scripts', 'notice-template.md'), 'utf8');
+    for (const [name, args] of [['plain', []], ['legacy', ['--link-source']]] as const) {
+      const root = await createConsumer(world, name, { branch: 'feature' });
+      await commitFiles(world, root, OWN_FILES);
+      const count = await commitCount(world, root);
+      const dry = await install(world, one, { cwd: root, args: [...args, '--dry-run'] });
+      expect(JSON.parse(dry.stdout).notice).toEqual({ path: join(root, NOTICE), status: 'would-create' });
+      const result = await install(world, one, { cwd: root, args });
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.stderr).toContain(`sdlc: commit ${NOTICE}`);
+      const report = JSON.parse(result.stdout) as { notice: unknown };
+      expect(report.notice).toEqual({ path: join(root, NOTICE), status: 'created' });
+      expect(await validateAgainstSchema('sdlc-install-report/v1/sdlc-install-report.schema.json', report)).toEqual([]);
+      expect(await readFile(join(root, NOTICE), 'utf8')).toBe(template);
+      expect(await commitCount(world, root)).toBe(count);
+      for (const [path, text] of Object.entries(OWN_FILES)) expect(await readFile(join(root, path), 'utf8'), path).toBe(text);
+    }
+
+    const later = await createConsumer(world, 'later');
+    expect((await install(world, one, { cwd: later })).code).toBe(0);
+    await bind(world, one, later);
+    expect(await commitChanges(world, later)).toContain(`A ${NOTICE}`);
+
+    const foreign = await createConsumer(world, 'foreign');
+    await commitFiles(world, foreign, { [NOTICE]: 'our own text\n' });
+    const ignored = await createConsumer(world, 'ignored');
+    await commitFiles(world, ignored, { '.gitignore': '*.md\n' });
+    for (const root of [foreign, ignored]) {
+      const before = { home: await snapshotHome(world), repository: await snapshotRepository(world, root) };
+      for (const args of [[], ['--bind']]) expect(refusalLine(await install(world, one, { cwd: root, args }))).toContain(NOTICE);
+      expect({ home: await snapshotHome(world), repository: await snapshotRepository(world, root) }).toEqual(before);
+    }
+  });
+
+  it('a command refuses to run without the unchanged notice, also after the binding is deleted, and the named command repairs it', async () => {
+    const world = await createWorld();
+    const root = await createConsumer(world, 'consumer');
+    const id = (await bind(world, one, root)).bundle!.id;
+    const list = (): ReturnType<typeof bundleCli> => bundleCli(world, id, ['work-item', 'list'], root);
+    const expectRuns = async (): Promise<void> => expect((await list()).stderr).not.toContain(NOTICE);
+    const expectStopped = async (problem: string): Promise<void> => {
+      const result = await list();
+      expect(result.code).toBe(1);
+      expect(result.stdout).toBe('');
+      const line = result.stderr.trim();
+      expect(line).toContain(problem);
+      expect(line.split('\n')).toHaveLength(1);
+      await run('sh', ['-c', /; fix: (cat .*) and commit it$/u.exec(line)![1]!], root, environment(world));
+      await expectRuns();
+    };
+    await expectRuns();
+    for (const removeBinding of [false, true]) {
+      if (removeBinding) {
+        await git(world, root, ['rm', '--quiet', '--', '.sdlc/binding.json']);
+        await git(world, root, ['commit', '--quiet', '--no-verify', '-m', 'remove the binding']);
+        await rm(join(world.home, '.sdlc', 'registry.json'));
+      }
+      await writeFile(join(root, NOTICE), `${MARKER}\nother terms\n`);
+      await expectStopped('was changed');
+      await rm(join(root, NOTICE));
+      await expectStopped('is missing from the repository root');
+    }
+    // Committing the removal does not end the requirement either; a repository sdlc never set up has none.
+    await dropNotice(world, root);
+    await expectStopped('is missing from the repository root');
+    const unrelated = await bundleCli(world, id, ['work-item', 'list'], await createConsumer(world, 'unrelated'));
+    expect(unrelated.stderr).not.toContain(NOTICE);
+  });
+
+  it('pre-commit refuses a commit that removes, moves, changes or hides the notice', async () => {
+    const world = await createWorld();
+    const root = await createConsumer(world, 'consumer');
+    const id = (await bind(world, one, root)).bundle!.id;
+    const changes: [string, () => Promise<unknown>][] = [
+      ['lacks it', () => git(world, root, ['rm', '--quiet', '--', NOTICE])],
+      ['lacks it', async () => { await mkdir(join(root, 'docs')); await git(world, root, ['mv', NOTICE, 'docs/NOTICE.md']); }],
+      ['not the sdlc notice as sdlc wrote it', async () => { await writeFile(join(root, NOTICE), `${MARKER}\nother terms\n`); await git(world, root, ['add', NOTICE]); }],
+      ['.gitignore:1:*.md', async () => { await writeFile(join(root, '.gitignore'), '*.md\n'); await git(world, root, ['add', '.gitignore']); }],
+      ['export-ignore', async () => { await writeFile(join(root, '.gitattributes'), '*.md export-ignore\n'); await git(world, root, ['add', '.gitattributes']); }],
+    ];
+    for (const [problem, change] of changes) {
+      await change();
+      const result = await bundleCli(world, id, ['hook', 'pre-commit'], root);
+      expect(result.code, problem).toBe(1);
+      expect(result.stderr).toContain(problem);
+      expect(result.stderr).toContain('Remediation:');
+      await git(world, root, ['reset', '--quiet', '--hard']);
+      await git(world, root, ['clean', '-fdq']);
+    }
+    await writeFile(join(root, 'README.md'), 'an ordinary change\n');
+    await git(world, root, ['add', 'README.md']);
+    const accepted = await bundleCli(world, id, ['hook', 'pre-commit'], root);
+    expect(accepted).toMatchObject({ code: 0, stdout: '', stderr: '' });
+  });
+
+  it('a bundle whose license, notice or notice template was changed refuses to run', async () => {
+    const world = await createWorld();
+    const root = await createConsumer(world, 'consumer');
+    const id = (await bind(world, one, root)).bundle!.id;
+    const bundle = join(world.home, '.sdlc', id);
+    for (const path of ['LICENSE', 'NOTICE.md', 'scripts/notice-template.md']) {
+      const file = join(bundle, path);
+      const bytes = await readFile(file);
+      await chmod(file, 0o644);
+      await writeFile(file, `${bytes.toString('utf8')}changed\n`);
+      const result = await shimRun(world, root, ['work-item', 'list']);
+      expect(result.code, path).not.toBe(0);
+      expect(result.stderr, path).toContain('is not intact');
+      await writeFile(file, bytes);
+    }
   });
 });
 

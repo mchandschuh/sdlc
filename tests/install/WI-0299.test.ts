@@ -80,7 +80,7 @@ describe('WI-0299 the repository init script, the bind that commits it and the c
     const viaCli = await bundleCli(world, id, ['bind', id], second);
     expect(viaCli.code, viaCli.stderr).toBe(0);
 
-    const expected = ['A .sdlc/NOTICE.md', 'A .sdlc/binding.json', `A ${SCRIPT}`, 'A scripts/init.sh', ...LEGACY_FILES.map((path) => `D ${path}`)].sort();
+    const expected = ['A SDLC-NOTICE.md', 'A .sdlc/binding.json', `A ${SCRIPT}`, 'A scripts/init.sh', ...LEGACY_FILES.map((path) => `D ${path}`)].sort();
     expect(await commitCount(world, first)).toBe(countFirst + 1);
     expect(await commitCount(world, second)).toBe(countSecond + 1);
     expect(await commitChanges(world, first)).toEqual(expected);

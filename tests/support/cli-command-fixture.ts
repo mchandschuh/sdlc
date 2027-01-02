@@ -423,8 +423,8 @@ export async function createInstalledRepository(fixture: CliFixture): Promise<Cl
   await writeText(join(copy.root, 'scripts', 'init.sh'), await readFile(join(PACKAGE_ROOT, 'scripts', 'init-sh-template.sh'), 'utf8'));
   await chmod(join(copy.root, 'scripts', 'init.sh'), 0o755);
   // A bind also commits the sdlc notice.
-  await writeText(join(copy.root, '.sdlc', 'NOTICE.md'), await readFile(join(PACKAGE_ROOT, 'scripts', 'notice-template.md'), 'utf8'));
-  await fixtureGit(copy, ['add', '--', '.sdlc/binding.json', '.sdlc/NOTICE.md']);
+  await writeText(join(copy.root, 'SDLC-NOTICE.md'), await readFile(join(PACKAGE_ROOT, 'scripts', 'notice-template.md'), 'utf8'));
+  await fixtureGit(copy, ['add', '--', '.sdlc/binding.json', 'SDLC-NOTICE.md']);
   await fixtureGit(copy, ['add', '--chmod=+x', '--', 'scripts/init.mjs', 'scripts/init.sh']);
   await fixtureGit(copy, ['commit', '--quiet', '-m', 'bind the fixture repository']);
   await registerRoot(repositoryId, copy.root, copy.home);

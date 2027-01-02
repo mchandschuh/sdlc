@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withCommandSelection } from './command-discovery.js';
 import { runDiscoveredCommands } from './command-runner.js';
+import { noticeFinding } from '../core/repository-notice.js';
 import { runInSelectedRepository, selectRepository } from '../core/repository-selection.js';
 
 const packagePath = resolve(dirname(fileURLToPath(import.meta.url)), '../../package.json');
@@ -25,6 +26,9 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
       console.log(currentVersion);
       return 0;
     }
+    const notice = await noticeFinding(commandArgs, selection?.root ?? process.cwd());
+    if (notice !== undefined) console.error(notice.message);
+    if (notice?.severity === 'error') return 1;
     // Import only the command modules this invocation can select; see withCommandSelection.
     const run = () => withCommandSelection(import.meta.url, commandArgs, () => runDiscoveredCommands(commandArgs, import.meta.url, packageRoot, currentVersion));
     return await (selection ? runInSelectedRepository(selection.root, run) : run()) ?? 0;

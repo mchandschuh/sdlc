@@ -6,7 +6,8 @@ import { promisify } from 'node:util';
 import { BUNDLE_MANIFEST, resolveBundleHome, verifyBundleDirectory } from './bundle-install.js';
 import { DiscoveryError } from './discovery.js';
 import { findLegacyLinks } from './legacy-migration.js';
-import { INIT_SCRIPT_PATH, INIT_SH_PATH, NOTICE_PATH, NOTICE_TEMPLATE_PATH } from './repository-bind.js';
+import { INIT_SCRIPT_PATH, INIT_SH_PATH } from './repository-bind.js';
+import { NOTICE_PATH, NOTICE_TEMPLATE_PATH, noticeHiddenBy, noticeIndexFlag } from './repository-notice.js';
 import { checkoutRefusal, mainCheckoutOf, namedCheckout, type NamedCheckout } from './checkout-binding.js';
 import { BINDING_PATH, isCheckoutSdlc, parseBinding, type BundleBinding, type RepositoryBinding } from './repository-binding.js';
 import { repositoryIdentity } from './repository-identity.js';
@@ -346,17 +347,20 @@ async function checkLaunch(home: string, homeDirectory: string): Promise<DoctorC
   return warn('launch', `${agents} is a link into the sdlc source checkout ${resolved}, which a launch from the bound bundle does not use`, 'sdlc migrate');
 }
 
-/** `notice`: the repository tracks the sdlc notice of the bound bundle. A problem never stops sdlc, so it is a warning. Reads the index only. */
-async function checkNotice(root: string, state: BindingState, home: string): Promise<DoctorCheck> {
-  if ('problem' in state) return warn('notice', `there is no valid binding, so ${NOTICE_PATH} cannot be checked`, 'bind the repository first (see the binding line)');
-  const { id } = state.binding.sdlc;
-  const template = await readFile(join(home, id, NOTICE_TEMPLATE_PATH), 'utf8').catch(() => undefined);
-  if (template === undefined) return pass('notice', `no notice template can be read from the bound bundle ${id}, so ${NOTICE_PATH} is not checked`);
+/** `notice`: the repository tracks the notice of the sdlc it uses in its root, holds it unchanged in the working tree, and no Git setting hides it. */
+async function checkNotice(root: string, installation: string, sdlc: string, write: string): Promise<DoctorCheck> {
+  const template = await readFile(join(installation, NOTICE_TEMPLATE_PATH), 'utf8').catch(() => undefined);
+  if (template === undefined) return pass('notice', `no notice template can be read from ${sdlc}, so ${NOTICE_PATH} is not checked`);
+  const hidden = await noticeHiddenBy(root);
+  if (hidden !== undefined) return fail('notice', hidden.problem, hidden.fix);
   const tracked = await gitOutput(root, ['show', `:${NOTICE_PATH}`]);
-  if (tracked === template) return pass('notice', `${NOTICE_PATH} is the notice of the bound bundle ${id}`);
-  return warn('notice', tracked === undefined
-    ? `${NOTICE_PATH} is not tracked, so the repository does not state the terms of the files sdlc wrote into it`
-    : `${NOTICE_PATH} is not the notice of the bound bundle ${id}`, `sdlc bind ${id}`);
+  if (tracked === undefined) return fail('notice', `${NOTICE_PATH} is not tracked in the repository root, so the repository does not state the terms of the files sdlc wrote into it`, write);
+  if (tracked !== template) return fail('notice', `${NOTICE_PATH} is not the notice of ${sdlc}`, write);
+  const flag = await noticeIndexFlag(root);
+  if (flag !== undefined) return fail('notice', flag.problem, flag.fix);
+  const text = (await readFile(join(root, NOTICE_PATH), 'utf8').catch(() => undefined))?.replaceAll('\r\n', '\n');
+  if (text !== template) return fail('notice', `${NOTICE_PATH} is ${text === undefined ? 'missing from' : 'changed in'} the working tree`, `git restore -- ${NOTICE_PATH}`);
+  return pass('notice', `${NOTICE_PATH} is the notice of ${sdlc}, tracked and not ignored`);
 }
 
 /** One `skill:<dir>` check for each remembered skill directory (WI-0331), in the order of `<home>/skills.json`. */
@@ -427,7 +431,9 @@ async function checkoutChecks(root: string, named: NamedCheckout, home: string, 
     await checkPath(home, options.path ?? process.env.PATH ?? ''),
     node,
     launch,
-    pass('notice', 'a checkout binding writes no sdlc notice'),
+    self
+      ? pass('notice', 'the sdlc repository holds the license itself and needs no notice')
+      : await checkNotice(root, directory, 'the bound checkout', `copy ${join(directory, NOTICE_TEMPLATE_PATH)} to ${NOTICE_PATH} in the repository root and commit it`),
   ];
 }
 
@@ -455,7 +461,9 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorChec
     await checkPath(home, options.path ?? process.env.PATH ?? ''),
     checkNode(state, options.nodeVersion ?? process.versions.node),
     await checkLaunch(home, homeDirectory),
-    await checkNotice(root, state, home),
+    'problem' in state
+      ? fail('notice', `there is no valid binding, so ${NOTICE_PATH} cannot be checked`, 'bind the repository first (see the binding line)')
+      : await checkNotice(root, join(home, state.binding.sdlc.id), `the bound bundle ${state.binding.sdlc.id}`, `sdlc bind ${state.binding.sdlc.id}`),
     ...await checkSkills(home),
   ];
 }

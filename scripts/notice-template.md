@@ -2,12 +2,13 @@
 
 # sdlc notice
 
-Copyright © 2026-2027 Michael Handschuh. This notice covers only the files that [sdlc](https://github.com/mchandschuh/sdlc)
-wrote into this repository. This repository's own license is unaffected and covers everything else.
+Copyright © 2026-2027 Michael Handschuh. This notice covers only the files that
+[sdlc](https://github.com/mchandschuh/sdlc) wrote into this repository. Keep it in the repository root, tracked by Git,
+for as long as those files are here. This repository's own license is unaffected and covers everything else.
 
 The files from sdlc are, where this repository has them:
 
-- `.sdlc/binding.json` and `.sdlc/NOTICE.md`
+- `.sdlc/binding.json` and `SDLC-NOTICE.md`
 - `scripts/init.mjs` and `scripts/init.sh`
 - `.sdlc/version.json` and the scripts in `.sdlc/scripts/`, which older versions wrote
 - the setup script that `sdlc bootstrap` writes, `scripts/install.mjs` unless another path was chosen

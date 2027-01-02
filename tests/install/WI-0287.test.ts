@@ -142,6 +142,10 @@ describe('WI-0287 the default installer run', { timeout: 300_000 }, () => {
     expect(exclude.split('\n').filter((line) => line === '.claude/.scratch/')).toHaveLength(1);
 
     const after = await snapshotRepository(world, consumer);
+    const { ['SDLC-NOTICE.md']: notice, ...files } = (after as { files: Record<string, string> }).files;
+    expect(notice).toBeDefined();
+    expect(await git(world, consumer, ['status', '--porcelain', '--', 'SDLC-NOTICE.md'])).toBe('?? SDLC-NOTICE.md');
+    Object.assign(after, { files, status: (after as { status: string }).status.replace('?? SDLC-NOTICE.md\n', '') });
     expect({ ...after, hooks: {}, exclude: null }).toEqual({ ...before, hooks: {}, exclude: null });
     expect(existsSync(join(consumer, '.gitignore'))).toBe(false);
     expect(await commitCount(world, consumer)).toBe(commitsBefore);

@@ -71,7 +71,8 @@ async function expectSetUp(clone: string, id = pinned.id): Promise<void> {
   for (const hook of HOOKS) expect(await readFile(join(hooks, hook), 'utf8')).toContain('# >>> sdlc managed hook >>>');
   const exclude = await readFile(join(clone, '.git', 'info', 'exclude'), 'utf8');
   expect(exclude.split('\n').filter((line) => line === SCRATCH_RULE)).toHaveLength(1);
-  expect(await git(world, clone, ['status', '--porcelain', '--untracked-files=all'])).toBe('');
+  // The fixture's binding was committed without the notice, so the setup adds it.
+  expect(await git(world, clone, ['status', '--porcelain', '--untracked-files=all'])).toBe('?? SDLC-NOTICE.md');
 }
 
 describe('WI-0288 sdlc bootstrap and the generated setup script', { timeout: 300_000 }, () => {
@@ -104,7 +105,7 @@ describe('WI-0288 sdlc bootstrap and the generated setup script', { timeout: 300
     expect(again.code, again.stderr).toBe(0);
     expect(await snapshotTree(consumer, ['.git'])).toEqual(before);
     expect(await git(world, consumer, ['rev-parse', 'HEAD'])).toBe(head);
-    expect((await git(world, consumer, ['status', '--porcelain', '--untracked-files=all'])).split('\n').sort()).toEqual(['?? scripts/install.mjs', '?? tools/setup.mjs']);
+    expect((await git(world, consumer, ['status', '--porcelain', '--untracked-files=all'])).split('\n').sort()).toEqual(['?? SDLC-NOTICE.md', '?? scripts/install.mjs', '?? tools/setup.mjs']);
   });
 
   // SDLC-TEST-CASE: WI-0288-10000000_TC-GENERATE-REFUSALS
@@ -286,7 +287,8 @@ describe('WI-0288 sdlc bootstrap and the generated setup script', { timeout: 300
       const version = await run(process.execPath, [join(pinned.home, 'bin', 'sdlc.mjs'), 'version'], clone, environment(world));
       expect(version.code, version.stderr).toBe(0);
       expect(version.stdout).toContain(pinned.id);
-      const committed = await run('git', ['-C', clone, 'commit', '--quiet', '--allow-empty', '-m', 'through the hooks'], clone, environment(world));
+      await git(world, clone, ['add', '--', 'SDLC-NOTICE.md']);
+      const committed = await run('git', ['-C', clone, 'commit', '--quiet', '-m', 'through the hooks'], clone, environment(world));
       expect(committed.code, committed.stderr).toBe(0);
     });
 
@@ -300,6 +302,7 @@ describe('WI-0288 sdlc bootstrap and the generated setup script', { timeout: 300
     expect(existsSync(join(custom, 'bin', 'sdlc.mjs'))).toBe(true);
     expect(existsSync(join(pinned.home, pinned.id))).toBe(false);
     expect((await readJson<{ repositories: Record<string, { roots: string[] }> }>(join(pinned.home, 'registry.json'))).repositories[REPOSITORY_ID]?.roots).toEqual([other]);
+    await git(world, other, ['add', '--', 'SDLC-NOTICE.md']);
     const hooks = await run('git', ['-C', other, 'commit', '--quiet', '--allow-empty', '-m', 'through the hooks'], other, environment(world, { SDLC_HOME: custom }));
     expect(hooks.code, hooks.stderr).toBe(0);
   });

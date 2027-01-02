@@ -258,7 +258,7 @@ describe('WI-0367 the shim follows a checkout binding', { timeout: TIME_LIMIT_MS
     const consumer = await createConsumer(world, 'consumer');
     await bindCheckout(world, consumer, '../sdlc');
     expect(await git(world, consumer, ['status', '--porcelain', '--untracked-files=all'])).toBe('');
-    expect((await git(world, consumer, ['ls-files'])).split('\n').sort()).toEqual(['.sdlc/binding.json', 'README.md']);
+    expect((await git(world, consumer, ['ls-files'])).split('\n').sort()).toEqual(['.sdlc/binding.json', 'README.md', 'SDLC-NOTICE.md']);
 
     const worktree = await addWorktree(world, consumer, 'elsewhere/worktree', 'wt');
     expect((await shimRun(world, worktree, ['version'])).code).toBe(0);

@@ -2,6 +2,7 @@
 import { chmod, rename } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import { validateAgainstSchema } from '../../src/core/work-item-validation.js';
@@ -92,6 +93,9 @@ async function temporaryHome(): Promise<Home> {
 }
 
 async function register(home: string, roots: readonly string[]): Promise<void> {
+  // A registered repository without the sdlc notice gets a warning on standard error.
+  const notice = await readFile(new URL('../../scripts/notice-template.md', import.meta.url), 'utf8');
+  for (const root of roots) if (existsSync(join(root, '.git')) && !existsSync(join(root, 'SDLC-NOTICE.md'))) await commitFiles(root, { 'SDLC-NOTICE.md': notice }, 'notice');
   await writeRegistry(home, Object.fromEntries(roots.map((root, index) => [String(index + 1).repeat(32).slice(0, 32), [root]])));
 }
 

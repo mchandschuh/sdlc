@@ -64,7 +64,7 @@ describe('WI-0287 sdlc bind, unbind, use and doctor', { timeout: 300_000 }, () =
     const bound = await bundleCli(world, id, ['bind', id], consumer);
     expect(bound.code, bound.stderr).toBe(0);
     expect(await commitCount(world, consumer)).toBe(before + 1);
-    expect(await commitChanges(world, consumer)).toEqual(['A .sdlc/NOTICE.md', 'A .sdlc/binding.json', 'A scripts/init.mjs', 'A scripts/init.sh', ...LEGACY_FILES.map((path) => `D ${path}`)].sort());
+    expect(await commitChanges(world, consumer)).toEqual(['A SDLC-NOTICE.md', 'A .sdlc/binding.json', 'A scripts/init.mjs', 'A scripts/init.sh', ...LEGACY_FILES.map((path) => `D ${path}`)].sort());
     const binding = await readJson<Binding>(join(consumer, '.sdlc', 'binding.json'));
     expect(await validateAgainstSchema(BINDING_SCHEMA, binding)).toEqual([]);
     const manifest = await readJson<{ id: string; hash: string; version: string }>(join(world.home, '.sdlc', id, 'bundle.json'));

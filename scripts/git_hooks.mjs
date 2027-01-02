@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlink
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const ALL_GIT_HOOKS = [
   'applypatch-msg',
@@ -76,6 +76,58 @@ const GUIDELINES_PATH = '.docs/repository-guidelines.md';
 const GUIDELINES_CLOSING = 'Repository guidelines validation failed. Commit blocked.';
 // WI-0285: the binding file whose change post-merge and post-checkout report (schema sdlc-binding/v1; only `sdlc.id`, or the checkout form, is read).
 const BINDING_FILE = '.sdlc/binding.json';
+
+/** The sdlc notice in the repository root, its marker line and its template (src/core/repository-notice.ts holds the same for the CLI). */
+export const NOTICE_PATH = 'SDLC-NOTICE.md';
+export const NOTICE_MARKER = '<!-- SDLC-REPOSITORY-NOTICE v1: written and refreshed by `sdlc bind`; do not edit it, a bind replaces it. -->';
+const NOTICE_TEMPLATE = resolve(import.meta.dirname, 'notice-template.md');
+
+/** What keeps Git from showing or exporting the notice, as `{ problem, fix }`, or null: an ignore rule of any source, or the export-ignore attribute. */
+export function noticeHiddenBy(root) {
+  const run = (args) => spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' });
+  if (run(['check-ignore', '--no-index', '--quiet', '--', NOTICE_PATH]).status === 0) {
+    const rule = (run(['check-ignore', '--no-index', '--verbose', '--', NOTICE_PATH]).stdout ?? '').split('\t')[0];
+    return { problem: `${NOTICE_PATH} is ignored by the Git ignore rule ${rule}`, fix: `remove that rule, or add the line !/${NOTICE_PATH} after it` };
+  }
+  if (/: export-ignore: set$/u.test((run(['check-attr', 'export-ignore', '--', NOTICE_PATH]).stdout ?? '').trim())) {
+    return { problem: `${NOTICE_PATH} has the Git attribute export-ignore, so an archive of the repository would lack it`, fix: `remove the attribute, or add the line /${NOTICE_PATH} -export-ignore after it in .gitattributes` };
+  }
+  return null;
+}
+
+/** A command that writes the notice of this installation into the root `root`; `cat`, because `cp` would copy the read-only mode of a bundle's files. */
+export function noticeCopyCommand(root) {
+  const word = (path) => `'${path.replaceAll("'", "'\\''")}'`;
+  return `cat ${word(NOTICE_TEMPLATE)} > ${word(resolve(root, NOTICE_PATH))}`;
+}
+
+/**
+ * The findings about the sdlc notice. In a repository bound to the bundle this script belongs to, the tree being committed must hold the
+ * notice of that bundle in its root. In any other repository that holds the binding or the legacy pin, a commit may not remove the notice
+ * HEAD holds, move it, or change it to anything but the notice of this installation. In both, a commit that stages a .gitignore or
+ * .gitattributes may not hide it. `sdlc doctor` covers what no commit shows: the other ignore sources and the index flags.
+ */
+function noticeFindings(root, entries) {
+  if (!existsSync(NOTICE_TEMPLATE)) return [];
+  const template = readFileSync(NOTICE_TEMPLATE, 'utf8');
+  const binding = objectText(root, `:${BINDING_FILE}`);
+  let bound = false;
+  try {
+    bound = JSON.parse(binding ?? 'null')?.sdlc?.id === basename(resolve(import.meta.dirname, '..'));
+  } catch {
+    // An unreadable binding is reported elsewhere.
+  }
+  const before = objectText(root, `HEAD:${NOTICE_PATH}`);
+  const held = before !== undefined && before.split('\n').includes(NOTICE_MARKER) && (binding !== undefined || objectText(root, ':.sdlc/version.json') !== undefined);
+  if (!bound && !held) return [];
+  const staged = objectText(root, `:${NOTICE_PATH}`);
+  const fix = `run ${noticeCopyCommand(root)} and git add -- ${NOTICE_PATH}, and commit again.`;
+  if (staged === undefined) return [finding(`${NOTICE_PATH} must be committed in the repository root of a repository that uses sdlc, but the tree being committed lacks it. Commit blocked.`, fix)];
+  if (staged !== template && (bound || staged !== before)) return [finding(`${NOTICE_PATH} in the tree being committed is not the sdlc notice as sdlc wrote it. Commit blocked.`, fix)];
+  if (!entries.some((entry) => entry.paths.some((path) => ['.gitignore', '.gitattributes'].includes(basename(path))))) return [];
+  const hidden = noticeHiddenBy(root);
+  return hidden === null ? [] : [finding(`${hidden.problem}. Commit blocked.`, `${hidden.fix}, stage the change, and commit again.`)];
+}
 
 function git(repositoryRoot, args) {
   return execFileSync('git', ['-C', repositoryRoot, ...args], { encoding: 'utf8' }).trim();
@@ -355,6 +407,11 @@ export function preCommit() {
   // line of each failed check, then the notices that apply.
   const findings = [];
   const closingLines = [];
+  const notice = noticeFindings(root, entries);
+  if (notice.length > 0) {
+    findings.push(...notice);
+    status = 1;
+  }
   const cliFailure = (command) => `make the sdlc CLI at ${cliPath} runnable (node and a built sdlc checkout: yarn build there), check it with node ${cliPath} ${command}, and commit again.`;
   try {
     for (const workItemId of toValidate) {
